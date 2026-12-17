@@ -9,7 +9,7 @@ import { staticArtEntry, staticArtId } from '../shared/tiledata.js';
 import { fetchJsonVerified } from './asset-fetch.js';
 import { FacetAssets } from './facet-assets.js';
 import { applyAssetOverrideManifest, loadCustomMobileFrame, loadGraphicOverride } from './asset-overrides.js';
-import { canPrepareGfxV2Image, graphicsVersion, disposeGfxV2Texture } from './gfxv2.js';
+import { canPrepareGfxV2Image, graphicsVersion, disposeGfxV2Texture, trimOriginalTextures } from './gfxv2.js';
 import { leafRoofPlacement } from './originals-roof-placements.js';
 import { BODY_FALLBACK, genericMobileBody, idleAction, resolvedMobileBody } from './mobile-atlas.js';
 import { animationAction } from '@uo/protocol/animation';
@@ -89,7 +89,8 @@ class AssetManager extends FacetAssets {
   constructor() {
     super();
     this.graphicsVersion = graphicsVersion();
-    this.gfxV2Stats = { requests: 0, decoded: 0, shared: 0, prepared: 0, failures: 0, liveTextures: 0, liveBytes: 0, peakBytes: 0 };
+    this.gfxV2Stats = { requests: 0, decoded: 0, shared: 0, prepared: 0, failures: 0,
+      liveTextures: 0, liveBytes: 0, peakBytes: 0, pngBytes: 0, evicted: 0, restored: 0 };
     this._gfxV2RetryAt = new Map();
     /** @type {{count:number,width:number,height:number,hues:any[]} | null} */
     this.huesMeta = null;
@@ -664,6 +665,8 @@ class AssetManager extends FacetAssets {
     this.resourceTelemetry.note(this._cacheKind(map), 'hit');
     map.delete(key);
     map.set(key, value);
+    const texture = value.texture ?? value;
+    if (texture._uoGfxV2Image) texture._uoGfxV2Image.usedAt = performance.now();
     this._touchAtlasPageForCached(value);
     return value;
   }
@@ -836,6 +839,7 @@ class AssetManager extends FacetAssets {
 
   /** Release cold, unreferenced resources after a long-hidden tab. */
   trimInactiveResources() {
+    trimOriginalTextures(this, performance.now(), true);
     for (const [kind, map] of [
       ['land', this._landTextures], ['static', this._staticTextures],
       ['gump', this._gumpTextures], ['mobile', this._mobileTextures],

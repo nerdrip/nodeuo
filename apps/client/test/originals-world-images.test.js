@@ -7,6 +7,7 @@ import { AsyncWorkPool } from '../src/shared/runtime-governor.js';
 import { prepareVisibleArt } from '../src/renderer/terrain-prefetch.js';
 
 const file = '/custom/nodeuo-originals/art/lands/02/' + 'a'.repeat(64) + '.png';
+const pose = '/custom/nodeuo-originals/art/mobs/0001-ogre/group-10/dir-0/' + 'b'.repeat(64) + '.png';
 const size = { scale: 4, width: 2, height: 3 };
 function fixture() {
   const manager = new assets.constructor();
@@ -89,6 +90,83 @@ describe('Originals shared world images', () => {
     expect(m.gfxV2Stats).toMatchObject({ liveTextures: 0, liveBytes: 0 });
     expect(m._originalWorldImages.size).toBe(0);
     pool.destroyAll();
+  });
+
+  it('shares repeated poses in the foreground queue and retains the source until the final sprite releases it', async () => {
+    const m = fixture();
+    const gate = Promise.withResolvers();
+    const request = fetch.getMockImplementation();
+    fetch.mockImplementation(async url => {
+      if (!url.startsWith(pose)) await gate.promise;
+      return request();
+    });
+    const terrain = Array.from({ length: 7 }, (_, i) =>
+      loadGfxV2Texture(m, file.replace('02/', '0' + i + '/'), size));
+    const animation = Array.from({ length: 3 }, () => loadGfxV2Texture(m, pose, { ...size, mobile: true }));
+    expect(m._gfxV2Transport.foreground).toHaveLength(1);
+    expect(m._gfxV2Transport.background).toHaveLength(1);
+    gate.resolve();
+    const frames = await Promise.all(animation);
+    for (const tile of await Promise.all(terrain)) disposeGfxV2Texture(m, tile);
+    expect(fetch.mock.calls[6][0]).toContain(pose);
+    expect(m.gfxV2Stats).toMatchObject({ decoded: 8, requests: 8, shared: 2, liveTextures: 3, liveBytes: 384 });
+    expect(new Set(frames).size).toBe(3);
+    expect(new Set(frames.map(frame => frame.source)).size).toBe(1);
+    const pool = new SpritePool();
+    const sprite = pool.acquire(frames[1]);
+    const bitmap = sprite.texture.source.resource;
+    for (const texture of frames) m._releaseCachedTexture({ texture });
+    expect(bitmap.close).not.toHaveBeenCalled();
+    expect(m.gfxV2Stats).toMatchObject({ liveBytes: 384, liveTextures: 1 });
+    pool.release(sprite);
+    expect(bitmap.close).toHaveBeenCalledOnce();
+    expect(m.gfxV2Stats).toMatchObject({ liveBytes: 0, liveTextures: 0 });
+    expect(m._originalWorldImages.size).toBe(0);
+    pool.destroyAll();
+  });
+
+  it.each(['player/0667-gargoyle-female', 'equipment/0740-robin-hood-cap'])(
+    'keeps per-frame registration and hue when sharing %s pixels', async bank => {
+      const m = fixture();
+      const path = pose.replace('mobs/0001-ogre', 'mobiles/' + bank);
+      const a = 'gfxv2/ai4x/hd/mobiles/049/1105-3584-25-72.png';
+      const b = 'gfxv2/ai4x/hd/mobiles/049/1130-3584-25-72.png';
+      const frame = { file: path, w: 2, h: 3, scale: 4 };
+      m._originalArt = { schemaVersion: 1, replacements: {
+        [a]: { ...frame, cx: 1, cy: -2, dyeMode: 'skin' },
+        [b]: { ...frame, cx: 2, cy: 0, dyeMode: 'partial' },
+      } };
+      const options = { scale: 4, mobile: true, width: 25, height: 72 };
+      const first = await loadGfxV2Texture(m, a, options);
+      const second = await loadGfxV2Texture(m, b, options);
+      expect(second.source).toBe(first.source);
+      expect(first._uoOriginalMobileGeometry).toEqual({ w: 2, h: 3, cx: 1, cy: -2 });
+      expect(second._uoOriginalMobileGeometry).toEqual({ w: 2, h: 3, cx: 2, cy: 0 });
+      expect([first._uoDyeMode, second._uoDyeMode]).toEqual(['skin', 'partial']);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(globalThis.createImageBitmap).toHaveBeenCalledOnce();
+      expect(m.gfxV2Stats).toMatchObject({ decoded: 1, liveBytes: 384, peakBytes: 384, shared: 1 });
+      disposeGfxV2Texture(m, first);
+      expect(second.source.destroyed).toBe(false);
+      disposeGfxV2Texture(m, second);
+    });
+
+  it('isolates other paths, dimensions, scales and unversioned mobile art', async () => {
+    const m = fixture();
+    const options = { ...size, mobile: true };
+    const first = await loadGfxV2Texture(m, pose, options);
+    const other = await loadGfxV2Texture(m, pose.replace('dir-0', 'dir-1'), options);
+    const small = await loadGfxV2Texture(m, pose, { mobile: true, scale: 2, width: 4, height: 6 });
+    const named = pose.replace('b'.repeat(64), 'idle');
+    const a = await loadGfxV2Texture(m, named, options);
+    const b = await loadGfxV2Texture(m, named, options);
+    const frames = [first, other, small, a, b];
+    expect(new Set(frames.map(texture => texture.source)).size).toBe(5);
+    await expect(loadGfxV2Texture(m, pose, { ...options, width: 4 })).rejects.toThrow('dimensions');
+    expect(first.source.destroyed).toBe(false);
+    for (const texture of frames) disposeGfxV2Texture(m, texture);
+    expect(m.gfxV2Stats).toMatchObject({ liveBytes: 0, liveTextures: 0, shared: 0 });
+    expect(m._originalWorldImages.size).toBe(0);
   });
 
   it('holds a new lease across eviction and counts the allocation once against the budget', async () => {

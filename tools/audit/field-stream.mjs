@@ -2,19 +2,27 @@ import assert from 'node:assert/strict';
 
 // Use a real server teleport and the normal adaptive settings. Measure
 // visible terrain separately from idle ring requests and loaded art.
-export async function fieldStream({ page, report, shot, walk = false }) {
+export async function fieldStream({ page, report, shot, walk = false, journey = false }) {
   report.stream = [];
   report.index = await page.evaluate(() => performance.getEntriesByType('resource')
     .filter(r => /^\/custom\/nodeuo-originals\/(?:index|runtime\/catalog)\.json$/.test(new URL(r.name).pathname) && r.decodedBodySize)
     .map(r => ({ path: new URL(r.name).pathname, encoded: r.encodedBodySize, decoded: r.decodedBodySize, ms: Math.round(r.duration) })));
   if (report.index.length) console.log('index', JSON.stringify(report.index));
-  for (const [site, x, y, z] of [
+  const firstLap = [
     ['mine', 2564, 486, 0],
     ['bank', 1444, 1698, 0],
     ['bridge', 1406, 1626, 28],
-    ['mine-return', 2564, 486, 0],
-  ]) {
-    const sample = await page.evaluate(async ({ x, y, z }) => {
+  ];
+  if (journey) {
+    firstLap.push(['docks', 1488, 1760, -2], ['yew', 664, 859, 0], ['waterfall', 1327, 535, 39],
+      ['marsh', 1208, 2298, 0], ['trinsic', 1845, 2745, 0], ['moonglow', 4459, 1086, 0],
+      ['vesper', 2876, 676, 0], ['skara', 643, 2067, 5], ['deceit', 5188, 578, 0]);
+  }
+  const route = [...firstLap];
+  if (journey) route.push(...firstLap.map(([site, ...pos]) => [site + '-again', ...pos]));
+  route.push(['mine-return', 2564, 486, 0]);
+  for (const [site, x, y, z] of route) {
+    const sample = await page.evaluate(async ({ x, y, z, journey }) => {
       const { world, gc, net } = window.__uo;
       const { buildUnicodeSpeech } = await import('/src/net/outgoing.js');
       const { clientPerfStats } = await import('/src/core/game-controller.js');
@@ -24,6 +32,28 @@ export async function fieldStream({ page, report, shot, walk = false }) {
       const base = { ...assets.gfxV2Stats };
       const decode = assets._decodePool.stats;
       let peakQueue = 0;
+      const residency = () => {
+        const pinned = new Set();
+        let pinnedBytes = 0, destroyed = 0;
+        for (const texture of assets._gfxV2Owners?.keys() ?? []) {
+          if (texture.destroyed) destroyed++;
+          if (!texture._uoLiveSpriteRefs || pinned.has(texture.source)) continue;
+          pinned.add(texture.source);
+          pinnedBytes += texture._uoGfxV2Bytes;
+        }
+        const mib = bytes => +(bytes / 1048576).toFixed(1);
+        const atlas = assets.atlasPageStats;
+        return {
+          pinnedMiB: mib(pinnedBytes), atlasMiB: mib(atlas.estimatedBytes),
+          atlasUsed: atlas.used, atlasPages: atlas.pages, atlasBudgetMiB: mib(atlas.byteLimit),
+          atlasOverBudget: atlas.overByteBudget,
+          pngMiB: mib(assets.gfxV2Stats.pngBytes ?? 0), restored: assets.gfxV2Stats.restored ?? 0,
+          totalMiB: mib(assets.gfxV2Stats.liveBytes + (assets.gfxV2Stats.pngBytes ?? 0) + atlas.estimatedBytes),
+          budgetMiB: mib(assets.runtimeProfile?.originalsBytes ?? 0),
+          peakMiB: mib(assets.gfxV2Stats.peakBytes), liveTextures: assets.gfxV2Stats.liveTextures,
+          destroyed, evicted: assets.gfxV2Stats.evicted ?? 0,
+        };
+      };
       const textures = () => ({
         peakQueue, active: decode.active, queued: decode.queued,
         requests: assets.gfxV2Stats.requests - base.requests,
@@ -32,6 +62,7 @@ export async function fieldStream({ page, report, shot, walk = false }) {
         shared: (assets.gfxV2Stats.shared ?? 0) - (base.shared ?? 0),
         prepared: (assets.gfxV2Stats.prepared ?? 0) - (base.prepared ?? 0),
         liveMiB: +(assets.gfxV2Stats.liveBytes / 1048576).toFixed(1),
+        ...(journey && residency()),
         creatures: { ...assets._creatureStats },
       });
       const start = performance.now();
@@ -68,6 +99,8 @@ export async function fieldStream({ page, report, shot, walk = false }) {
         }
         complete ??= now;
         if (now - complete < 400) continue;
+        if (journey && now - complete < 3000 && (decode.active || decode.queued
+          || assets._gfxV2Transport?.active || tiles._chunkPopulateQueue.length || tiles._chunkPopulateActive)) continue;
         const stats = rows => {
           rows.sort((a, b) => a - b);
           const at = p => +rows[Math.ceil(rows.length * p) - 1].toFixed(2);
@@ -93,12 +126,28 @@ export async function fieldStream({ page, report, shot, walk = false }) {
           return [k & 65535, k >> 16, v?._populateError?.message ?? (v?._populateQueued ? 'queued' : 'loading')];
         }),
       }));
-    }, { x, y, z });
+    }, { x, y, z, journey });
     console.log(site, JSON.stringify(sample));
     report.stream.push({ site, ...sample });
     assert.equal(sample.missing, 0);
-    assert.equal(sample.cave, site.startsWith('mine'));
-    await shot(site);
+    if (!journey || site.startsWith('mine')) assert.equal(sample.cave, site.startsWith('mine'));
+    if (!journey) await shot(site);
+    else {
+      assert.equal(sample.textures.failures, 0);
+      assert.equal(sample.textures.destroyed, 0);
+    }
+  }
+  if (journey) {
+    const stops = report.stream.map(row => row.textures);
+    const returns = stops.slice(firstLap.length);
+    report.journey = {
+      stops: stops.length, firstLapMiB: stops[firstLap.length - 1].totalMiB,
+      lastMiB: stops.at(-1).totalMiB, maxSampledMiB: Math.max(...stops.map(t => t.totalMiB)),
+      returnRequests: returns.reduce((sum, t) => sum + t.requests, 0),
+      returnDecodes: returns.reduce((sum, t) => sum + t.decoded, 0),
+      returnRestores: stops.at(-1).restored - stops[firstLap.length - 1].restored,
+    };
+    console.log('journey', JSON.stringify(report.journey));
   }
   if (walk) await walkMine(page, report);
 }

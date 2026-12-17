@@ -184,7 +184,8 @@ export async function loadGraphicOverride(manager, kind, id, cache, limit, place
 
 export async function loadCustomMobileFrame(manager, info, key, mobileFrameCacheMax, priority = 0, current) {
   const existing = manager._mobileTextures.get(key);
-  if (existing) return existing;
+  // Only an actual draw should refresh the idle window and LRU position.
+  if (existing) return priority === 0 ? manager._touchCache(manager._mobileTextures, key, existing) : existing;
   const retryKey = `mobile:${key}`;
   const { meta } = info;
   const scale = meta.customFile ? meta.customScale : 4;

@@ -13,6 +13,9 @@ const high = createClientRuntimeProfile({ navigator: { deviceMemory: 16, hardwar
 assert.equal(low.tier, 'low');
 assert.equal(high.tier, 'high');
 assert.ok(low.atlasBytes < high.atlasBytes && low.chunkPopulates < high.chunkPopulates);
+assert.ok(low.originalsBytes < high.originalsBytes);
+assert.ok(low.originalsPngBytes > 0 && low.originalsPngBytes <= low.originalsBytes / 4);
+assert.ok(high.originalsPngBytes > 0 && high.originalsPngBytes <= high.originalsBytes / 4);
 assert.ok(low.cacheLimits.gump < high.cacheLimits.gump);
 assert.equal(await postPrioritizedTask(() => 42, { priority: 'background' }), 42);
 const abortedTask = new AbortController(); abortedTask.abort();
@@ -88,7 +91,8 @@ assert.match(tileSource, /this\._mountBatchSize/);
 assert.match(tileSource, /diagnosticsSnapshot\(\)/);
 assert.match(tileSource, /this\._streamFrameEma/);
 assert.match(tileSource, /_chunkIntersectsViewport/);
-assert.match(tileSource, /_refreshChunkShimmerGeometry/);
+assert.match(tileSource, /_mountChunkShimmer\(terrain\)[\s\S]*?worldToScreenY\(wx, wy, tile\.z/,
+  'chunk shimmer must follow each terrain tile height');
 assert.match(tileSource, /if \(activeChunkShimmers\.size \|\| activeChunkReveals\.size\)/);
 assert.doesNotMatch(tileSource, /Ticker\.shared\.add/, 'chunk shimmer must use the application frame loop');
 assert.match(tileSource, /const staticsPromise = assets\.fetchStatics/);

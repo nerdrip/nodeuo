@@ -1,13 +1,61 @@
 // @vitest-environment happy-dom
 import { Texture } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
+import { assets } from '../src/assets/asset-manager.js';
 import { LandMeshPool, SpritePool, spriteLeaseValid } from '../src/renderer/sprite-pool.js';
+import { updateStaticAnimation } from '../src/renderer/static-animation.js';
 
 function land(pool, size = 8, indices = [0, 1, 2]) {
   return pool.acquire(Texture.EMPTY, new Float32Array(size), new Float32Array(size), new Uint32Array(indices));
 }
 
 describe('render pool quarantine', () => {
+  it('pins only the current frame of an animated mesh until its last user releases it', () => {
+    const manager = new assets.constructor();
+    const meshes = new LandMeshPool(2, 0), sprites = new SpritePool(1, 0);
+    const first = new Texture(), next = new Texture();
+    const mesh = meshes.acquire(first, new Float32Array(8), new Float32Array(8), new Uint32Array([0, 1, 2]));
+    const sprite = sprites.acquire(next);
+    manager._staticTextures.set(0x12ee, first);
+    manager._staticTextures.set(0x12ef, next);
+    manager._capCache(manager._staticTextures, 1);
+    expect(first.destroyed).toBe(false);
+    updateStaticAnimation({ sprite: mesh, baseId: 0x12ee }, {
+      currentAnimatedGraphic: id => id + 1,
+      staticTextureSync: id => manager._staticTextures.get(id),
+    }, 600);
+    expect(first.destroyed).toBe(true);
+    expect(next._uoLiveSpriteRefs).toBe(2);
+    manager._capCache(manager._staticTextures, 0);
+    meshes.release(mesh);
+    expect(next.destroyed).toBe(false);
+    expect(next._uoLiveSpriteRefs).toBe(1);
+    sprites.release(sprite);
+    expect(next.destroyed).toBe(true);
+    meshes.destroyAll();
+    sprites.destroyAll();
+  });
+
+  it('ignores a delayed animation frame after the same mesh is reused for different terrain', async () => {
+    const pool = new LandMeshPool(1, 0);
+    const mesh = land(pool);
+    const late = new Texture();
+    const pending = Promise.withResolvers();
+    updateStaticAnimation({ sprite: mesh, baseId: 0x12ee }, {
+      currentAnimatedGraphic: id => id + 1,
+      staticTexture: () => pending.promise,
+    }, 600);
+    pool.release(mesh);
+    const reused = land(pool);
+    expect(reused).toBe(mesh);
+    pending.resolve(late);
+    await pending.promise;
+    expect(reused.texture).toBe(Texture.EMPTY);
+    pool.release(reused);
+    pool.destroyAll();
+    late.destroy();
+  });
+
   it('keeps already safe sprites available behind newer releases while world rendering is paused', () => {
     let ms = 0, frame = 11;
     const pool = new SpritePool(4, 80, () => ms, () => frame);

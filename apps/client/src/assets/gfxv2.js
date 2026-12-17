@@ -5,6 +5,8 @@ import { ORIGINALS_ROOT, ORIGINALS_FORMAT, ORIGINALS_SHARD_FORMAT, ORIGINALS_FIL
   isOriginalsRecordMap, originalArtShardKey, validOriginalArtShardPath } from './original-art-index.js';
 import { originalCreatureDefinitionKey, parseOriginalEquipmentAnimation } from './originals-creature-animations.js';
 import { originalCreatureMap, validCreatureCatalog } from './originals-creature-stream.js';
+import { rememberOriginalPng } from './originals-texture-cache.js';
+export { disposeGfxV2Texture, trackGfxV2Texture, trimOriginalTextures } from './originals-texture-cache.js';
 
 const STORAGE_KEY = 'uo.graphicsVersion';
 const ORIGINALS_SUPPORT = 'nodeuo-originals-support';
@@ -228,27 +230,31 @@ async function requestGfxImage(manager, file, foreground) {
   }
 }
 
-async function decodeGfxV2Bitmap(manager, file, scale, width, height, foreground) {
+async function decodeGfxV2Bitmap(manager, file, scale, width, height, foreground, key) {
   const pending = manager._gfxV2ImageLoads ??= new Map();
-  if (!pending.has(file)) {
+  const local = key && manager._originalPngs?.get(key);
+  if (!local && !pending.has(file)) {
     const request = requestGfxImage(manager, file, foreground).finally(() => pending.delete(file));
     pending.set(file, request);
   }
-  const blob = await pending.get(file);
+  const blob = local || await pending.get(file);
   const bitmap = await globalThis.createImageBitmap(blob, { premultiplyAlpha: 'premultiply' });
   if (bitmap.width !== width * scale || bitmap.height !== height * scale) {
     bitmap.close(); throw new Error(`Sprite dimensions do not match metadata: ${file}`);
   }
+  if (local) manager.gfxV2Stats.restored = (manager.gfxV2Stats.restored ?? 0) + 1;
+  rememberOriginalPng(manager, key, blob, bitmap.width * bitmap.height * 4);
   return bitmap;
 }
 
-// Adjacent IDs often name exactly the same published terrain painting.
-// Only content-addressed world art can share its GPU allocation. Wrappers
-// retain independent dye, placement and sprite lifetimes. Reserve a reference
-// before awaiting so a cache eviction cannot close a source about to be used.
+// Adjacent world IDs and repeated animation poses can name the same PNG.
+// Share only content-addressed art, keeping dye, placement and sprite
+// lifetimes on individual wrappers. Reserve a reference before awaiting
+// so a cache eviction cannot close a source about to be used.
 const WORLD_PNG = /^\/custom\/nodeuo-originals\/art\/(?:lands|texmaps|statics)\/[a-f0-9]{2,6}\/[a-f0-9]{64}\.png$/;
+const ANIMATION_PNG = /^\/custom\/nodeuo-originals\/art\/(?:mobs|mobiles)\/(?:[a-z0-9_-]+\/)+[a-f0-9]{64}\.png$/;
 function acquireImage(manager, file, scale, width, height, foreground) {
-  const shared = !foreground && WORLD_PNG.test(file);
+  const shared = foreground ? ANIMATION_PNG.test(file) : WORLD_PNG.test(file);
   const images = shared ? (manager._originalWorldImages ??= new Map()) : null;
   const key = shared ? `${scale}:${width}:${height}:${file}` : null;
   const previous = images?.get(key);
@@ -258,7 +264,7 @@ function acquireImage(manager, file, scale, width, height, foreground) {
     return previous.ready ?? Promise.resolve(previous);
   }
   const image = { refs: 1, key };
-  image.ready = decodeGfxV2Bitmap(manager, file, scale, width, height, foreground).then(bitmap => {
+  image.ready = decodeGfxV2Bitmap(manager, file, scale, width, height, foreground, key).then(bitmap => {
     try {
       image.source = new ImageSource({ resource: bitmap, resolution: scale, scaleMode: 'linear',
         alphaMode: 'premultiplied-alpha', autoGenerateMipmaps: false });
@@ -323,31 +329,4 @@ export async function loadGfxV2Texture(manager, file, { scale = 4, width, height
   if (mobileGeometry) texture._uoOriginalMobileGeometry = mobileGeometry;
   manager.gfxV2Stats.liveTextures++;
   return texture;
-}
-export function disposeGfxV2Texture(manager, texture) {
-  if (!texture?._uoGfxV2 || texture.destroyed) return;
-  const image = texture._uoGfxV2Image;
-  const last = !image || --image.refs === 0;
-  const resource = texture.source?.resource;
-  texture._uoGfxV2Image = null;
-  texture.destroy(last);
-  if (last) {
-    if (image?.key) manager._originalWorldImages.delete(image.key);
-    resource?.close?.();
-    manager.gfxV2Stats.liveBytes -= texture._uoGfxV2Bytes;
-  }
-  manager.gfxV2Stats.liveTextures--;
-  manager._gfxV2Owners?.delete(texture);
-}
-export function trackGfxV2Texture(manager, texture, cache, key) {
-  if (!texture?._uoGfxV2) return;
-  manager._gfxV2Owners ??= new Map();
-  manager._gfxV2Owners.set(texture, { cache, key });
-  const budget = manager.runtimeProfile?.atlasBytes ?? 768 * 1024 ** 2;
-  for (const [candidate, owner] of manager._gfxV2Owners) {
-    if (manager.gfxV2Stats.liveBytes <= budget) break;
-    if (candidate === texture || candidate._uoLiveSpriteRefs > 0) continue;
-    if (owner.cache.get(owner.key) === candidate || owner.cache.get(owner.key)?.texture === candidate) owner.cache.delete(owner.key);
-    disposeGfxV2Texture(manager, candidate);
-  }
 }

@@ -14,8 +14,10 @@ const root = path.join(repo, 'apps/client');
 const pack = process.argv.includes('--originals') ? 'originals' : 'classic';
 const atlas = process.argv.includes('--atlas');
 const siege = process.argv.includes('--minoc');
-const stream = process.argv.includes('--stream');
-const out = path.join(repo, stream ? 'artifacts/field-stream' : siege ? 'artifacts/fall-of-minoc' : atlas ? 'artifacts/atlas-pack' : 'artifacts/enhanced-2d', pack);
+const journey = process.argv.includes('--journey');
+const stream = journey || process.argv.includes('--stream');
+const out = path.join(repo, journey ? 'artifacts/texture-journey' : stream ? 'artifacts/field-stream'
+  : siege ? 'artifacts/fall-of-minoc' : atlas ? 'artifacts/atlas-pack' : 'artifacts/enhanced-2d', pack);
 const lab = new LabSupervisor({
   scriptsDir: path.join(repo, 'apps/scripts/src'),
   saveDir: path.join(repo, 'artifacts', randomUUID()),
@@ -460,7 +462,7 @@ try {
   await lab.request('climate', { hour: 13, weather: 254, intensity: 0 });
   if (stream) {
     const { fieldStream } = await import('./field-stream.mjs');
-    await fieldStream({ page, report, shot, walk: process.argv.includes('--walk') });
+    await fieldStream({ page, report, shot, walk: process.argv.includes('--walk'), journey });
   } else if (siege) {
     const { minocExercise } = await import('./minoc-exercise.mjs');
     await minocExercise({ page, shot, visit, lab, out, report, camera: process.argv.includes('--camera') });

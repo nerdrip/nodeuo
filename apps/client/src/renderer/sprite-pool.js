@@ -48,6 +48,7 @@ export function retainTexture(texture) {
 export function releaseTexture(texture) {
   if (!texture || texture === Texture.EMPTY) return;
   texture._uoLiveSpriteRefs = Math.max(0, (texture._uoLiveSpriteRefs | 0) - 1);
+  if (!texture._uoLiveSpriteRefs && texture._uoGfxV2Image) texture._uoGfxV2Image.usedAt = performance.now();
   if (texture._uoLiveSpriteRefs === 0 && typeof texture._uoDisposeWhenUnused === 'function') {
     const dispose = texture._uoDisposeWhenUnused;
     texture._uoDisposeWhenUnused = null;
@@ -286,6 +287,19 @@ export function acquireUiSprite(texture) { return uiSpritePool.acquire(texture);
 
 export function releaseUiSprite(sp) { uiSpritePool.release(sp); }
 
+// Clipped lava and both water layers animate by assigning .texture directly.
+// Pixi's Mesh constructor also uses this setter for the initial frame.
+class PooledLandMesh extends MeshSimple {
+  get texture() { return super.texture; }
+  set texture(next) {
+    const previous = super.texture;
+    if (previous === next) return;
+    super.texture = next;
+    retainTexture(super.texture);
+    releaseTexture(previous);
+  }
+}
+
 class LandMeshPool extends RenderPool {
   constructor(cap = 2048, reuseDelayMs = 120, now, frame, reuseDelayFrames) {
     super(cap, reuseDelayMs, now, frame, reuseDelayFrames);
@@ -300,12 +314,12 @@ class LandMeshPool extends RenderPool {
     // between a batched slope and a large, unbatched clipped shoreline.
     let mesh = this._take(vertices.length);
     if (!mesh) {
-      mesh = new MeshSimple({ texture, vertices, uvs, indices });
+      mesh = new PooledLandMesh({ texture, vertices, uvs, indices });
       mesh._uoLandMeshPool = true; this._allocCount++;
-      retainTexture(texture);
+      mesh._uoPoolGeneration = 0;
     } else {
       this._reuseCount++;
-      releaseTexture(mesh.texture); mesh.texture = texture; retainTexture(texture);
+      mesh.texture = texture;
       // Keep Pixi's Buffer objects and their typed-array backing stores when
       // buffer shape is unchanged. Replacing `.data` while a pooled MeshSimple
       // still had a render instruction queued could leave the GPU reading
@@ -340,8 +354,11 @@ class LandMeshPool extends RenderPool {
   release(mesh) {
     if (!mesh?._uoLandMeshPool || !mesh._uoLandMeshActive || mesh.destroyed) return false;
     mesh._uoLandMeshActive = false; this._activeCount = Math.max(0, this._activeCount - 1);
+    // Invalidate pending static animation frames before reuse as terrain.
+    mesh._uoPoolGeneration = (mesh._uoPoolGeneration + 1) >>> 0;
+    mesh._uoWaterOverlay = null;
     if (mesh.parent) { try { mesh.parent.removeChild(mesh); } catch {} }
-    releaseTexture(mesh.texture); mesh.texture = Texture.EMPTY; mesh.visible = false; mesh.filters = null;
+    mesh.texture = Texture.EMPTY; mesh.visible = false; mesh.filters = null;
     this._put(mesh, mesh.geometry.positions.length);
     return true;
   }

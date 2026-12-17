@@ -1,8 +1,9 @@
 // This rehearsal owns no world entities and emits no gameplay events. All
 // graphics are looked up in the same asset set used by the world renderer.
-import { Graphics, Sprite, Texture } from 'pixi.js';
+import { Graphics, Texture } from 'pixi.js';
 import { assets } from '../../assets/asset-manager.js';
 import { applyHueTo } from '../../renderer/hue-filter.js';
+import { acquireUiSprite, releaseUiSprite } from '../../renderer/sprite-pool.js';
 import { Control } from '../control.js';
 import { Button, ButtonAction } from './button.js';
 import { Label } from './label.js';
@@ -45,7 +46,7 @@ export class ArcaneRehearsal extends Control {
     this.markers = new Graphics();
     this.node.addChild(this.markers);
     this.points = Array.from({length:8},()=>{
-      const sprite = new Sprite(Texture.EMPTY);
+      const sprite = acquireUiSprite();
       sprite.anchor.set(.5);
       this.node.addChild(sprite);
       return sprite;
@@ -90,6 +91,12 @@ export class ArcaneRehearsal extends Control {
     this.refresh();
   }
 
+  dispose() {
+    for (const sprite of this.points) releaseUiSprite(sprite);
+    this.points.length = 0;
+    super.dispose();
+  }
+
   refresh() {
     this.beginAsyncGeneration();
     const { graphic, form, hue, duration, blend } = this.value;
@@ -102,6 +109,7 @@ export class ArcaneRehearsal extends Control {
     this.markers.clear();
     this.points.forEach((sprite,i)=>{
       sprite.visible=false;
+      sprite.texture=Texture.EMPTY;
       if (!offsets[i]) return;
       const [x,y]=offsets[i];
       sprite.position.set(271+(x-y)*34,102+(x+y)*17);

@@ -217,10 +217,13 @@ describe('Originals shoreline clipping', () => {
       expect(state._water).toHaveLength(0);
       const pool = await mount(0x346e), wave = pool._uoWaterOverlay;
       expect(pool.geometry).toBeDefined();
+      expect(baseTexture._uoLiveSpriteRefs).toBe(2);
       const positions = [...pool.geometry.getBuffer('aPosition').data], uv = [...wave.geometry.getBuffer('aUV').data];
       ChunkVisual.prototype.tick.call(state, 2100);
       expect(pool.texture).toBe(nextTexture);
       expect(wave.texture).toBe(nextTexture);
+      expect(baseTexture._uoLiveSpriteRefs).toBe(0);
+      expect(nextTexture._uoLiveSpriteRefs).toBe(2);
       expect(wave.zIndex).toBe(pool.zIndex + 0.25);
       expect([...wave.geometry.getBuffer('aPosition').data]).toEqual(positions);
       expect([...wave.geometry.getBuffer('aUV').data]).not.toEqual(uv);
@@ -255,5 +258,7 @@ describe('Originals shoreline clipping', () => {
       baseTexture.destroy(true);
       nextTexture.destroy(true);
     }
+    expect(baseTexture._uoLiveSpriteRefs).toBe(0);
+    expect(nextTexture._uoLiveSpriteRefs).toBe(0);
   });
 });
