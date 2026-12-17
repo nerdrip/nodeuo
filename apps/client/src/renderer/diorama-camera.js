@@ -98,22 +98,37 @@ export function zoomForFov(degrees) {
 // Only widen for the visible, aimed-at mobile. Both picking and projection
 // consume the resulting lens, with no change to position or targeting range.
 export function closeCombatLens() {
-  let scale = 1,
-    last;
+  let scale = 1, last, lastFocus, heldUntil = 0;
   return (now, enabled, people, eye, yaw, focus) => {
     const dt = Math.max(0, Math.min(80, now - (last ?? now)));
     last = now;
-    if (!enabled) return (scale = 1);
-    const actor = focus && people?.find((m) => m.serial === focus && !m.hidden && !m.ghost);
+    if (!enabled) {
+      heldUntil = 0;
+      lastFocus = null;
+      return (scale = 1);
+    }
+    // Keep the lens still for a brief gap between a weapon and a torso.
+    // Never select a new target or steer the pointer on the player's behalf.
+    const gap = !focus && now < heldUntil;
+    const serial = gap ? lastFocus : focus;
+    const actor = serial && people?.find(m => m.serial === serial && !m.hidden && !m.ghost && m.fall == null);
     let target = 1;
     if (actor) {
       const dx = actor.x - eye.x,
         dz = actor.z - eye.z;
       const facing = dx * Math.sin(yaw) - dz * Math.cos(yaw);
-      if (facing > 0 && Math.abs(actor.y - eye.y) < 3.8) {
-        const distance = Math.hypot(dx, dz);
-        const blend = Math.max(0, Math.min(1, (2.25 - distance) / 1.45));
-        target -= 0.24 * blend * blend * (3 - 2 * blend);
+      const distance = Math.hypot(dx, dz);
+      if (facing > 0.5 * distance && Math.abs(actor.y - eye.y) < 3.8) {
+        const broad = actor.mounted || actor.species === 'dragon' || actor.species === 'troll';
+        const span = broad ? 3.05 : 2.25;
+        const blend = Math.max(0, Math.min(1, (span - distance) / (span - 0.8)));
+        const centre = Math.min(1, (facing / distance - 0.5) * 2.5);
+        target -= (broad ? 0.29 : 0.24) * blend * blend * (3 - 2 * blend) * centre;
+        if (gap) target = scale;
+        else {
+          lastFocus = actor.serial;
+          heldUntil = now + 90;
+        }
       }
     }
     scale += (target - scale) * (1 - Math.exp(-dt / (target < scale ? 115 : 285)));

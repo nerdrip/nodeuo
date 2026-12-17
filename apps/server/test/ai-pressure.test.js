@@ -97,6 +97,116 @@ describe('AI pulse under player interest', () => {
     expect(binding.sleepDepth).toBe(0);
   });
 
+  it('serves explicit wake-ups and combat before the cold sweep, including repeated wakes and rebinds', () => {
+    const { ai, spawn, players } = setup(1);
+    const date = vi.spyOn(Date, 'now').mockReturnValue(10000);
+    const order = [];
+    ai.registerBehavior({ name: 'watch', tick: (_ctx, mob) => order.push(mob.serial) });
+    const cold = spawn(900, 900), fighter = spawn(63, 63), woken = spawn(800, 800);
+    fighter.combatant = players[0].serial;
+    for (const mob of [cold, fighter, woken]) ai.attach(mob, 'watch');
+    ai._tickAll();
+    expect(order).toEqual([fighter.serial]);
+    ai.wake(woken);
+    ai.wake(woken);
+    ai.bindings.get(cold.serial).state.targetSerial = players[0].serial;
+    date.mockReturnValue(10500);
+    ai._tickAll();
+    expect(order.slice(1)).toEqual([fighter.serial, woken.serial, cold.serial]);
+    const replaced = vi.fn();
+    ai.registerBehavior({ name: 'replacement', tick: replaced });
+    ai.attach(fighter, 'replacement');
+    ai.detach(woken);
+    const before = order.length;
+    date.mockReturnValue(11000);
+    ai._tickAll();
+    expect(replaced).toHaveBeenCalledOnce();
+    expect(order.slice(before)).toEqual([cold.serial]);
+  });
+
+  it('rotates a saturated combat queue and still discovers direct script writes under a one-tick budget', () => {
+    const { ai, spawn, players } = setup(1);
+    const date = vi.spyOn(Date, 'now').mockReturnValue(10000);
+    const order = [];
+    ai.registerBehavior({ name: 'watch', tick: (_ctx, mob) => order.push(mob.serial) });
+    const sleeper = spawn(900, 900), fighters = [spawn(62, 63), spawn(63, 63)], nearby = spawn(64, 63);
+    for (const m of [sleeper, ...fighters, nearby]) ai.attach(m, 'watch');
+    ai._tickAll();
+    order.length = 0;
+    ai.maxTicksPerPulse = 1;
+    sleeper.combatant = players[0].serial;
+    for (const m of fighters) ai.wake(m, players[0]);
+    for (let i = 1; i <= 16; i++) {
+      date.mockReturnValue(10000 + 500 * i);
+      ai._tickAll();
+      expect(order).toHaveLength(i);
+    }
+    expect(order.slice(0, 2)).toEqual(fighters.map(m => m.serial));
+    expect(order.slice(0, 4)).toContain(sleeper.serial);
+    for (const m of [sleeper, ...fighters, nearby]) expect(order).toContain(m.serial);
+    expect(ai.runtimeSnapshot().deferredSweeps).toBeGreaterThan(0);
+  });
+
+  it('drops a self-detached actor and never repeats a wake within the same pulse', () => {
+    const { ai, spawn } = setup(1);
+    const date = vi.spyOn(Date, 'now').mockReturnValue(10000);
+    const first = spawn(62, 63), second = spawn(63, 63);
+    const seen = [];
+    ai.registerBehavior({ name: 'watch', tick(_ctx, mob) {
+      seen.push(mob.serial);
+      if (mob === second) {
+        ai.wake(first);
+        ai.detach(second);
+      }
+    } });
+    for (const m of [first, second]) {
+      ai.attach(m, 'watch');
+      ai.wake(m);
+    }
+    ai._tickAll();
+    date.mockReturnValue(10500);
+    ai._tickAll();
+    expect(seen).toEqual([first.serial, second.serial, first.serial]);
+    expect(ai.runtimeSnapshot()).toMatchObject({ urgentPending: 0, nearbyPending: 1 });
+    expect(ai.diagnostics.has(second.serial)).toBe(false);
+  });
+
+  it('does not charge a nearby actor for a turn denied by the clock', () => {
+    const { ai, spawn, players } = setup(1);
+    const date = vi.spyOn(Date, 'now').mockReturnValue(10000);
+    let ms = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => ms);
+    const seen = [];
+    ai.registerBehavior({ name: 'costly', tick: (_ctx, mob) => { ms += 15; seen.push(mob.serial); } });
+    const fighters = [spawn(62, 63), spawn(63, 63)], near = spawn(65, 63);
+    for (const mob of [...fighters, near]) ai.attach(mob, 'costly');
+    ai._tickAll();
+    seen.length = 0;
+    ai.tickBudgetMs = 12;
+    for (const mob of fighters) ai.wake(mob, players[0]);
+    for (let i = 1; i <= 5; i++) {
+      date.mockReturnValue(10000 + 500 * i);
+      ai._tickAll();
+    }
+    expect(seen).toHaveLength(5);
+    expect(seen).toContain(near.serial);
+    expect(ai.runtimeSnapshot().budgetYields).toBeGreaterThan(0);
+  });
+
+  it('shares one player snapshot per map, cell and radius without wrapping custom coordinates', () => {
+    const { ai, world, players, spawn } = setup(1);
+    const snapshots = vi.spyOn(world.sectors, 'candidateSerialsNear');
+    const mob = spawn(63, 63);
+    for (const [map, x, y] of [[17, 63, 63], [1, 8255, 63], [1, 63, 8255], [1, 63, -8129]]) {
+      expect(ai.nearestOnline({ map, x, y }, 1)).toBeNull();
+    }
+    expect(ai.nearestOnline(mob, 1).target).toBe(players[0]);
+    expect(ai.nearestOnline({ ...mob, x: 62 }, 1).target).toBe(players[0]);
+    expect(ai.nearestOnline(mob, 2).target).toBe(players[0]);
+    expect(ai.nearestOnline(mob, 64).target).toBe(players[0]);
+    expect(snapshots).toHaveBeenCalledTimes(7);
+  });
+
   it('rechecks cached targets for death, disconnect, hostility and map changes', () => {
     const { ai, players, spawn } = setup(5);
     const mob = spawn(63, 63);

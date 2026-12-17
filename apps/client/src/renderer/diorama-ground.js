@@ -26,7 +26,7 @@ export function classify(t) {
   if (/forest|jungle/.test(t.name)) return [0x5e7134, 12];
   return [0x809144, 12];
 }
-function surface(o) {
+export function surface(o) {
   const { id, name } = o;
   if (name === 'lava') return [0xff7025, 32];
   if (name === 'acid') return [0xb2d030, 33];

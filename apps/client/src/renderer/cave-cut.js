@@ -1,16 +1,15 @@
 import { Graphics } from 'pixi.js';
 import { worldToScreenX, worldToScreenY } from './iso.js';
-
-const isFloor = (id) => (id >= 0x53b && id <= 0x553 && id !== 0x550) || id === 0x56a;
+import { CAVE_CUT_HEIGHT, CAVE_FLOOR_TOLERANCE, isCaveFloor } from '../shared/cave-floor.js';
 
 // Land forms the *roof* in Trammel's mines. A cliff by itself is not a
 // ceiling. Confirm an actual cave floor at the player's feet before cutting.
 export function caveCeiling(land, chunk, x, y, z) {
   if (!Number.isFinite(land?.z) || land.z < z + 14 || !chunk?.ready) return null;
   for (const s of chunk._sprites ?? []) {
-    if (s._worldX !== x || s._worldY !== y || Math.abs(s._worldZ - z) > 3 || s._uoKind !== 'static') continue;
-    const id = s._uoStaticArt;
-    if (isFloor(id)) return z + 10;
+    if (s._worldX !== x || s._worldY !== y || s._uoKind !== 'static') continue;
+    if (Math.abs(s._worldZ - z) > CAVE_FLOOR_TOLERANCE) continue;
+    if (isCaveFloor(s._uoStaticArt)) return z + CAVE_CUT_HEIGHT;
   }
   return null;
 }
@@ -65,7 +64,7 @@ export function caveBed(tiles, x, y, z, revision) {
   for (const c of tiles.visuals.values()) {
     if (!c.ready) continue;
     for (const s of c._sprites ?? [])
-      if (s._uoKind === 'static' && isFloor(s._uoStaticArt) && Math.abs(z - s._worldZ) < 8)
+      if (s._uoKind === 'static' && isCaveFloor(s._uoStaticArt) && Math.abs(z - s._worldZ) < 8)
         floor.set((s._worldY << 16) | s._worldX, s);
   }
   // Use one bed of stone behind the diamonds. A fractional camera zoom

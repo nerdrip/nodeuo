@@ -1,7 +1,7 @@
 // A single local water plane per view. Reuse the skin and door streams so moving
 // equipment, ships and hue overrides match the main pass without another upload.
 import { visibleGroups } from './diorama-visibility.js';
-import { classify } from './diorama-ground.js';
+import { classify, surface } from './diorama-ground.js';
 
 export function waterPlanes(model) {
   const tiles = [];
@@ -10,10 +10,33 @@ export function waterPlanes(model) {
   return tiles;
 }
 
-export function nearestWater(tiles, { eye, basis, lens }) {
-  let nearest = 20 * 20,
+// Gather eligible pavement once per streamed neighbourhood. A stone path
+// is raised above its land tile, and a covered floor stays dry.
+export function rainPlanes(model, field) {
+  const tiles = [];
+  if (model.underground) return tiles;
+  const add = (t, y, kind) => {
+    if (![3, 4, 8, 11, 14, 21].includes(kind)) return;
+    const cover = field?.[4 * ((t.z + 32) * 64 + t.x + 32) + 2];
+    if (cover && (cover - 128) / 7 - y >= 0.31) return;
+    tiles.push({ x: t.x, y, z: t.z });
+  };
+  for (const t of model.ground ?? []) {
+    if (t.known && !t.passage && t.id !== 0x64) add(t, t.y, classify(t)[1]);
+  }
+  for (const o of model.objects ?? []) {
+    if (o.hidden) continue;
+    const tile = surface(o);
+    if (tile) add(o, o.y + (o.name === 'platform' ? (o.height || 1) / 7 : 0.118), tile[1]);
+  }
+  return tiles;
+}
+
+export function nearestWater(tiles, { eye, basis, lens }, radius = 20, cutaway = Infinity) {
+  let nearest = radius * radius,
     level = null;
   for (const t of tiles) {
+    if (t.y > cutaway) continue;
     const x = t.x - eye[0],
       y = t.y - eye[1],
       z = t.z - eye[2],
@@ -32,6 +55,13 @@ export function nearestWater(tiles, { eye, basis, lens }) {
   return level;
 }
 
+// All intersections below the eye lie beneath the projected horizon.
+// Pad for normal-map displacement and filtering in reflectedDetail.
+export function mirrorRows({ basis, lens }) {
+  const horizon = -basis[7] * lens[1] / Math.max(0.001, basis[4]);
+  return Math.min(320, Math.max(0, Math.ceil(320 * (0.58 + 0.5 * horizon))));
+}
+
 export function reflectedCamera({ eye, basis, lens }, height) {
   return {
     eye: [eye[0], 2 * height - eye[1], eye[2]],
@@ -41,9 +71,10 @@ export function reflectedCamera({ eye, basis, lens }, height) {
 }
 
 export function waterMirror(gl, own, stats) {
-  let prior;
+  let prior, scene, field;
   let target = null,
     tiles = [],
+    paving = [],
     available = true;
   const selection = [];
   function prepare() {
@@ -68,13 +99,21 @@ export function waterMirror(gl, own, stats) {
     return buffer;
   }
   return {
-    scene(model) {
+    scene(model, exposure) {
       tiles = waterPlanes(model);
+      // No paving scan at all in dry weather, at sea or on low detail.
+      scene = model;
+      field = exposure;
+      paving = null;
       prior = null;
     },
     draw(camera, groups, cutaway, width, height, wet, draw, time, interval = 0) {
       if (!available) return null;
-      const plane = nearestWater(tiles, camera) ?? (wet && camera.eye[1] > 0 ? 0 : null);
+      const rows = mirrorRows(camera);
+      stats.mirrorRows = 0;
+      if (!rows) return null;
+      const water = nearestWater(tiles, camera, 20, cutaway);
+      const plane = water ?? (wet > 0.1 ? nearestWater(paving ??= rainPlanes(scene, field), camera, 11, cutaway) : null);
       if (plane == null) return null;
       // Only reuse a reflection from the exact same projection. An idle
       // view can update its ripples in the main shader between passes.
@@ -102,9 +141,19 @@ export function waterMirror(gl, own, stats) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target);
       gl.viewport(0, 0, 512, 320);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      draw(cam, plane, surfaces);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, width, height);
+      // Clear the entire texture first so a previous camera cannot bleed
+      // through near the waterline. Limit only the expensive scene draw.
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(0, 0, 512, rows);
+      try {
+        draw(cam, plane, surfaces);
+      } finally {
+        gl.disable(gl.SCISSOR_TEST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, width, height);
+      }
+      stats.mirrorRows = rows;
+      stats.mirrorPixels = (stats.mirrorPixels ?? 0) + rows * 512;
       stats.reflections = (stats.reflections ?? 0) + 1;
       prior = { ...camera, at: time, plane, cutaway };
       return plane;

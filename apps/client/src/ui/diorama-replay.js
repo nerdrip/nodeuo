@@ -152,6 +152,7 @@ export function createDirector(root, assets, pack, restore) {
         still,
         flashes,
         fxFlash,
+        forges: view.forges,
         living: { sites },
         people,
         hidePlayer: view.hidePlayer,

@@ -25,6 +25,16 @@ import { loadOriginalsAuxiliary } from '../assets/originals-auxiliary.js';
 import { FLAG_DOOR, FLAG_LIGHT_SRC } from '../shared/tiledata-flags.js';
 import { staticEntry } from '../shared/tiledata.js';
 import { assets } from '../assets/asset-manager.js';
+import { atmosphere, flashAllowed } from './atmosphere-settings.js';
+
+// Keep the shadow mask steady and modulate the local glow, projected
+// panes and reflected highlights together. A long draft under the faster
+// motion keeps neighbouring torches from breathing in unison.
+export function flameDrift(now, phase, flicker) {
+  const draft = Math.sin(now * .0029 + phase);
+  const flutter = Math.sin(now * .0107 + phase * 1.7 + draft * .84);
+  return Math.min(.09, flicker) * (.93 * draft + .67 * flutter + .31 * Math.sin(now * .021 + phase));
+}
 
 const TILE_PX = 22;          // approx world->screen radius scale per tile
 const HELD_LIGHT_LAYERS = [1, 2]; // one-handed / two-handed equipment layers
@@ -180,6 +190,7 @@ class LightPoints {
     this._sourceSlots = new Map();
     this._sourceSlotIds = [];
     this._sourceSprites = [];
+    this.forgePower = new Map();
     this._freeSourceSlots = [];
     this._sourceCapacity = 0;
     this._sourceX = new Float32Array(0);
@@ -570,6 +581,7 @@ class LightPoints {
     this._sourceSlots.clear();
     this._sourceSlotIds.length = 0;
     this._sourceSprites.length = 0;
+    this.forgePower.clear();
     this._freeSourceSlots.length = 0;
     this._sources.clear();
   }
@@ -628,6 +640,7 @@ class LightPoints {
   }
 
   remove(id) {
+    this.forgePower.delete(id);
     this._unindexSource(id);
     this._sources.delete(id);
     this._freeSourceSlot(id);
@@ -731,6 +744,7 @@ class LightPoints {
     const candidateSlots = this._collectCandidateSourceSlots(playerX, playerY, cullTiles, daylight);
     const candidateCount = candidateSlots.length;
     const protectExposure = profile.get('video.enhanced2D') === true && !daylight;
+    const flames = protectExposure && !this._noFlicker && flashAllowed() && atmosphere().surfaces > 0;
     const probe = this.inspectedTile;
     if (probe) probe.result = 'no-source';
     for (let i = 0; i < candidateSlots.length; i++) {
@@ -739,12 +753,14 @@ class LightPoints {
       const watch = probe && probe.x === this._sourceX[sourceSlot] && probe.y === this._sourceY[sourceSlot]
         && probe.z === this._sourceZ[sourceSlot];
       if (watch) probe.result = 'culled';
-      if (fixture && (!fixture.parent || !fixture.visible || fixture.destroyed)) continue;
+      if (fixture && (!fixture.parent || !fixture.visible || fixture.renderable === false || fixture.destroyed)) continue;
       const streetLamp = this._streetLampSlots.has(sourceSlot);
       let x = this._sourceX[sourceSlot];
       let y = this._sourceY[sourceSlot];
       let z = this._sourceZ[sourceSlot];
-      const radius = this._sourceRadius[sourceSlot];
+      const heat = this.forgePower.size ? this.forgePower.get(this._sourceSlotIds[sourceSlot]) ?? 1 : 1;
+      if (heat <= 0) continue;
+      const radius = this._sourceRadius[sourceSlot] * Math.sqrt(heat);
       const color = this._sourceColor[sourceSlot] >>> 0;
       const attachedSerial = this._sourceAttachedSerial[sourceSlot] >>> 0;
       const lightIndex = this._sourceLightIndex[sourceSlot] >>> 0;
@@ -838,8 +854,9 @@ class LightPoints {
         continue;
       }
       let scale = targetDiameter / Math.max(8, tex.width);
-      let alpha = 1;
-      if (flicker > 0 && !this._noFlicker) {
+      let alpha = Math.min(1, heat);
+      const flame = flames && flicker > 0 ? flameDrift(now, phase, flicker) : 0;
+      if (flicker > 0 && !this._noFlicker && !protectExposure) {
         const f = Math.sin(now * 0.011 + phase)
                 + 0.45 * Math.sin(now * 0.027 + phase * 1.7);
         const wobble = f * flicker;
@@ -871,6 +888,7 @@ class LightPoints {
           y: poolY,
           tileX: x, tileY: y, tileZ: z,
           streetLamp,
+          flame,
           color: useColoredLights ? color : LIGHT_DEFAULT_TINT,
           attachedSerial,
           groundX: spX + lerpOffX, groundY: spY + lerpOffY,
@@ -889,6 +907,8 @@ class LightPoints {
 
       // Daylight retains a small glass halo, without a night aperture or
       // secondary surface shadows until darkness actually arrives.
+      scale *= 1 + flame * .46;
+      alpha *= 1 + flame * 1.6;
       if (streetLamp) scale *= 0.26 + 0.74 * streetFactor;
       let spr = this._spritePool[slot];
       if (!spr) {

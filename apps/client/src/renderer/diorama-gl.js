@@ -180,6 +180,7 @@ export function mountMesh(canvas, onMaterials = () => {}, atlas, pack, vistaSour
       'finishParams',
       'planar',
       'optics',
+      'forges[0]',
       'lowerCorner',
       'upperCorner',
     ];
@@ -380,6 +381,7 @@ export function mountMesh(canvas, onMaterials = () => {}, atlas, pack, vistaSour
     const lampData = new Float32Array(12 * 4);
     const lampPower = new Float32Array(12);
     const signalRay = new Float32Array(4);
+    const forges = new Float32Array(16);
     let airField;
     const slices = new Float32Array(12);
     let mobileShadow;
@@ -396,7 +398,7 @@ export function mountMesh(canvas, onMaterials = () => {}, atlas, pack, vistaSour
       atmosphere.setScene(model, mesh);
       herbs.scene(model, mesh);
       vista?.scene(model);
-      mirror.scene(model);
+      mirror.scene(model, mesh.field);
       depthTest.reset();
       shelter = mesh.field;
       airField = mesh.air?.field;
@@ -562,6 +564,14 @@ export function mountMesh(canvas, onMaterials = () => {}, atlas, pack, vistaSour
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       const carried = mobileShadow ? Math.min(MAX_CARRIED, view.lanterns?.length ?? 0) : 0;
       const watch = !underground && first && !view.dead && night > 0.24 ? view.watchLight : 0;
+      forges.fill(-1);
+      stats.forgeCount = Math.min(4, view.forges?.length ?? 0);
+      stats.forgePower = 0;
+      for (let i = 0; i < stats.forgeCount; i++) {
+        const h = view.forges[i];
+        forges.set([h.x, h.y, h.z, h.power], i * 4);
+        stats.forgePower += h.power;
+      }
       const stationary = selectLights(
         lamps,
         first ? eye : { x: 0, y: 0, z: 0 },
@@ -571,6 +581,7 @@ export function mountMesh(canvas, onMaterials = () => {}, atlas, pack, vistaSour
         actorWorld,
         anchor,
         shelter,
+        view.forges,
       );
       const count = stationary + carried;
       signalRay.fill(0);
@@ -585,7 +596,8 @@ export function mountMesh(canvas, onMaterials = () => {}, atlas, pack, vistaSour
         const l = lamps[i];
         lampPower[i] = l.covered ? -l.strength : l.strength;
         slices[i] = l.index ?? 0;
-        lampData.set([l.x, l.y, l.z, l.y <= cutaway ? (l.hearth ? 0.125 : +l.magic) : -1], i * 4);
+        const hearth = l.hearth || l.forgePower != null;
+        lampData.set([l.x, l.y, l.z, l.y <= cutaway ? (hearth ? 0.125 : +l.magic) : -1], i * 4);
       }
       for (let i = 0; i < carried; i++) {
         const source = view.lanterns[i];
@@ -627,6 +639,7 @@ export function mountMesh(canvas, onMaterials = () => {}, atlas, pack, vistaSour
         gl.uniform3fv(pass.anchor, anchor);
         gl.uniform4fv(pass.lens, cam.lens);
         gl.uniform4fv(pass['lamps[0]'], lampData);
+        if (pass['forges[0]']) gl.uniform4fv(pass['forges[0]'], forges);
         if (pass['lampPower[0]']) gl.uniform1fv(pass['lampPower[0]'], lampPower);
         if (pass.signalRay) gl.uniform4fv(pass.signalRay, signalRay);
         if (pass.aurora) {
@@ -685,7 +698,7 @@ export function mountMesh(canvas, onMaterials = () => {}, atlas, pack, vistaSour
           cutaway,
           width,
           height,
-          rain > 0.42,
+          atmosphere.wetness,
           (reflectedCam, level, surfaces) => {
             reflected = reflectedCam;
             plane = level;

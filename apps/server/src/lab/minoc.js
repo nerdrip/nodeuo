@@ -68,11 +68,18 @@ export function createMinoc(ctx, move, controlled, clock = Date.now) {
   function tell(message) {
     for (const s of visitors()) s.sendSystemMessage('Minoc / ' + message);
   }
-  function clean(r) {
+  function clean(r, keepForge = false) {
+    const retained = [];
     for (const id of r.refs) {
-      controlled.delete(id);
       const m = world.mobiles.get(id),
         it = world.items.get(id);
+      // Keep the firelight, tools and crew in view for the end of the shift.
+      // The claimed shipment and any remaining enemies disappear immediately.
+      if (keepForge && (id === r.mara || (it?.atelierKey === r.key && id !== r.ore))) {
+        retained.push(id);
+        continue;
+      }
+      controlled.delete(id);
       if (m?.labWave === r.key && !m.isPlayer && !m.client && !m.controlMaster) {
         ctx.ai.detach?.(m);
         world.destroyMobile(id);
@@ -80,7 +87,7 @@ export function createMinoc(ctx, move, controlled, clock = Date.now) {
       else continue;
       for (const s of visitors()) s.send(ctx.protocol.removeEntity(id));
     }
-    r.refs = [];
+    r.refs = retained;
     r.carrier = 0;
   }
   function reset() {
@@ -94,19 +101,22 @@ export function createMinoc(ctx, move, controlled, clock = Date.now) {
   function finish(r, winner) {
     if (!live(r)) return;
     r.phase = winner ? 'won' : 'lost';
-    clean(r);
-    if (winner) market().setMinocShortage(false, clock());
+    const now = clock();
+    clean(r, !!winner);
+    if (winner) {
+      r.cleanupAt = now + 30_000;
+      market().recoverMinocShipment(now);
+    }
     const headline = winner
       ? winner.name + ' brought the last cart of iron out of Minoc.'
       : 'Minoc fell. Smelters appeal for iron on the trade road.';
     press(headline);
-    const now = clock(),
-      hour = ctx.dayNight.hourOfDay(now);
+    const hour = ctx.dayNight.hourOfDay(now);
     const queue = (world._livingWorld.morningEditions ??= []);
     queue.push({
       due: now + (((hour < 6 ? 6 : 30) - hour) / 24) * ctx.dayNight.cyclePeriodMs,
       text: winner
-        ? 'Morning edition / Minoc reopens under the miners’ banner.'
+        ? 'Morning edition / Minoc thanks ' + winner.name + ' for bringing the last cart home.'
         : 'Morning edition / Minoc counts the cost of the orc siege.',
     });
     if (queue.length > 12) queue.shift();
@@ -125,6 +135,21 @@ export function createMinoc(ctx, move, controlled, clock = Date.now) {
       }
       lastHour = hour;
     } else lastHour = undefined;
+    if (r?.phase === 'won' && r.cleanupAt) {
+      if (r.cleanupAt <= now) {
+        clean(r);
+        delete r.cleanupAt;
+        dirty();
+      } else {
+        const mara = world.mobiles.get(r.mara);
+        const elapsed = now - world._livingWorld.ironRelitAt;
+        const strike = Math.floor((elapsed - 1300) / 3600);
+        if (mara?.labWave === r.key && strike >= 0 && strike < 5 && strike !== r.strike) {
+          r.strike = strike;
+          ctx.scriptRuntime.api.combat?.animate?.(world, mara, 9, { frameCount: 6 });
+        }
+      }
+    }
     if (!live(r)) return;
     if (now >= r.ends) return finish(r, null);
     if (r.carrier) {
@@ -175,6 +200,7 @@ export function createMinoc(ctx, move, controlled, clock = Date.now) {
         ...foreman,
         name: 'Mara the forewoman',
         body: 401,
+        direction: 7,
         hue: 0x83ea,
         kind: 'minoc-forewoman',
         invulnerable: true,
@@ -190,6 +216,7 @@ export function createMinoc(ctx, move, controlled, clock = Date.now) {
         [22, 0x1f03, 0x489],
         [11, 0x203c, 0x45e],
         [6, 0x140c, 0x973],
+        [1, 0x13e3, 0],
       ]) {
         world.createItem({ itemId, layer, hue, parent: guide.serial, movable: false });
       }
@@ -307,6 +334,7 @@ export function createMinoc(ctx, move, controlled, clock = Date.now) {
     try {
       if (op === 'start') {
         if (live(r)) return say('A raid is already in progress.');
+        if (r?.refs.length) clean(r);
         return start(actor);
       }
       if (!live(r)) return say('No raid is in progress.');

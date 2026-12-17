@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 import { parseLoginMaxWaiting } from '../../apps/server/src/net/login-work.js';
 import { loadWorldSnapshotSync } from '../../apps/server/src/world/sqlite-store.js';
 import { patrol, voyage, eventPatrol, stepMs } from './mixed-patrol.mjs';
+import { assessSoak, soakLimits, soakMonitor } from './mixed-soak.mjs';
 import { summarizeEntry, serverEntry, drainLogins, driverClock } from './mixed-entry.mjs';
 import { Participant, waitFor } from './mixed-shard-clients.mjs';
 import { siegeEncounters, dragonEncounter, relogWave, inspectPossessions } from './mixed-siege.mjs';
@@ -25,12 +26,25 @@ const { values } = parseArgs({
     waves: { type: 'string' },
     label: { type: 'string' },
     seconds: { type: 'string' },
+    soak: { type: 'boolean' },
+    p95: { type: 'string' },
+    'rss-mib': { type: 'string' },
+    'retained-mib': { type: 'string' },
     slow: { type: 'boolean' },
     events: { type: 'boolean' },
     'login-waves': { type: 'string' },
     'max-waiting': { type: 'string' },
   },
 });
+const limits = values.soak ? soakLimits(values) : null;
+if (values.soak) {
+  assert.ok(!values.slow && !values['login-waves'] && !values.waves, 'Use --soak with a timed patrol');
+  values.seconds ??= '7200';
+  values.label ??= 'soak-' + Date.now();
+} else {
+  assert.ok([values.p95, values['rss-mib'], values['retained-mib']].every(v => v === undefined),
+    'Movement and memory budgets require --soak');
+}
 const loginWaves = Number(values['login-waves'] ?? 0);
 const maxWaiting = parseLoginMaxWaiting(values['max-waiting']);
 if (values['login-waves'] !== undefined) {
@@ -46,7 +60,8 @@ if (values['login-waves'] !== undefined) {
 const seconds = Number(values.seconds ?? 0);
 const paced = values.seconds !== undefined;
 if (paced) {
-  assert.ok(Number.isInteger(seconds) && seconds >= 10 && seconds <= 1200, '--seconds range is 10..1200');
+  const [min, max] = values.soak ? [35, 28800] : [10, 1200];
+  assert.ok(Number.isInteger(seconds) && seconds >= min && seconds <= max, '--seconds range is ' + min + '..' + max);
   assert.equal(values.waves, undefined, 'use siege mode for relog waves');
   values.siege = true;
   if (seconds >= 35) values.save = true;
@@ -121,6 +136,7 @@ if (loginWaves) report.scenario = { mode: 'entry', groups, reconnects: loginWave
 if (values['max-waiting'] !== undefined) report.scenario.maxWaiting = maxWaiting;
 if (values.slow) report.scenario.slow = true;
 if (values.events) report.scenario.events = true;
+if (values.soak) Object.assign(report.scenario, { mode: 'soak', seconds });
 let server;
 let clients = [];
 function stats(numbers) {
@@ -175,7 +191,11 @@ async function start() {
   });
   child.on('message', (message) => {
     if (message.type === 'entry') current.entry = message.value;
-    if (message.type === 'telemetry') samples.push(message.sample);
+    if (message.type === 'telemetry') {
+      samples.push(message.sample);
+      current.monitor?.sample(message.sample, current.saves.length - current.startSaves);
+    }
+    if (message.type === 'baseline') current.baseline = message.bytes;
     if (message.type === 'costs') {
       current.costs = message.rows;
       report.retainedHeap.push(message.heap);
@@ -325,6 +345,15 @@ async function runScenario() {
   if (paced && !values.events) report.encounters.voyage = await voyage(clients[2]);
   report.phasesMs.encounters = performance.now() - encounterAt;
   report.checks.encounters = !values.events;
+  if (values.soak) {
+    server.child.send({ type: 'baseline' });
+    const baseline = await waitFor(() => server.baseline, 'connected heap baseline');
+    server.startSaves = server.saves.length;
+    server.monitor = soakMonitor(metrics, stats, baseline, limits, row => {
+      console.log('[mixed-soak]', label, JSON.stringify(row));
+    });
+    report.soak = server.monitor.report;
+  }
   const walkingAt = Date.now();
   const saves = () => server.saves.length;
   if (paced) {
@@ -351,6 +380,8 @@ async function runScenario() {
     report.checks.encounters = true;
     report.stage.saves = saves() - count;
     report.stage.saveMs = stats(server.saves.slice(count));
+    server.monitor?.end(report.stage.saves);
+    server.monitor = null;
     report.rounds = rounds;
   }
   while (report.rounds < rounds) {
@@ -438,6 +469,11 @@ async function runScenario() {
     expectedMoves,
   );
   report.checks.movement = true;
+  if (values.soak) {
+    Object.assign(report.soak, assessSoak(report));
+    assert.equal(report.soak.reasons.length, 0, report.soak.reasons.join(', '));
+    report.checks.soak = true;
+  }
   report.ok = true;
 }
 try {

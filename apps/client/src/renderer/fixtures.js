@@ -34,7 +34,7 @@ function blocked(tiles,x,y,point) {
 // beams cancel smoothly. Mixed light on the same side keeps its hue.
 // Limit wall probes even in rooms full of candles.
 function transmitted(door,lights,tiles,data) {
-  let total=0,r=0,g=0,b=0,net=0,probes=0;
+  let total=0,r=0,g=0,b=0,net=0,probes=0,flame=0;
   for(const light of lights){
     const dx=light.tileX-door.x,dy=light.tileY-door.y;
     const axis=door.alongX?dx:dy;
@@ -48,13 +48,14 @@ function transmitted(door,lights,tiles,data) {
     const color=light.color??0xffe6a8;
     net-=Math.sign(axis)*strength;
     total+=strength;
+    flame+=(light.flame??0)*strength;
     r+=((color>>>16)&255)*strength;
     g+=((color>>>8)&255)*strength;
     b+=(color&255)*strength;
   }
   if(Math.abs(net)<.025)return null;
   const color=(Math.round(r/total)<<16)|(Math.round(g/total)<<8)|Math.round(b/total);
-  return {sign:Math.sign(net),strength:Math.min(1,Math.abs(net)),color};
+  return {sign:Math.sign(net),strength:Math.min(1,Math.abs(net)),color,flame:flame/total};
 }
 
 export function throughLight(door,p,lights,daylight,indoors,tiles,data,enhanced=false) {
@@ -85,7 +86,7 @@ export function throughLight(door,p,lights,daylight,indoors,tiles,data,enhanced=
 }
 
 export function windowOpening(t,meta,p,wall) {
-  if (!t || !meta || t.isRoof || t.sprite?.destroyed || t.sprite?.visible===false ||
+  if (!t || !meta || t.isRoof || t.sprite?.destroyed || t.sprite?.visible===false || t.sprite?.renderable===false ||
     (!(meta.flags & FLAG_WINDOW) && !/\bwindow\b|stained glass/i.test(meta.name??''))) return null;
   const {x,y,z}=t;
   const eastWest=Number(wall(x-1,y,t))+Number(wall(x+1,y,t));
@@ -122,7 +123,7 @@ export class Fixtures {
     const scan=entries=>{
       for(const t of entries??[]){
         if(used>=cap)break;
-        if(!t.isWall||t.isOpenDoor||t.isTransparent||!t.sprite?.visible||t.sprite.destroyed||
+        if(!t.isWall||t.isOpenDoor||t.isTransparent||!t.sprite?.visible||t.sprite.renderable===false||t.sprite.destroyed||
           Math.abs(t.z-p.z)>5||Math.max(Math.abs(t.x-p.x),Math.abs(t.y-p.y))>r)continue;
         const along=wall(t.x+1,t.y,t)||wall(t.x-1,t.y,t);
         const across=wall(t.x,t.y+1,t)||wall(t.x,t.y-1,t);
@@ -167,8 +168,9 @@ export class Fixtures {
         const light=throughLight(opening,p,lights,daylight,indoor,tiles,assets,enhanced);
         if (!light) continue;
         const {alongX,z}=opening;
-        const {sign}=light, power=Math.sqrt(Math.min(1,light.strength))*(rain?.48:1);
-        const drift=(world.sun?.skew||0)*sign*4;
+        const {sign,flame=0}=light;
+        const power=Math.sqrt(Math.min(1,light.strength))*(rain?.48:1)*(1+flame*2.2);
+        const drift=(world.sun?.skew||0)*sign*4+flame*sign*8;
         const scatter=enhanced?Math.min(.55,Math.abs(drift)*.15+(rain?.14:0)):0;
         // The three panes project onto separate floor tiles. Stop at
         // the first wall, even if an adjacent room is also sunlit.
@@ -228,7 +230,7 @@ export class Fixtures {
         const light=throughLight(door,p,lights,world.lightLevel<9,indoor,this.tiles,assets,enhanced);
         if(!light) continue;
         const {sign,color}=light;
-        const strength=Math.sqrt(Math.min(1,light.strength));
+        const strength=Math.sqrt(Math.min(1,light.strength))*(1+(light.flame??0)*1.8);
         const dx=door.alongX?sign:0, dy=door.alongX?0:sign;
         for(let i=0;i<3;i++) {
           const x=door.x+i*dx,y=door.y+i*dy;

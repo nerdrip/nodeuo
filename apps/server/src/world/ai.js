@@ -14,6 +14,7 @@ import { initialState, canTarget, canSee, bardOverride, reportFocus } from './ai
 import { resolveStep } from './movement.js';
 import { PathfindingGovernor, findPath } from './pathfind.js';
 import { playerBand, playerCells } from './ai-proximity.js';
+import { AIReady } from './ai-ready.js';
 import { dispatchTileWalkEvents } from './item-scripts.js';
 import { runtimeGovernor } from '../systems/runtime-governor.js';
 import { simulationReplay } from '../systems/simulation-replay.js';
@@ -48,6 +49,13 @@ function needsAttention(binding, mob, now) {
     || (mob._fleeingUntil ?? 0) > now;
 }
 
+function stillSleeping(binding, mob, now) {
+  return binding.lod === 'hibernating' && binding.nextEligibleAt > now &&
+    mob && !mob.mounted && mob._aiActiveUntil > now &&
+    !(mob._provokedUntil > now) && !(mob._peacefulUntil > now) &&
+    !needsAttention(binding, mob, now);
+}
+
 export class AIScheduler {
   /**
    * @param {import('./world.js').World} world
@@ -69,6 +77,8 @@ export class AIScheduler {
     this._bindingOrder = [];
     this._bindingSlots = new Map();
     this._bindingHoles = 0;
+    this._ready = new AIReady();
+    this._deferredSweeps = 0;
     /** @type {Map<number, {x:number,y:number,z:number,map:number}>} */
     this._lastBroadcastPositions = new Map();
     /** Lightweight per-mobile diagnostics; bounded to one snapshot per binding. */
@@ -95,6 +105,7 @@ export class AIScheduler {
       pulses: 0, budgetYields: 0, maxPulseMs: 0, lastPulseMs: 0,
       checked: 0, ticked: 0, hibernating: 0, circuitSkips: 0,
       wakeups: 0, orderCompactions: 0, sleepSkips: 0,
+      priorityVisits: 0, deferredSweeps: 0,
       perceptionHits: 0, perceptionMisses: 0, acquisitions: 0, noticeErrors: 0, peacefulSkips: 0,
     };
     // Production shards can hold 10k+ persisted NPC bindings. There is no
@@ -150,8 +161,14 @@ export class AIScheduler {
       lod: 'active',
     };
     const slot = this._bindingSlots.get(serial) ?? this._bindingOrder.length;
+    const previous = this._bindingOrder[slot];
     this._bindingSlots.set(serial, slot);
-    this._bindingOrder[slot] = { serial, binding };
+    const entry = previous ?? { serial, binding, pulse: -1, queue: null, prev: null, next: null };
+    entry.binding = binding;
+    this._bindingOrder[slot] = entry;
+    // Keep an existing binding's place on hot reload. The first regular
+    // visit will classify the replacement using its new script state.
+    if (!previous && needsAttention(binding, mob, Date.now())) this._ready.schedule(entry, true);
     this.bindings.set(serial, binding);
   }
 
@@ -164,6 +181,7 @@ export class AIScheduler {
     if (!this.bindings.delete(serial)) return false;
     const slot = this._bindingSlots.get(serial);
     if (slot !== undefined) {
+      this._ready.remove(this._bindingOrder[slot]);
       this._bindingOrder[slot] = 0;
       this._bindingSlots.delete(serial);
       this._bindingHoles++;
@@ -198,6 +216,7 @@ export class AIScheduler {
     binding.nextEligibleAt = 0;
     binding.sleepDepth = 0;
     binding.lod = 'active';
+    this._ready.schedule(this._bindingOrder[this._bindingSlots.get(serial)], true);
     mob._aiActiveUntil = Math.max(mob._aiActiveUntil ?? 0, Date.now() + Math.max(500, lingerMs | 0));
     const sourceSerial = typeof source === 'number' ? source >>> 0 : source?.serial >>> 0;
     if (sourceSerial && canTarget(mob,this.world.mobiles.get(sourceSerial)) && binding.state && typeof binding.state === 'object') {
@@ -250,18 +269,27 @@ export class AIScheduler {
     if (!mob) return null;
     const radius = Math.max(1, Math.min(64, Number(range) | 0));
     const cellSize = Math.max(8, radius);
-    const cacheKey = `${mob.map | 0}:${Math.floor((mob.x | 0) / cellSize)}`
-      + `:${Math.floor((mob.y | 0) / cellSize)}:${radius}`;
+    const map = mob.map | 0;
+    const cellX = Math.floor((mob.x | 0) / cellSize);
+    const cellY = Math.floor((mob.y | 0) / cellSize);
+    // Fit normal queries into a 30-bit integer (4/10/10/6). Avoid
+    // allocating a string on every hit without wrapping custom facets.
+    const cacheKey = (map >>> 0) < 16 && (cellX >>> 0) < 1024 && (cellY >>> 0) < 1024
+      ? (map << 26) | (cellX << 16) | (cellY << 6) | (radius - 1)
+      : `${map}:${cellX}:${cellY}:${radius}`;
     let candidates = this._perceptionCache.get(cacheKey);
     if (!candidates) {
       candidates = [];
       const sectors = this.world.sectors;
       if (sectors?.mobileSerialsNear) {
-        const centerX = Math.floor((mob.x | 0) / cellSize) * cellSize + (cellSize >> 1);
-        const centerY = Math.floor((mob.y | 0) / cellSize) * cellSize + (cellSize >> 1);
+        const centerX = cellX * cellSize + (cellSize >> 1);
+        const centerY = cellY * cellSize + (cellSize >> 1);
         const queryRadius = radius + cellSize;
+        // This is a synchronous snapshot. Iterating live sector generators
+        // would allocate a result for each sector and each player.
         const serials = this.world._onlineMobilesAuthoritative && sectors.onlineMobileSerialsNear
-          ? sectors.onlineMobileSerialsNear(mob.map, centerX, centerY, queryRadius)
+          ? sectors.candidateSerialsNear?.('client', mob.map, centerX, centerY, queryRadius)
+            ?? sectors.onlineMobileSerialsNear(mob.map, centerX, centerY, queryRadius)
           : sectors.mobileSerialsNear(mob.map, centerX, centerY, queryRadius);
         for (const serial of serials) {
           const candidate = this.world.mobiles.get(serial);
@@ -332,6 +360,7 @@ export class AIScheduler {
       bindings: this.bindings.size,
       orderSlots: this._bindingOrder.length,
       orderHoles: this._bindingHoles,
+      urgentPending: this._ready.urgent.size, nearbyPending: this._ready.near.size,
       behaviors: Object.fromEntries([...this.behaviorDiagnostics].map(([name, row]) => [name, {
         ...row,
         averageMs: row.calls ? Number((row.totalMs / row.calls).toFixed(3)) : 0,
@@ -488,31 +517,57 @@ export class AIScheduler {
     const mobileBudget = Math.max(1, Math.min(this.maxTicksPerPulse, adaptiveBudget.current | 0));
     const start = slotCount > 0 ? this._tickCursor % slotCount : 0;
     let scanned = 0;
+    let visited = 0;
+    let priorityVisits = 0;
     let ticked = 0;
     let sleeping = 0;
     let slowestBehavior = null;
     let slowestMs = 0;
     const indexedPlayers = this.world._onlineMobilesAuthoritative && typeof this.world.onlineMobiles === 'function';
-    for (; scanned < slotCount && ticked < mobileBudget; scanned++) {
-      const entry = slots[(start + scanned) % slotCount];
-      if (!entry) continue;
+    const pulse = this.schedulerDiagnostics.pulses;
+    const ready = this._ready;
+    ready.begin();
+    let queued = ready.urgent.size + ready.near.size > 0;
+    // Even with a one-tick budget, service a slice of the ordinary sweep
+    // after three interrupted passes. Retain the cursor across pulses.
+    let reserve = this._deferredSweeps >= 3;
+    if (reserve) this._deferredSweeps = 0;
+    while (ticked < mobileBudget) {
+      if (reserve && (ticked || scanned >= slotCount ||
+        (scanned && !(scanned & 31) && performance.now() - pulseStarted >= this.tickBudgetMs / 4))) {
+        reserve = false;
+      }
+      const priority = queued && !reserve && ready.next(pulse);
+      if (!priority && !reserve) queued = false;
+      if (!priority && scanned >= slotCount) break;
+      const entry = priority || slots[(start + scanned) % slotCount];
+      if (!entry || entry.pulse === pulse) {
+        if (!priority) scanned++;
+        continue;
+      }
       const { serial, binding } = entry;
       const mob = this.world.mobiles.get(serial);
       // Some scripts assign combat targets directly between pulses. Check
       // these wake signals even while proximity tests are asleep. Poll the
       // clock once per 32 passive slots, always before running a behavior.
-      const passive = hibernateEnabled && binding.lod === 'hibernating'
-        && binding.nextEligibleAt > now && mob && !mob.mounted && mob._aiActiveUntil > now
-        && !(mob._provokedUntil > now) && !(mob._peacefulUntil > now)
-        && !needsAttention(binding, mob, now);
-      if (scanned && (!passive || !(scanned & 31)) && performance.now() - pulseStarted >= this.tickBudgetMs) {
+      const passive = hibernateEnabled && stillSleeping(binding, mob, now);
+      if (visited && (!passive || !(visited & 31)) && performance.now() - pulseStarted >= this.tickBudgetMs) {
         this.schedulerDiagnostics.budgetYields++;
         break;
       }
+      if (priority) {
+        ready.served(entry);
+        priorityVisits++;
+      }
+      else scanned++;
+      visited++;
       if (passive) {
+        if (priority) ready.remove(entry);
         sleeping++;
         continue;
       }
+      entry.pulse = pulse;
+      ready.remove(entry);
       if (!mob) {
         this._removeBinding(serial);
         continue;
@@ -598,7 +653,10 @@ export class AIScheduler {
           mob._aiActiveUntil = now + 1000;
         }
         cadenceMs = binding.lod === 'background' ? 2000 : this.tickIntervalMs;
-        if (now < (binding.nextEligibleAt ?? 0)) continue;
+        if (now < (binding.nextEligibleAt ?? 0)) {
+          if (binding.lod === 'active') ready.schedule(entry, forceActive);
+          continue;
+        }
       }
       const behaviorStats = this.behaviorDiagnostics.get(binding.behavior);
       if (behaviorStats?.disabledUntil > now) {
@@ -631,7 +689,7 @@ export class AIScheduler {
           }
         }
         diag.lastError = null;
-        this.diagnostics.set(serial, diag);
+        if (this.bindings.get(serial) === binding) this.diagnostics.set(serial, diag);
         if (behaviorStats) {
           behaviorStats.calls++;
           behaviorStats.totalMs += elapsed;
@@ -648,7 +706,7 @@ export class AIScheduler {
         diag.totalTickMs = (diag.totalTickMs ?? 0) + elapsed;
         diag.tickCount++;
         diag.lastError = String(e?.stack ?? e?.message ?? e).slice(0, 2000);
-        this.diagnostics.set(serial, diag);
+        if (this.bindings.get(serial) === binding) this.diagnostics.set(serial, diag);
         if (behaviorStats) {
           behaviorStats.calls++;
           behaviorStats.errors++;
@@ -666,14 +724,23 @@ export class AIScheduler {
         slowestBehavior = binding.behavior;
       }
       binding.nextEligibleAt = hibernateEnabled ? now + cadenceMs : 0;
+      // Scripts may detach or replace their own binding during tick().
+      if (hibernateEnabled && binding.lod === 'active' && this.bindings.get(serial) === binding) {
+        ready.schedule(entry, needsAttention(binding, mob, now));
+      }
     }
-    if (slotCount > 0) this._tickCursor = (start + Math.max(1, scanned)) % slotCount;
+    if (slotCount > 0) this._tickCursor = (start + scanned) % slotCount;
+    if (scanned < slotCount) {
+      this._deferredSweeps++;
+      this.schedulerDiagnostics.deferredSweeps++;
+    } else this._deferredSweeps = 0;
     this._proximity = null;
     this._compactBindingOrder();
     const pulseMs = performance.now() - pulseStarted;
     adaptiveBudget.observe(pulseMs);
     if (scanned < slotCount || ticked >= mobileBudget) adaptiveBudget.noteSkipped(Math.max(0, total - ticked));
-    this.schedulerDiagnostics.checked += scanned;
+    this.schedulerDiagnostics.checked += visited;
+    this.schedulerDiagnostics.priorityVisits += priorityVisits;
     this.schedulerDiagnostics.sleepSkips += sleeping;
     this.schedulerDiagnostics.ticked += ticked;
     this._recordPulse(pulseMs, slowestBehavior, slowestMs);

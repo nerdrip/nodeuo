@@ -1,5 +1,6 @@
 import { Container, Sprite, Graphics, TextStyle } from 'pixi.js';
 import { ChunkTextureBatch } from './chunk-texture-batch.js';
+import { surfaceBeds } from './surface-beds.js';
 import { bus } from '../core/event-bus.js';
 import { camera } from './camera.js';
 import { CHUNK_SIZE } from '../world/map.js';
@@ -546,6 +547,7 @@ export class ChunkVisual {
     const landPromises = [];
     const textures = new ChunkTextureBatch(assets);
     textures.sampleGround(x0, y0, CHUNK_SIZE);
+    this._surfaceBeds = surfaceBeds(textures, assets.tiledata);
     this.textureBatch = textures.stats;
     for (let dy = 0; dy < CHUNK_SIZE; dy++) {
       for (let dx = 0; dx < CHUNK_SIZE; dx++) {
@@ -1115,6 +1117,7 @@ export class ChunkVisual {
     for (const a of this._animated) a.sprite = null;
     this._animated.length = 0;
     this._water.length = 0;
+    this._surfaceBeds = null;
     this._wind.length = 0;
     this._bridgeFaces.length = 0;
     if (this._caveHidden) restoreCaveLand(this);

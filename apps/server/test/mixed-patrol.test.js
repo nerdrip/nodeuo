@@ -8,6 +8,7 @@ import {
 } from '../../../tools/audit/mixed-patrol.mjs';
 import { matchesPositions } from '../../../tools/audit/mixed-slow.mjs';
 import { Participant } from '../../../tools/audit/mixed-shard-clients.mjs';
+import { assessSoak, soakLimits, soakMonitor } from '../../../tools/audit/mixed-soak.mjs';
 
 vi.mock('node:timers/promises', () => ({
   setTimeout: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -15,6 +16,45 @@ vi.mock('node:timers/promises', () => ({
 afterEach(() => vi.useRealTimers());
 
 describe('independent patrol measurements', () => {
+  it('keeps independent windows and compares retained heap in the original connected process', () => {
+    const metrics = { tcp: { move: [110] }, ws: { move: [] }, nodeuo: { move: [] } };
+    const stats = rows => ({ count: rows.length, p95: Math.max(...rows) });
+    const emit = vi.fn(), MiB = 1048576;
+    const monitor = soakMonitor(metrics, stats, 60 * MiB, soakLimits({}), emit);
+    for (let i = 1; i <= 340; i++) {
+      for (const t of Object.values(metrics)) t.move.push(10);
+      monitor.sample({
+        at: i * 1000, heapUsedBytes: 80 * MiB, rssBytes: 200 * MiB,
+        bytes: 0, pending: 0, positions: 0, work: 0,
+      }, Math.floor(i / 30));
+    }
+    monitor.end(11);
+    expect(emit).toHaveBeenCalledTimes(2);
+    const [first, last] = monitor.report.windows;
+    expect(first).toMatchObject({ samples: 300, saves: 10, movement: { tcp: { count: 300, p95: 10 } } });
+    expect(last).toMatchObject({ samples: 40, saves: 1, movement: { nodeuo: { count: 40, p95: 10 } } });
+    const report = {
+      soak: monitor.report,
+      scenario: { seconds: 340 },
+      stage: {
+        p95Ms: 10, offered: 340, late: 0, samples: 340, aiCalls: 400, shops: 4, saves: 11,
+        queued: first.queues, rssBytes: { max: 200 * MiB },
+      },
+      retainedHeap: [{ after: 67 * MiB }, { after: 105 * MiB }],
+    };
+    expect(assessSoak(report)).toEqual({ retainedMiB: 7, reasons: [] });
+    last.queues.pending.growing = true;
+    last.movement.ws.p95 = 110;
+    report.retainedHeap[0].after = 100 * MiB;
+    report.stage.saves = 1;
+    report.scenario.seconds = 600;
+    expect(assessSoak(report).reasons).toEqual([
+      'retained heap growth', 'telemetry gaps', 'missing interval saves',
+      'window 2: ws movement', 'window 2: pending backlog',
+    ]);
+    expect(() => soakLimits({ 'rss-mib': 'NaN' })).toThrow(/positive/);
+    expect(() => soakLimits({ 'retained-mib': '0' })).toThrow(/positive/);
+  });
   it('does not pause a healthy peer or send catch-up bursts after an overrun', async () => {
     vi.useFakeTimers();
     const times = [[], []];

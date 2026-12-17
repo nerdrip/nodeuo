@@ -414,7 +414,6 @@ export class GameController {
   }
 
   _tick() {
-    advanceRenderPoolFrame();
     const now = performance.now();
     if (this._lastTickAt) {
       const frameMs = now - this._lastTickAt;
@@ -494,6 +493,9 @@ export class GameController {
     const started = performance.now();
     if (covered) overlay.render(this.app.renderer);
     else this.app.render();
+    // An overlay submits UI instructions only. World sprites may still
+    // be referenced by the last 2D frame, even after many 3D ticks.
+    advanceRenderPoolFrame(covered);
     const ms = performance.now() - started;
     clientPerfStats.renderMs = ms;
     clientPerfStats.cpuFrameMs = clientPerfStats.tickMs + ms;

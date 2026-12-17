@@ -11,6 +11,7 @@ import { auroraSnapshot, currentSong } from './aurora.js';
 import { watchSnapshot } from './harbour-watch.js';
 import { vessel } from './tide-route.js';
 import { calendarAt } from './realm-calendar.js';
+import { forgeScene, sameForges } from './minoc-forges.js';
 export const negotiated = (state) => !!state?.nodeUOJsonTransport && !!state.supportsNodeUO?.('world.living');
 
 export function homeOf({ houses, wards }, m) {
@@ -91,6 +92,7 @@ const crafts = new Map([
   ['herbalist', 'read'],
 ]);
 function residentTask(m, r) {
+  if (r.activity === 'Waiting for iron') return 'read';
   if (r.mode === 'shelter' || r.mode === 'rebuild') return r.mode;
   if (r.mode === 'home') return 'sleep';
   if (r.mode === 'rest') return 'read';
@@ -184,6 +186,7 @@ const sameSound = (a, b) =>
 const sameAudio = (a, b) => sameList(a.emitters, b.emitters, sameSound);
 const sameId = (a, b) => a.id === b.id;
 const sameRegion = (a, b) =>
+  sameForges(a.forges, b.forges) &&
   a.aurora?.stones[0].serial === b.aurora?.stones[0].serial &&
   a.aurora?.phase === b.aurora?.phase && a.aurora?.note === b.aurora?.note &&
   a.signalWatch?.lights[0].serial === b.signalWatch?.lights[0].serial &&
@@ -260,7 +263,10 @@ export function createSceneSender(ctx) {
       scene = observe(ctx, state, now, cache, cells);
       life.publish(state, now, scene, !!(scene.sites.length || scene.residents.length));
     } else life.forget(state);
-    if (state.supportsNodeUO?.('world.environment')) {
+    const environment = state.supportsNodeUO?.('world.environment');
+    const sound = state.supportsNodeUO?.('world.audio-scene');
+    const forges = (environment || sound) && forgeScene(state, now);
+    if (environment) {
       const region = visibleRegion(state, pulse);
       let calendar = calendarAt(ctx.world, actor, now);
       // Authored UO regions retain their own season (including Desolation).
@@ -275,6 +281,7 @@ export function createSceneSender(ctx) {
         now,
         {
           regional: true,
+          ...(forges && { forges }),
           ...(ghostShip&&{ghostShip}),
           ...(aurora && { aurora }),
           ...(signalWatch && { signalWatch }),
@@ -285,11 +292,11 @@ export function createSceneSender(ctx) {
           fronts: region?.fronts.map(publicEffect) ?? [],
           scars: region?.scars.map(publicEffect) ?? [],
         },
-        !!(region || calendar || ghostShip || signalWatch || aurora),
+        !!(region || calendar || ghostShip || signalWatch || aurora || forges),
       );
     } else weather.forget(state);
-    if (state.supportsNodeUO?.('world.audio-scene')) {
-      const emitters = sceneEmitters(state, 18, scene?.residents, scene?.sites);
+    if (sound) {
+      const emitters = sceneEmitters(state, 18, scene?.residents, scene?.sites, 8, forges);
       audio.publish(state, now, { spatial: true, viewer, map, emitters }, emitters.length > 0);
     } else audio.forget(state);
   }

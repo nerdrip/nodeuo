@@ -280,7 +280,7 @@ function finish(env, c, now, failed) {
     ' gp';
   if (sold > 0) {
     adjustMarket(w, c.to, c.good, sold, now);
-    relieveMinoc(w, c.to, c.good, sold, now);
+    relieveMinoc(w, c.to, c.good, sold, now, w.mobiles.get(c.owner), env.dayNight);
   }
   if (sold < c.units) adjustMarket(w, c.from, c.good, c.units - sold, now);
   bookWages(w, c.owner, payment, note, now);

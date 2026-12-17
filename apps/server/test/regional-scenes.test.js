@@ -5,6 +5,7 @@ import { createRegionalScenes, visibleRegion } from '../src/systems/regional-sce
 import { regionalStorm } from '../src/systems/regional-weather.js';
 import { createSceneSender } from '../src/systems/living-scenes.js';
 import { sceneEmitters } from '../src/systems/regional-audio.js';
+import { createMarkets, relieveMinoc } from '../src/systems/living-markets.js';
 
 const now = 1800000000000;
 const point = { map: 0, x: 1000, y: 1000, z: 0 };
@@ -43,6 +44,53 @@ function fixture() {
   return { ctx, world, api, viewer, state: viewer(), sender: createSceneSender(ctx) };
 }
 describe('regional delivery', () => {
+  it('only reignites public Minoc fireboxes on verified relief and publishes one dawn edition after restart', () => {
+    const { state, world, sender, viewer } = fixture();
+    const pos = { x: 2468, y: 555, z: 5, map: 1 };
+    const dayNight = { hourOfDay: () => 5, cyclePeriodMs: 1_440_000 };
+    const markets = createMarkets({ world, dayNight });
+    const forge = world.createItem({ ...pos, itemId: 0x197e, movable: false });
+    const other = viewer();
+    Object.assign(other.mobile, pos, { nodeUOWorldLayer: 'mine' });
+    Object.assign(state.mobile, pos);
+    other._visibleItems.add(forge.serial);
+    state._visibleItems.add(forge.serial);
+    markets.setMinocShortage(true, now);
+    const send = state.sendNodeUOMessage;
+    sender.tick(now);
+    expect(send).not.toHaveBeenCalled();
+    forge.isDecoration = true;
+    sender.tick(now);
+    expect(send.mock.lastCall[0].payload.forges).toMatchObject({
+      phase: 'banked', hearths: [{ serial: forge.serial, order: 3 }],
+    });
+    relieveMinoc(world, 'Minoc', 0, 15, now + 10, state.mobile, dayNight);
+    sender.tick(now + 100);
+    expect(send).toHaveBeenCalledTimes(1);
+    relieveMinoc(world, 'Minoc', 0, 5, now + 500, state.mobile, dayNight);
+    sender.tick(now + 1000);
+    expect(send.mock.calls[1][0].payload.forges).toMatchObject({ phase: 'relit', litAt: now + 500 });
+    expect(send.mock.lastCall[0].payload.emitters).toMatchObject([{ serial: forge.serial, soundId: 42 }]);
+    expect(other.sendNodeUOMessage).not.toHaveBeenCalled();
+    state._visibleItems.clear();
+    sender.tick(now + 1500);
+    expect(send.mock.calls.at(-2)[0].payload.forges).toBeUndefined();
+    expect(send.mock.lastCall[0].payload.emitters).toEqual([]);
+    const restarted = new World();
+    restoreWorld(restarted, snapshotWorld(world));
+    const restored = createMarkets({ world: restarted, dayNight });
+    restored.tick(now + 60_000);
+    expect(restarted._livingWorld.ironEditions).toHaveLength(1);
+    restored.tick(now + 61_000);
+    restored.tick(now + 62_000);
+    const edition = restarted._livingWorld.news.filter(e => e.text.includes('Morning edition'));
+    expect(edition).toHaveLength(1);
+    expect(edition[0].text).toContain('Iron supplied by Faye.');
+    restored.setMinocShortage(true, now + 63_000);
+    restored.tick(now + 2_000_000);
+    expect(restarted._livingWorld.ironRelitAt).toBeUndefined();
+    expect(restarted._livingWorld.ironEditions).toHaveLength(0);
+  });
   it('reconstructs opt-in fronts over public anchors and yields to explicit weather', () => {
     const world = new World(),
       dayNight = { weatherKind: 254 };

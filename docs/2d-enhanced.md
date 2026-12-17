@@ -86,6 +86,9 @@ Choose **View → Photo mode** when the cursor is free. The HUD, overhead labels
 
 ## Compatibility and rendering budgets
 
+- In a mine, ground targeting and dropping use the height of the visible cave floor. The cursor returns to the land surface at the exit. An explicit construction plane still takes precedence.
+- Rain reflections use the terrain block's existing height samples and follow the wet edge as puddles recede. Torchlight spilling through a window follows the flame on that floor. Try the [Minoc exercise](game-systems/fall-of-minoc.md) to compare a banked and a working forge.
+- Walking gives the next blocks and their frequently used art priority over speculative loading in other directions. Turning cancels obsolete work. Loading the visible field takes precedence when frame time rises.
 - No new packet type or art set is required. Standard shard equipment, targeting, property lists and effect packets remain authoritative. Custom graphics are optional. Original art files remain unchanged.
 - Silhouette tests use packed one-bit alpha masks keyed by the current texture. The body, mount and visible gear share one serial. Bounds remain usable when pixels cannot be read. The mask cache resets around 2 MiB. A click is resolved against the current frame. Switching layers alone sends nothing to the shard.
 - Local lights, contact shadows and living-scene motes follow the existing atmosphere and runtime performance settings. Up to five or ten material layers receive the extra light pass in the enhanced and cinematic tiers respectively. Critical frame pressure, the classic atmosphere tier or reduced motion suppresses these optional effects. Targeting and the kit remain available.

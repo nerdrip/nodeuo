@@ -264,17 +264,21 @@ function humanoid(g, m, stone = false) {
   const saddle = riding(m);
   const mount = m.mounted && mountBody(m.gear?.[25]);
   const riddenHorse = mount && ['horse', 'nightmare', 'unicorn'].includes(mountKind(mount));
+  const support = takingStep ? (m.support ?? 0) : 0;
+  const impactFront = m.impactFront ?? 1;
+  const push = m.impactPush ?? m.impactSide ?? 1;
   const sway =
     -0.018 * relax -
     0.04 * hero +
     0.023 * lean +
     (takingStep ? -pose.lift * (pose.heavy ? 0.34 : 0.19) : 0) +
+    support * (m.running ? 0.016 : pose.heavy ? 0.039 : 0.029) +
     pose.evade * (m.mounted ? 0.09 : 0.247) -
     pose.guard * 0.043 +
     saddle.side +
     (m.bank ?? 0) +
     (m.saddleRoll ?? 0) +
-    (m.flinch ?? 0) * (m.impactSide ?? 1) * 0.063;
+    (m.flinch ?? 0) * push * (m.impactPush != null ? 0.129 : 0.063);
   const crouch =
     0.022 * strain +
     0.009 * warming +
@@ -295,16 +299,16 @@ function humanoid(g, m, stone = false) {
     (m.action === 'attack' ? 0.183 * pose.windup - (m.style === 'jab' ? 0.14 : 0.406) * pose.attack : 0) -
     pose.guard * 0.324 +
     pose.evade * 0.522 +
-    pose.recoil * 0.254 +
-    (m.flinch ?? 0) * (m.impactSide ?? 1) * 0.176;
+    pose.recoil * (m.impactPush != null ? push * 0.254 : 0.254) +
+    (m.flinch ?? 0) * push * 0.176;
   const shift =
     0.012 * relax +
     0.003 * hero +
     0.026 * strain +
     (m.pitchForward ?? 0) -
-    (m.contact ?? 0) * (m.mounted ? 0.033 : 0.057) +
+    (m.contact ?? 0) * impactFront * (m.mounted ? 0.033 : 0.057) +
     pose.attack * (m.mounted ? 0.104 : 0.071) -
-    pose.recoil * 0.102 -
+    pose.recoil * 0.102 * impactFront -
     pose.guard * 0.034 -
     pose.evade * 0.093 +
     (m.mounted ? -0.035 + (m.running ? Math.abs(pose.step) * 0.18 : 0) : 0);
@@ -312,19 +316,33 @@ function humanoid(g, m, stone = false) {
   const planted = m.footing && !sit && !m.mounted && !m.ghost && !m.centaur && m.seating == null;
   const upright =
     m.detailTier != null && !m.bindSkin && !sit && !m.mounted && !m.ghost && !m.centaur && m.seating == null;
-  const stride = pose.step + (pose.guard - pose.recoil) * 0.124 + 0.074 * relax + 0.029 * hero;
-  const footX = 0.119 + pose.guard * 0.071 + 0.008 * relax + 0.054 * hero;
+  const guard = takingStep ? 0 : pose.guard;
+  const stride = pose.step + guard * 0.124 + 0.074 * relax + 0.029 * hero;
+  const footX = 0.119 + guard * 0.071 + 0.008 * relax + 0.054 * hero;
+  const lx = -footX + (support < 0 ? m.plantX : 0), lz = -stride + (support < 0 ? m.plantZ : 0);
+  const rx = footX + (support > 0 ? m.plantX : 0), rz = stride + (support > 0 ? m.plantZ : 0);
   const left = planted
-    ? supportHeight(m, -footX * size, -stride * size, yaw, -(m.grade ?? 0) * pose.step, -pose.lift) / size
+    ? supportHeight(m, lx * size, lz * size, yaw, -(m.grade ?? 0) * pose.step, -pose.lift) / size
     : 0;
   const right = planted
-    ? supportHeight(m, footX * size, stride * size, yaw, (m.grade ?? 0) * pose.step, pose.lift) / size
+    ? supportHeight(m, rx * size, rz * size, yaw, (m.grade ?? 0) * pose.step, pose.lift) / size
     : 0;
   if (planted || upright) {
     // Let the pelvis follow the lower contact before the two-link knee
     // solver runs, instead of stretching a shin down to the downhill foot.
-    const reach = Math.sqrt(Math.max(0.39, (upright ? 0.782 : 0.821) ** 2 - Math.min(0.26, stride * stride)));
-    const limit = Math.min(left + Math.max(0, -pose.lift), right + Math.max(0, pose.lift)) + reach - 0.775;
+    const length2 = (upright ? 0.782 : 0.821) ** 2;
+    // At rest the wardrobe camera and eye line use the authored stance.
+    // Only the moving support needs the full lateral reach correction.
+    const reach = Math.sqrt(Math.max(0.39, length2 - Math.min(0.26, stride * stride)));
+    let leftReach = reach, rightReach = reach;
+    if (support) {
+      const a = (lz + 0.016 - shift) ** 2 + (lx + 0.098 - sway) ** 2;
+      const b = (rz + 0.016 - shift) ** 2 + (rx - 0.098 - sway) ** 2;
+      leftReach += Math.abs(support) * (Math.sqrt(Math.max(0.39, length2 - a)) - reach);
+      rightReach += Math.abs(support) * (Math.sqrt(Math.max(0.39, length2 - b)) - reach);
+    }
+    const limit =
+      Math.min(left + Math.max(0, -pose.lift) + leftReach, right + Math.max(0, pose.lift) + rightReach) - 0.775;
     height = Math.max(height - 0.142, Math.min(height + (left + right) * 0.28, limit));
   }
   const x = m.x + sway * Math.cos(yaw) + shift * Math.sin(yaw);
@@ -430,15 +448,9 @@ function humanoid(g, m, stone = false) {
       const floor = planted ? (side === -1 ? left : right) : (m.grade ?? 0) * step * side;
       if (planted) knee[1] += floor * 0.49;
       const ankle = [
-        side * (ride ? 0.412 : footX) + side * saddle.sweep * 0.126,
+        (ride ? side * 0.412 : side < 0 ? lx : rx) + side * saddle.sweep * 0.126,
         (ride ? 0.241 : 0.115 + lift + floor) + (side > 0 ? 0.48 : 0.046) * saddle.sweep,
-        (sit
-          ? 0.42
-          : ride
-            ? 0.054
-            : step * side +
-              (pose.guard - pose.recoil) * side * 0.124 +
-              (0.074 * relax + 0.029 * hero) * side) -
+        (sit ? 0.42 : ride ? 0.054 : side < 0 ? lz : rz) -
           (side > 0 ? 0.294 : 0.053) * saddle.sweep,
       ];
       if (!skirt || ride || sit) {
@@ -474,10 +486,16 @@ function humanoid(g, m, stone = false) {
       if (riddenHorse && !m.compact && !simplified && (m.seating == null || m.seating > 0.89))
         stirrup(legs, side, ankle);
       if (detailed) {
-        const plane =
+        let plane =
           planted &&
           close &&
           shoePlane(m, ankle[0] * size, ankle[2] * size, yaw, floor * size, Math.max(0, 1 - lift * 8));
+        if (close && takingStep && lift > 0.005 && support) {
+          // A swinging boot points down after toe-off, then presents its
+          // heel. Cap the angle by clearance so the toe cannot dig in.
+          const roll = Math.max(-lift * 3, Math.min(lift * 3, side * step * 0.59));
+          plane = [plane?.[0] ?? 0, (plane?.[1] ?? 0) + roll];
+        }
         if (plane) {
           const anchor = legs.point(ankle[0], ankle[1] - 0.115, ankle[2]);
           const shoe = anatomy(

@@ -151,5 +151,5 @@ export function createAtmosphere(gl, { own, program, stats }) {
     stats.draws++;
     stats.triangles += (count + burstCount) * 2;
   }
-  return { setScene, frame, bind, draw };
+  return { setScene, frame, bind, draw, get wetness() { return air[1] * (1 - air[2]); } };
 }

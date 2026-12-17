@@ -97,17 +97,17 @@ export function paintSwing(emit, a, b, t, fade, style = 'sweep', actor) {
 
 // Only a confirmed hit or a block animation reaches this function. Anchor
 // the response to the defender's pose, including the raised shield hand.
-export function paintContact(emit, [x, y, z], t, fade, m, amount, guard) {
+export function paintContact(emit, [x, y, z], t, fade, m, amount, guard, bearing) {
   const yaw = ((4 - (m?.dir ?? 4)) * Math.PI) / 4 + (m?.turn ?? 0);
-  const dx = Math.sin(yaw),
-    dz = Math.cos(yaw);
+  const dx = bearing?.x ?? Math.sin(yaw),
+    dz = bearing?.z ?? Math.cos(yaw);
   const side = guard ? guardSide(m) : contactSide(m?.serial, amount);
   const surface = contactProfile(m, guard, guard ? m?.gear?.[side > 0 ? 1 : 2] : undefined);
   const { tip, grain, speed, gravity, hardness, trail } = surface;
   const energy = guard ? 0.74 : Math.min(1.43, 0.44 + Math.sqrt(Math.max(0, amount ?? 0)) * 0.124);
   const recoil = guard ? guardYield(m, (GUARD_CONTACT_MS + (GUARD_MS - GUARD_CONTACT_MS) * t) / GUARD_MS) : 0;
   const reach = guard ? 0.486 - 0.16 * recoil : 0.174 + 0.032 * hardness;
-  const offset = side * (guard ? 0.164 + 0.105 * recoil : 0.108);
+  const offset = side * (guard ? 0.164 + 0.105 * recoil : bearing ? 0.025 : 0.108);
   const h = guard ? 0.251 - 0.063 * recoil : 0.083;
   const at = (d, u, v) => [
     x + dx * (reach + d) + dz * (u + offset),

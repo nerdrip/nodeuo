@@ -134,9 +134,10 @@ export function drawGesture(g, player, motion) {
       const sidestep = motion.kind === 'dodge' ? reach : 0;
       const lamp = isLantern(item);
       const hand = gesturePalm(player, item, s, t, [
-        s * (0.375 - 0.184 * cover + 0.125 * stagger + 0.092 * recoil) - sidestep * 0.171,
+        s * (0.375 - 0.184 * cover + 0.125 * stagger + 0.092 * recoil) - sidestep * 0.171 +
+          (motion.impactPush ?? 0) * 0.112 * stagger,
         (lamp ? -0.012 : -0.224) + 0.196 * cover - 0.119 * stagger - 0.063 * sidestep - 0.058 * recoil,
-        0.666 + 0.026 * cover - 0.238 * stagger - 0.152 * sidestep - 0.128 * recoil,
+        0.666 + 0.026 * cover - (motion.impactFront ?? 1) * 0.238 * stagger - 0.152 * sidestep - 0.128 * recoil,
       ]);
       cameraArm(r, player, hand, s, false, cover, cover * 0.284);
       if (item && !drawHandOverride(r, hand, item, cover * 0.284, 0.86)) {

@@ -57,14 +57,15 @@ export function armTarget(target, m, pose, side, held) {
   }
   if (active === 'dodge') target = [side * (0.296 + pose.evade * 0.106), 1.176 - 0.18 * pose.evade, 0.265];
   if (active === 'hit')
-    target = [side * (0.244 + pose.recoil * 0.132), 1.143 + pose.recoil * 0.227, 0.273 - 0.24 * pose.recoil];
+    target = [side * (0.244 + pose.recoil * 0.132), 1.143 + pose.recoil * 0.227,
+      0.273 - 0.24 * pose.recoil * (m.impactFront ?? 1)];
   if (m.contact && !m.sitting && active !== 'cast' && active !== 'archery' && active !== 'attack') {
     // The struck arm yields before its opposite. Solve the hand target
     // before elbow and grip placement to keep equipped items attached.
     const recoil = m.contact * (side === m.impactSide ? 1 : 0.49);
-    target[0] += side * 0.055 * recoil;
+    target[0] += (side * 0.055 + (m.impactPush ?? 0) * 0.132) * recoil;
     target[1] -= 0.081 * recoil;
-    target[2] -= 0.099 * recoil;
+    target[2] -= 0.099 * recoil * (m.impactFront ?? 1);
   }
   if (m.equip != null && !active) {
     const t = 1 - m.equip;

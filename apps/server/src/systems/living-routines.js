@@ -102,6 +102,9 @@ export function residentPlan(world, npc, plan, hour, now) {
   }
   const task = careers[npc.vendorKind];
   const mode = residentMode(plan.activity);
+  if (plan.activity === 'Relighting the forge' && npc.vendorKind === 'blacksmith') {
+    return { ...plan, mode, facing: npc.direction & 7, gesture: 9 };
+  }
   // Keep the merchant's counter, pricing, storms and emergency plans.
   // Split quiet workshop hours into individual breaks and visits without
   // building a timetable or allocating a timer per NPC. Their address is

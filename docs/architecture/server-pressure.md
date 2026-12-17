@@ -5,6 +5,7 @@ Run from the repository root with the workspace dependencies installed.
 | Command | What it verifies |
 | --- | --- |
 | `node tools/audit/server-pressure.mjs` | CPU timings for a busy and a mostly sleeping synthetic AI population, then a 120,000-serial create/remove burst with no connections and with an idle connection. |
+| `node tools/audit/ai-pressure.mjs` | Two consecutive worlds with 1 and 96 players. Compare with `--sustained` for 1,000 pulses in a single 96-player world with 12,000 distant and 160 active NPCs. Both runs use virtual game time and the real CPU budget. Check `activeTicks` against `expectedTicks` as well as the single probe's response and missed ticks. |
 | `node tools/audit/mixed-shard.mjs --groups 1 --rounds 4` | A real temporary shard, three transports, gameplay, durable inventories, and a fresh server process. |
 | `node tools/audit/mixed-shard.mjs --groups 2 --rounds 70 --save` | Six concurrent players, plus enough movement rounds to observe at least one production interval save. |
 | `node tools/audit/mixed-shard.mjs --groups 2 --rounds 2 --slow` | Real item replication to a bandwidth-limited socket alongside a healthy peer. |

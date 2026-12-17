@@ -190,6 +190,16 @@ void main(){
         scale=.068+.034*sin(a+rate*4.);
         rgb=mix(vec3(.12,.77,.94),vec3(1.,.85,.54),cycle);
       }
+    }else if(motif>=13&&motif<=16){
+      // The spark bed and the furnace lamp share a heat sample. A short
+      // flare lifts the hottest cinders above the usual updraft.
+      float fire=forges[motif-13].w;
+      if(fire<.06||time==0.){gl_Position=vec4(0.,0.,2.,1.);return;}
+      float arc=cycle*(.43+.58*fire);
+      p+=vec3(.165*sin(a+arc*2.),arc,.187*cos(a));
+      p.xz+=breeze*arc*arc*.14*exposure(p);
+      scale=.036*fade*min(1.3,fire)*(1.-cycle);
+      rgb=mix(vec3(1.,.96,.56),vec3(.88,.14,.012),cycle);
     }else if(motif==6||motif==9){
       p+=vec3(sin(a+cycle*2.)*.19,cycle*1.91,cos(a)*.24);
       scale=.038*(1.-cycle);
@@ -263,11 +273,14 @@ export function meadow(gl, { program, own, stats }) {
       const sites = view.living?.sites;
       const signature =
         (low ? 'l' : 'h') +
+        (view.forges?.map(h => h.serial).join(',') ?? '') + ':' +
         (sites?.length
           ? sites.map((s) => [s.id, s.x, s.y, s.z, s.phase, s.health, s.spell, s.radius].join('/')).join('|')
           : '');
       if (signature !== key) {
         const spell = livingSeeds(model, sites);
+        for (const [i, h] of (view.forges ?? []).entries())
+          spell.push(h.x, h.y - 0.205, h.z, 13 + i);
         const data = new Float32Array(low ? spell : base.concat(spell));
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);

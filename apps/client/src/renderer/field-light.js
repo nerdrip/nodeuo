@@ -41,8 +41,9 @@ struct Globals {
 }
 struct Uniforms { uLight:vec4f, uBackdrop:f32 }
 @group(0) @binding(0) var<uniform> g:Globals;
-@group(0) @binding(1) var img:texture_2d<f32>;
-@group(0) @binding(2) var linearSampler:sampler;
+// Pixi also resolves WebGL sampler names from these bindings.
+@group(0) @binding(1) var uTexture:texture_2d<f32>;
+@group(0) @binding(2) var uSampler:sampler;
 @group(1) @binding(0) var<uniform> lightUniforms:Uniforms;
 struct Vertex { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 @vertex fn mainVertex(@location(0) aPosition:vec2f) -> Vertex {
@@ -52,10 +53,10 @@ struct Vertex { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 }
 @fragment fn mainFragment(@location(0) uv:vec2f)->@location(0) vec4f {
   let l=lightUniforms.uLight;
-  let p=textureSample(img,linearSampler,uv);
+  let p=textureSample(uTexture,uSampler,uv);
   let d=vec2f(l.x,-1.)*g.size.zw;
-  let side=textureSample(img,linearSampler,clamp(uv+d,g.clampRect.xy,g.clampRect.zw));
-  let back=textureSample(img,linearSampler,clamp(uv-d,g.clampRect.xy,g.clampRect.zw));
+  let side=textureSample(uTexture,uSampler,clamp(uv+d,g.clampRect.xy,g.clampRect.zw));
+  let back=textureSample(uTexture,uSampler,clamp(uv-d,g.clampRect.xy,g.clampRect.zw));
   let shine=max(0.,dot(side.rgb-back.rgb,vec3f(.21,.72,.07)));
   let edge=max(0.,p.a-side.a);
   let snow=max(0.,l.z-1.);
@@ -190,12 +191,18 @@ export class FieldLight {
       const cover = world.playerIndoors ? 0 : weather === 2 ? 2 : Number(weather === 0 || weather === 1);
       for (const { mob, vis } of nearest) {
         if (shadows >= tier.shadows && this.count >= limit) break;
-        if (shadows < tier.shadows && vis._shadow?.visible) {
+        const bearing = this.count < limit && Math.abs(mob.z - p.z) <= 12
+          ? lightBearing(mob, world.sun, lightPoints.visibleLights) : null;
+        if (shadows < tier.shadows && vis._shadow?.visible && !mob.isFlying) {
           const contact = (this.contacts[shadows] ??= new Graphics()
-            .ellipse(0, 0, 15, 6)
-            .fill({ color: 0x120f16, alpha: 0.15 })
-            .ellipse(0, 0, 10, 4)
-            .fill({ color: 0x100c14, alpha: 0.29 }));
+            .ellipse(0, 0, 17, 7)
+            .fill({ color: 0x1c1923, alpha: 0.055 })
+            .ellipse(0, 0, 13, 5)
+            .fill({ color: 0x171421, alpha: 0.09 })
+            .ellipse(0, 0, 10, 3.5)
+            .fill({ color: 0x120f16, alpha: 0.13 })
+            .ellipse(0, 0, 7, 2.5)
+            .fill({ color: 0x100c14, alpha: 0.17 }));
           shadows++;
           if (contact.parent !== vis.container) {
             if (contact.parent?._fieldContact === contact) contact.parent._fieldContact = null;
@@ -205,10 +212,10 @@ export class FieldLight {
           contact.scale.set(
             vis._mountSprite?.visible ? 1.65 : Math.min(1.7, Math.max(0.7, vis._sprite.width / 42)),
           );
-          contact.alpha = cover ? 0.66 : 1;
+          contact.position.set(-(bearing?.x ?? 0) * 1.6, 0);
+          contact.alpha = (cover ? 0.66 : 1) * (1 - 0.16 * (bearing?.warmth ?? 0));
         }
-        if (this.count >= limit || Math.abs(mob.z - p.z) > 12) continue;
-        const bearing = lightBearing(mob, world.sun, lightPoints.visibleLights);
+        if (!bearing) continue;
         const backdrop = mob === p ? shoulderLuma(mob, assets) : -1;
         let lit = 0;
         for (const layer of layers) {

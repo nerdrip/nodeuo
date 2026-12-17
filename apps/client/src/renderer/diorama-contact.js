@@ -1,5 +1,5 @@
-// Visual responses for visible materials only. A damage event does not
-// identify the source, damage type, blocked amount or damaged equipment.
+// Visual responses for visible materials only. The classic damage event
+// has no source. Modern packets may name a visible attacker.
 const profiles = {
   metal: {
     tip: [0.74, 0.866, 1],
@@ -97,6 +97,21 @@ export function contactProfile(actor, guard, explicitItem) {
 
 export function contactSide(serial, amount) {
   return (serial ^ Math.floor(amount)) & 1 ? 1 : -1;
+}
+
+// Keep only the incoming bearing at contact. Neither a later turn nor
+// the attacker leaving the scene should drag a spark across the victim.
+export function incomingBearing(world, { source, serial }) {
+  if (!source || source === serial || !world.player) return;
+  const visible = id => {
+    const m = id === world.player.serial ? world.player : world.mobiles?.get(id);
+    if (m && (!m.hidden || m === world.player) && (m.map ?? world.mapId) === world.mapId) return m;
+  };
+  const from = visible(source), to = visible(serial);
+  if (!from || !to) return;
+  const x = from.x - to.x, z = from.y - to.y;
+  const d = Math.hypot(x, z);
+  if (d > 0 && d <= 32) return { x: x / d, z: z / d };
 }
 
 // Hold the guard just long enough for the hand to cover the chest before

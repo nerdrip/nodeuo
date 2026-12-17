@@ -4,6 +4,7 @@ import { Container, Texture } from 'pixi.js';
 import { assets } from '../src/assets/asset-manager.js';
 import { bus } from '../src/core/event-bus.js';
 import { GameController } from '../src/core/game-controller.js';
+import { SpritePool } from '../src/renderer/sprite-pool.js';
 import { dragDrop } from '../src/managers/drag-drop.js';
 import { targetManager } from '../src/managers/target-manager.js';
 import { net } from '../src/net/net-client.js';
@@ -69,6 +70,28 @@ afterEach(() => {
 });
 
 describe('shared classic windows over the 3D camera', () => {
+  it('only releases quarantined world sprites after two actual world renders', () => {
+    let time = 0;
+    const pool = new SpritePool(8, 80, () => time);
+    const original = pool.acquire(Texture.WHITE);
+    pool.release(original);
+    time = 200;
+    render();
+    ui.addGump(panel('shop'));
+    render();
+    render();
+    const during = pool.acquire(Texture.WHITE);
+    expect(during).not.toBe(original);
+    root.remove();
+    render();
+    const first = pool.acquire(Texture.WHITE);
+    expect(first).not.toBe(original);
+    render();
+    expect(pool.acquire(Texture.WHITE)).toBe(original);
+    for (const sprite of [during, first, original]) pool.release(sprite);
+    pool.destroyAll();
+  });
+
   it('only renders visible native windows and returns the original HUD on exit', () => {
     render();
     expect(renderer.render).not.toHaveBeenCalled();

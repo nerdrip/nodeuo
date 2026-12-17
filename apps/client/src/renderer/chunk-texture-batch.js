@@ -1,5 +1,22 @@
 import { staticArtEntry, staticEntry, isNoDrawStatic } from '../shared/tiledata.js';
 
+// Limit speculative atlas work to the two most repeated graphics in a
+// small sample. A single odd prop does not justify decoding another page.
+export function frequentStatics(rows, data, remap) {
+  const counts = new Map();
+  for (let i = 0; i < Math.min(rows.length, 96); i++) {
+    const raw = rows[i].id;
+    counts.set(raw, (counts.get(raw) ?? 0) + 1);
+  }
+  const ids = new Set();
+  for (const [raw, count] of [...counts].sort((a, b) => b[1] - a[1])) {
+    if (count < 2 || ids.size >= 2) break;
+    const id = remap(raw, staticEntry(data, raw)?.flags ?? 0);
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
 // Warm the four 8x8 blocks closest to the player's feet on a cold login
 // or teleport. Their shared slope corners need a 3x3 sample. Range loaders
 // coalesce adjacent requests submitted in the same turn; never create

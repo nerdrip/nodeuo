@@ -4,7 +4,10 @@ import { World } from '../../apps/server/src/world/world.js';
 import { AIScheduler } from '../../apps/server/src/world/ai.js';
 import registerGuards from '../../apps/scripts/src/npcs/ai/faction-guard-ai.js';
 
-const rounds = 160;
+// Keep the original back-to-back workload as the default. The longer
+// run observes one populated world without replacing it mid-process.
+const sustained = process.argv.includes('--sustained');
+const rounds = sustained ? 1000 : 160;
 const warmup = 24;
 const remoteCount = 12000;
 const activeCount = 160;
@@ -88,5 +91,5 @@ function run(players, guards) {
   }
 }
 
-const results = [run(1, 0), run(96, 32)];
+const results = sustained ? [run(96, 32)] : [run(1, 0), run(96, 32)];
 console.log(JSON.stringify({ node: process.version, rounds, warmup, remoteCount, activeCount, results }));

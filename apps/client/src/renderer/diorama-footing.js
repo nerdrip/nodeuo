@@ -13,6 +13,43 @@ const dry = (tile) =>
   tile.id !== 0x1db &&
   !/water|void|river|sea|bridge|floor/i.test(tile.name);
 const clamp = (x, bound) => Math.max(-bound, Math.min(bound, x));
+
+// Hold the stance ankle in facet coordinates while the pelvis passes it.
+// The ordinary stride already cancels most straight-line motion. The lock
+// absorbs the remainder on turns, then releases before the toe rolls off.
+export function plantStep(m, state, dt) {
+  const lift = m.lift ?? 0;
+  const side = -Math.sign(lift);
+  if (!side || Math.abs(lift) < 0.012 || m.sitting || m.mounted || m.seating != null ||
+      m.ghost || m.centaur || !Number.isFinite(m.trackX) || !Number.isFinite(m.trackZ)) {
+    delete m.support;
+    delete m.plantX;
+    delete m.plantZ;
+    state.plant = null;
+    return;
+  }
+  const yaw = Math.PI - (m.dir ?? 0) * Math.PI / 4 + (m.turn ?? 0);
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const size = m.size ?? 1;
+  const x = side * 0.119, z = side * (m.stride ?? 0);
+  const weight = Math.min(1, (Math.abs(lift) - 0.012) / (m.running ? 0.054 : 0.034));
+  const load = weight * weight * (3 - 2 * weight);
+  const a = state.plant;
+  let dx = 0, dz = 0;
+  if (a?.side === side && dt < 180) {
+    const u = (a.x - m.trackX) / size, v = (a.z - m.trackZ) / size;
+    dx = c * u - s * v - x;
+    dz = s * u + c * v - z;
+  }
+  if (!a || a.side !== side || dt >= 180 || Math.abs(dx) > 0.14 || Math.abs(dz) > 0.16) {
+    state.plant = { side, x: m.trackX + size * (c * x + s * z), z: m.trackZ + size * (c * z - s * x) };
+    dx = dz = 0;
+  }
+  m.support = side * load;
+  m.plantX = dx * load;
+  m.plantZ = dz * load;
+}
+
 export function terrainElevation(p, q, r, s, u, v) {
   const diagonal = Math.round(Math.abs(p - r) * 7) <= Math.round(Math.abs(q - s) * 7);
   const sum = Math.round((diagonal ? p + r : q + s) * 7);

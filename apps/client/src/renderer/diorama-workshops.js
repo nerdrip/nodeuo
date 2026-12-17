@@ -28,6 +28,29 @@ export function workshopLamp({ id, x, y, z }) {
   return null;
 }
 
+// A regional cue can only modulate a real firebox in the current mesh.
+// Check the live item as well, since the worker can be a generation behind.
+export function forgeHeat(world, model, fixtures, still = false) {
+  const cue = world.minocForges;
+  if (!cue?.hearths?.length || cue.map !== model.map || cue.map !== world.mapId || !fixtures.length) return;
+  const units = v => Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
+  const result = [];
+  for (const lamp of fixtures) {
+    if (!lamp.serial || (lamp.art !== 0xfb1 && lamp.art !== 0x197e)) continue;
+    const h = cue.hearths.find(point => point.serial === lamp.serial);
+    if (!h || h.x !== lamp.x + model.ox || h.y !== lamp.z + model.oz || h.z !== lamp.baseZ + model.height)
+      continue;
+    const o = world.items?.get(h.serial);
+    if (!o || o.parent || o.hidden || (o.map ?? world.mapId) !== cue.map || o.itemId !== lamp.art ||
+        o.x !== h.x || o.y !== h.y || (o.z ?? 0) !== h.z) continue;
+    const heat = units(h.heat);
+    const power = heat * (1 + (still ? 0 : 0.87 * units(h.flare)));
+    result.push({ x: lamp.x, y: lamp.y, z: lamp.z, serial: h.serial, power });
+    if (result.length === 4) break;
+  }
+  if (result.length) return result;
+}
+
 function isAnvil(id) {
   return id === 0xfaf || id === 0xfb0 || id === 0x2dd5 || id === 0x2dd6 || (id >= 0xa102 && id <= 0xa10d);
 }

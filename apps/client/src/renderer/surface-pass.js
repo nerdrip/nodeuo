@@ -3,7 +3,6 @@ import { assets } from '../assets/asset-manager.js';
 import { world } from '../world/world.js';
 import { profile } from '../managers/profile-manager.js';
 import { landEntry, staticEntry } from '../shared/tiledata.js';
-import { FLAG_WET } from '../shared/tiledata-flags.js';
 import { camera } from './camera.js';
 import { depthKey, LAYER_LAND, TILE_HALF_H, TILE_W, worldToScreenX, worldToScreenY } from './iso.js';
 import { walkedSurface } from './field-tracks.js';
@@ -11,13 +10,13 @@ import { retention } from './rain-field.js';
 import { settleShadow, shadowVector, singleShadowVector } from './atmosphere-settings.js';
 import { releaseTexture, retainTexture, spriteLeaseValid } from './sprite-pool.js';
 import { isOriginalsAcidPlane, isShorelineStatic } from './water-shoreline.js';
-import { mirrorStrip, SLICES, triangleStripIndices } from './surface-projection.js';
+import { mirrorStrip, poolEdge, shapePool, SLICES, triangleStripIndices } from './surface-projection.js';
 import { coveredWater, quayLights } from './quay-light.js';
 
 const key = (x,y) => (y<<16) | (x & 65535);
 const QUAD = triangleStripIndices(1), STRIP = triangleStripIndices(SLICES);
 const UV = new Float32Array([0,0,1,0,0,1,1,1]);
-const valid = t => t.sprite?.visible && t.sprite.parent && !t.sprite.destroyed
+const valid = t => t.sprite?.visible && t.sprite.renderable !== false && t.sprite.parent && !t.sprite.destroyed
   && (t.lease == null || spriteLeaseValid(t.sprite,t.lease));
 const distance = (x,y,p) => Math.max(Math.abs(x-p.x), Math.abs(y-p.y));
 
@@ -121,37 +120,36 @@ export class SurfacePass {
     this.sources.length=0;
     this.nextScan=now+650;
     this.map=p.map ?? world.mapId;
+    this.z=p.z;
+    this.enhanced=profile.get('video.enhanced2D')===true;
     this.x=p.x; this.y=p.y; this.tier=tier; this.rain=rain; this.water=water;
     const r=tier.radius;
     const add=(x,y,z,depth,puddle,sp=null) => {
-      this.surfaces.set(key(x,y),{x,y,z,cx:worldToScreenX(x,y),cy:worldToScreenY(x,y,z),depth,
-        puddle,rx:puddle?16:21.5,ry:puddle?6:21.5,sprite:sp,lease:sp?._uoPoolGeneration});
+      const tile={x,y,z,cx:worldToScreenX(x,y),cy:worldToScreenY(x,y,z),depth,
+        puddle,rx:puddle?16:21.5,ry:puddle?6:21.5,sprite:sp,lease:sp?._uoPoolGeneration};
+      this.surfaces.set(key(x,y),tile);
+      return tile;
     };
-    if(water || rain || this.field?.wet.size) {
-      for(let y=p.y-r;y<=p.y+r;y++) for(let x=p.x-r;x<=p.x+r;x++) {
-        const h = (Math.imul(x,73856093)^Math.imul(y,19349663))>>>0;
-        const puddle=(rain||this.field?.wet.size) && h%13===0;
-        if(!water && !puddle) continue;
-        const tile=assets.landAt(x,y);
-        if(!tile || Math.abs(tile.z - p.z)>10 || this.field?.covered(x,y,tile.z)) continue;
-        const meta=landEntry(assets.tiledata,tile.id);
-        const wet=(meta?.flags & FLAG_WET) || (tile.id>=0xa8 && tile.id<=0xab);
-        if(wet ? !water||/lava|acid|swamp|marsh/i.test(meta?.name) : !puddle) continue;
-        if(!wet&&this.field?.active){
-          const surface=walkedSurface(this.tiles,x,y,tile.z)??meta;
-          const amount=rain ? retention(surface) : this.field.damp(x,y,tile.z,surface,now);
-          if(amount<.25)continue;
-          add(x,y,tile.z,surface?.depth??depthKey(x,y,tile.z,LAYER_LAND)+.25,true);
-          this.surfaces.get(key(x,y)).film=amount;
-        }else add(x,y,tile.z,depthKey(x,y,tile.z,LAYER_LAND)+.25,!wet);
-      }
-    }
+    const pools=rain || this.field?.wet?.size;
+    const shape=this.enhanced && this.field?.active;
     for(let cy=(p.y-r)>>3;cy<=(p.y+r)>>3;cy++) for(let cx=(p.x-r)>>3;cx<=(p.x+r)>>3;cx++){
       const chunk=this.tiles.visuals.get(key(cx,cy));
       if(!chunk?.ready || !chunk._active) continue;
+      if(water || pools) for(const bed of chunk._surfaceBeds??[]) {
+        if(bed.water ? !water : !pools || !(shape ? bed.pool : bed.classic)) continue;
+        const {x,y,tile}=bed, z=tile.z;
+        if(distance(x,y,p)>r || Math.abs(z-p.z)>10 || this.field?.covered(x,y,z)) continue;
+        const depth=depthKey(x,y,z,LAYER_LAND)+.25;
+        if(!bed.water && shape){
+          const surface=walkedSurface(this.tiles,x,y,z,assets,tile)??landEntry(assets.tiledata,tile.id);
+          const amount=this.field.damp(x,y,z,surface,now) || (rain ? retention(surface) : 0);
+          if(amount<.25)continue;
+          shapePool(add(x,y,z,surface?.depth??depth,true),bed.hash,amount);
+        }else add(x,y,z,depth,!bed.water);
+      }
       for(const entry of chunk._tallStatics) addSource(this.sources,entry,p,r);
       if(!water) continue;
-      if(profile.get('video.enhanced2D'))for(const t of chunk._bridgeFaces??[])addSource(this.sources,t,p,r);
+      if(this.enhanced)for(const t of chunk._bridgeFaces??[])addSource(this.sources,t,p,r);
       for(const t of chunk._water) {
         if(distance(t.x,t.y,p)>r || isOriginalsAcidPlane(t.id) || isShorelineStatic(t.id)
           || /lava|acid/i.test(staticEntry(assets.tiledata,t.id)?.name)) continue;
@@ -197,7 +195,7 @@ export class SurfacePass {
         const uv=mesh.geometry.getBuffer('aUV');
         if(!mirrorStrip(pos.data, uv.data, tile, source, now*.0026)) continue;
         uv.update();
-        bind(mesh,tex,tile.depth,Math.min(.58,(tile.puddle ? .16 : .46)*intensity*sp.alpha));
+        bind(mesh,tex,tile.depth,Math.min(.58,(tile.puddle ? .16*(tile.film??1) : .46)*intensity*sp.alpha));
         if(++start>=max) return start;
       }
     }
@@ -225,7 +223,9 @@ export class SurfacePass {
     const level=Math.min(2,Math.max(0,profile.get('graphics.waterIntensity')??1));
     const water=profile.get('graphics.animatedWater')!==false && level>0;
     const cast=profile.get('experimental.enableShadows')!==false && profile.get('experimental.shadowsStatics')!==false;
+    const enhanced=profile.get('video.enhanced2D')===true;
     if(now>=this.nextScan || this.map!==(p.map??world.mapId) || this.tier!==tier || this.rain!==rain || this.water!==water
+       || this.enhanced!==enhanced || Math.abs(this.z-p.z)>3
        || Math.abs(this.x-p.x)>2 || Math.abs(this.y-p.y)>2) this.scan(p,tier,rain,water,now);
     else if(this.revision!==this.tiles._dynamicTallsRevision) this.scanMoving(p,tier.radius);
     let count=0, shadows=0;
@@ -246,14 +246,13 @@ export class SurfacePass {
         if(id!==p.serial) reflectMobile(id,m);
       }
     }
-    const enhanced=profile.get('video.enhanced2D')===true;
     // Merge the two distance-ordered lists under the same draw budget.
     let a=0,b=0;
     while(a<this.sources.length || b<this.moving.length) {
       if((!this.surfaces.size || count>=tier.mirrors) && (!cast || shadows>=tier.shadows)) break;
       const t=b<this.moving.length && (a===this.sources.length || this.moving[b].d<=this.sources[a].d)
         ? this.moving[b++] : this.sources[a++];
-      if(!t.sp.visible || !t.sp.parent || !spriteLeaseValid(t.sp,t.lease)) continue;
+      if(!t.sp.visible || t.sp.renderable===false || !t.sp.parent || !spriteLeaseValid(t.sp,t.lease)) continue;
       if(cast && !t.roof && !t.bridge && shadows<tier.shadows && Math.abs(t.z-p.z)<8 && this.shadow(t,lights,shadows,now,enhanced)) shadows++;
       if(this.surfaces.size && count<tier.mirrors)
         count=this.project(t.sp,t.x,t.y,t.z,t.sp.x,t.sp.y-10,water?level:1,count,tier.mirrors,now);
@@ -278,11 +277,16 @@ export class SurfacePass {
       if(tile.puddle) {
         const g=this.row(tile);
         const film=tile.film??1;
-        g.ellipse(cx,cy,16*film,6*film).fill({color:0x537488,alpha:.31*film});
-        g.ellipse(cx-2,cy-3*film,8*film,.7).fill({color:0xc9ebfd,alpha:.19*film});
+        if (tile.path) {
+          g.poly(tile.path,true).fill({color:0x537488,alpha:.31*film});
+          g.ellipse(cx-film,cy-2*film,6*film,.6).fill({color:0xc9ebfd,alpha:.19*film});
+        } else {
+          g.ellipse(cx,cy,16,6).fill({color:0x537488,alpha:.31});
+          g.ellipse(cx-2,cy-3,8,.7).fill({color:0xc9ebfd,alpha:.19});
+        }
         if(rain&&field?.active){
           const t=(now*.0017+((tile.x*3+tile.y*7)%29)/29)%1;
-          g.ellipse(cx+1,cy,11*t*film,5*t*film).stroke({color:0xbce3f3,width:.8,alpha:.45*(1-t)});
+          g.ellipse(cx,cy,tile.rx*.57*t,tile.ry*.58*t).stroke({color:0xbce3f3,width:.8,alpha:.45*(1-t)});
         }
       }
       if(lights?.length) {
@@ -297,8 +301,12 @@ export class SurfacePass {
             const wave=Math.sin(now*.003+k*3.1+cy);
             const x=cx+dx*.6+wave*1.35;
             const y=cy+k*tile.ry*.25;
-            const half=2+(1+wave)*2;
-            g.ellipse(x,y,half,.9).fill({color:light.color,alpha:strength*.74});
+            let half=2+(1+wave)*2;
+            if(tile.path) {
+              half=Math.min(half,x-poolEdge(tile,y,-1),poolEdge(tile,y,1)-x);
+              if(half<.4) continue;
+            }
+            g.ellipse(x,y,half,.9).fill({color:light.color,alpha:strength*.74*(tile.film??1)*(1+(light.flame??0)*1.8)});
           }
           break;
         }

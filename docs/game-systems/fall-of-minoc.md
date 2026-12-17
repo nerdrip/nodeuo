@@ -9,7 +9,8 @@ This is a cooperative GM Land exercise on the Trammel map. The people, iron mark
 3. Clear the shaft northeast of Mara. An orc, a scout and an orcish mage attack. Only the deaths of those three raiders count. Reopen `[gmland minoc` for progress, time left and current iron levy.
 4. After the last death, stand beside the ore at **2575, 478, 0**. Double-click the shipment or type `[gmland minoc load`. A single character is responsible for it. The shipment is tracked by the server, takes no bag slot and cannot be sold or duplicated. Dying, disconnecting or leaving the mine area releases it back to the vein.
 5. Take the shipment to **Mara at 2563, 488, 0**. Double-click her or use `[gmland minoc deliver`. Leave a free slot and one stone of capacity for a commemorative ring. The carrier receives one seal. The iron road reopens for everyone.
-6. Read `[herald` for the outcome. A follow-up appears at the next in-game dawn. A GM can end the exercise and remove its remaining actors and supply order with `[gmland minoc stop`. The newspaper, past rewards and ordinary loot already dropped are kept. Use a GM Land checkpoint to reset the entire test world.
+6. Watch the field forge at **2561, 487, 0**. If the order was still open, the coals brighten and Mara starts hammering. Mara and the workshop remain for thirty seconds after the hand-in. An earlier delivery that already reopened the road does not trigger a second lighting sequence.
+7. Read `[herald` for the outcome. A follow-up appears at the next in-game dawn. A GM can end the exercise and remove its remaining actors and supply order with `[gmland minoc stop`. The newspaper, past rewards and ordinary loot already dropped are kept. Use a GM Land checkpoint to reset the entire test world.
 
 **Alternative route.** Iron trades in Minoc, Britain and Green Acres initially add up to 20 percentage points to the shortage price and halve restock speed. Deliver ingots to a participating smith using `[townlife` or finish an iron caravan to Minoc. Each accepted unit reduces the remaining levy by one point. Twenty units reopen trade even during the fight. A failed defense leaves the order active until relieved or until 30 real minutes from the original attack. The ordinary stock modifier still applies.
 
@@ -32,4 +33,6 @@ node tools/audit/enhanced-2d-browser.mjs --minoc --camera
 node tools/audit/enhanced-2d-browser.mjs --minoc --camera --originals
 ```
 
-This signs into a new GM Land, checks the selected artwork and cave cut, posts a notice, targets each raider with the GM kill command, uses the shipment and Mara through normal requests, checks the headline and returns outside. It uses GM travel and elevated stats to keep the run repeatable. It does not evaluate normal combat balance. Skip `--camera` for 2D only. PNGs and reports go to `artifacts/fall-of-minoc/<pack>/` and stay outside Git.
+This signs into a new GM Land, checks the selected artwork and cave cut, posts a notice, targets each raider with the GM kill command, uses the shipment and Mara through normal requests, checks the headline and returns outside. It uses GM travel and elevated stats to keep the run repeatable. It does not evaluate normal combat balance.
+
+The exercise checks eight ground picks across the shaft and surface, the hammer emitter and the cold and lit firebox. Compare `forge-cold.png`, `forge-lit.png` and the first-person `forge-eyes.png` in `artifacts/fall-of-minoc/<pack>/`. Skip `--camera` for 2D only. Screenshots and reports stay outside Git.

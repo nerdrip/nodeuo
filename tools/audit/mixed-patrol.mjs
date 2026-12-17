@@ -53,6 +53,19 @@ export function growth(samples, key, tolerance = 0) {
   return { first, middle, last, growing: middle > first && last > middle && last - first > tolerance };
 }
 
+export function queueTrends(readings) {
+  const queued = {};
+  for (const [key, floor] of [
+    ['bytes', 4096],
+    ['positions', 0],
+    ['pending', 2],
+    ['work', 2],
+  ]) {
+    queued[key] = growth(readings, key, floor);
+  }
+  return queued;
+}
+
 // Each actor owns a timeline. A slow response on actor A must not pause
 // the others or cause catch-up bursts of illegal movement on actor A.
 export async function patrol(clients, roundCount, metrics, samples, stats, signal) {
@@ -95,15 +108,6 @@ export async function patrol(clients, roundCount, metrics, samples, stats, signa
   const movement = Object.fromEntries(
     Object.entries(metrics).map(([k, t]) => [k, stats(t.move.slice(before[k]))]),
   );
-  const queued = {};
-  for (const [key, floor] of [
-    ['bytes', 4096],
-    ['positions', 0],
-    ['pending', 2],
-    ['work', 2],
-  ]) {
-    queued[key] = growth(readings, key, floor);
-  }
   const offered = roundCount * clients.length;
   const completed = Object.values(movement).reduce((n, t) => n + t.count, 0);
   assert.equal(completed + missed, offered, 'unexpected movement rejection');
@@ -120,7 +124,7 @@ export async function patrol(clients, roundCount, metrics, samples, stats, signa
     shops,
     movement,
     p95Ms: Math.max(...Object.values(movement).map((row) => row.p95)),
-    queued,
+    queued: queueTrends(readings),
     samples: readings.length,
     aiCalls,
     aiMeanMs: aiCalls > 0 ? difference('aiTotalMs') / aiCalls : null,

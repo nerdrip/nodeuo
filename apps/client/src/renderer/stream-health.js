@@ -49,7 +49,7 @@ export function strideLead(previous, player, facet, now, viewport) {
 }
 
 // Only extrapolate real steps, never a camera pan, facet jump or teleport.
-export function aheadChunks(prev, x, y, facet, reach, width, height, extend = true) {
+export function aheadChunks(prev, x, y, facet, reach, width, height, extend = true, resident = null) {
   if (!prev || prev.facet !== facet) return [];
   const dx = x - prev.x,
     dy = y - prev.y;
@@ -57,13 +57,23 @@ export function aheadChunks(prev, x, y, facet, reach, width, height, extend = tr
   const u = Math.sign(dx),
     v = Math.sign(dy),
     jobs = [];
-  for (const delta of [0, -1, 1])
-    for (const d of extend ? [reach, reach + 8] : [reach]) {
+  // The conservative viewport already contains blocks with tall art.
+  // Look through at most two such blocks and cover all three near lanes
+  // before spending a fourth read slot on the next row at gallop.
+  const second = [];
+  for (const delta of [0, -1, 1]) {
+    let first = true;
+    for (let d=reach; d<=reach+(extend?24:16); d+=8) {
       const cx = Math.floor((x + u * d - v * 8 * delta) / 8);
       const cy = Math.floor((y + v * d + u * 8 * delta) / 8);
-      if (cx >= 0 && cy >= 0 && cx < width && cy < height) jobs.push([cx, cy]);
+      if (cx < 0 || cy < 0 || cx >= width || cy >= height) break;
+      if (resident?.(cx,cy)) continue;
+      (first ? jobs : second).push([cx,cy]);
+      if (!extend || !first) break;
+      first=false;
     }
-  return jobs;
+  }
+  return jobs.concat(second);
 }
 
 // Compare the lower envelope of three sampling windows in a stable scene.

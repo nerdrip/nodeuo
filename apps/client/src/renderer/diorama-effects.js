@@ -6,7 +6,7 @@ import { family } from './diorama-species.js';
 import { dragonMouth } from './diorama-bestiary.js';
 import { spellInk, paintSignature, paintBreath, addBurst } from './diorama-sorcery.js';
 import { paintBolt, paintStorm, paintSwing, paintContact, pathPoint } from './diorama-impact.js';
-import { GUARD_CONTACT_MS, GUARD_MS } from './diorama-contact.js';
+import { GUARD_CONTACT_MS, GUARD_MS, incomingBearing } from './diorama-contact.js';
 import { swingStyle } from './diorama-action.js';
 import { choreography } from './diorama-choreography.js';
 import { mobilePosition } from './diorama-walk.js';
@@ -215,7 +215,7 @@ export function createDioramaEffects(world, events = bus, stage = null) {
     events.on('damage:apply', (e) => {
       const at = point(e.serial);
       if (Number.isFinite(e.amount) && e.amount > 0 && at) {
-        add('hit', at, at, 'hit', 490, { follow: e.serial, amount: e.amount });
+        add('hit', at, at, 'hit', 490, { follow: e.serial, amount: e.amount, bearing: incomingBearing(world, e) });
         actions.set(e.serial, 'hit', performance.now());
       }
     }),
@@ -260,6 +260,7 @@ export function createDioramaEffects(world, events = bus, stage = null) {
     let limit = buffer.length;
     const sceneReserve = hasArcana() ? 160 * 8 : 0;
     let light = [0, 0, 0, 0];
+    let impactBearing;
     const bursts = [];
     let skyFlash = 0;
     const local = (a) => [a[0] - origin.ox, a[1] - origin.height / 7, a[2] - origin.oz];
@@ -353,6 +354,8 @@ export function createDioramaEffects(world, events = bus, stage = null) {
         continue;
       }
       if (e.type === 'guard' || e.type === 'hit') {
+        if (e.type === 'hit' && e.follow === world.player?.serial && impactBearing === undefined)
+          impactBearing = e.bearing ?? null;
         const owner =
           playerFigure?.serial === e.follow
             ? playerFigure
@@ -360,7 +363,7 @@ export function createDioramaEffects(world, events = bus, stage = null) {
                 serial: e.follow,
                 dir: e.recipient?.direction ?? e.recipient?.dir,
               });
-        const glint = paintContact(emit, b, t, fade, owner, e.amount, e.type === 'guard');
+        const glint = paintContact(emit, b, t, fade, owner, e.amount, e.type === 'guard', e.bearing);
         if (glint) addBurst(bursts, glint.centre, glint.tip, glint.power);
         continue;
       }
@@ -442,6 +445,7 @@ export function createDioramaEffects(world, events = bus, stage = null) {
     const me = world.player?.serial;
     const pose = actions.pose(me, now);
     const motion = reduced ? null : pose;
+    if (motion?.kind === 'hit' && impactBearing) motion.bearing = impactBearing;
     return {
       data: buffer.subarray(0, size),
       light,

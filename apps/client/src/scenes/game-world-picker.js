@@ -4,6 +4,7 @@
 
 import { screenToWorld, worldToScreenX, worldToScreenY } from '../renderer/iso.js';
 import { staticEntry } from '../shared/tiledata.js';
+import { CAVE_CUT_HEIGHT, caveFloorAt } from '../shared/cave-floor.js';
 
 export class GameWorldPicker {
   constructor({ world, camera, assets, isMobileLayerReady = () => true }) {
@@ -29,12 +30,20 @@ export class GameWorldPicker {
     let x = Math.round(point.x);
     let y = Math.round(point.y);
     let land = assets.landAt(x, y);
+    if (world.underMountain) {
+      // Reprojecting onto the invisible summit shifts a ground drop several
+      // tiles away. Use the actual floor, including at the cave mouth.
+      const z = caveFloorAt(assets, x, y, world.player.z);
+      if (z != null) return { x, y, z };
+      if (!land || land.z >= world.player.z + CAVE_CUT_HEIGHT) return null;
+    }
     // One refinement with terrain elevation keeps drops and targeting
     // aligned on stairs and steep land without an iterative hot-path loop.
     point = screenToWorld(isoX, isoY, land?.z ?? 0);
     x = Math.round(point.x);
     y = Math.round(point.y);
     land = assets.landAt(x, y);
+    if (world.underMountain && (!land || land.z >= world.player.z + CAVE_CUT_HEIGHT)) return null;
     return { x, y, z: land?.z ?? 0 };
   }
 
@@ -111,7 +120,8 @@ export class GameWorldPicker {
   pickStatic(sx, sy) {
     const { world, camera, assets } = this;
     if (!world.player) return null;
-    const tile = this.pickTile(sx, sy);
+    // A mine wall can be targeted even over a void with no ground for drops.
+    const tile = this.pickTile(sx, sy, world.underMountain ? world.player.z : null);
     if (!tile) return null;
     const zoom = camera.zoom || 1;
     let best = null;
@@ -127,6 +137,7 @@ export class GameWorldPicker {
         seenChunks.add(chunkKey);
         const entries = assets.staticsAt?.(chunkX, chunkY) ?? [];
         for (const entry of entries) {
+          if (world.underMountain && entry.z >= world.player.z + CAVE_CUT_HEIGHT) continue;
           const worldX = chunkX * 8 + (entry.x | 0);
           const worldY = chunkY * 8 + (entry.y | 0);
           if (Math.abs(worldX - tile.x) > 2 || Math.abs(worldY - tile.y) > 2) continue;

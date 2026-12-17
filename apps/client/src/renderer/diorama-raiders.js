@@ -289,7 +289,7 @@ export function raider(g, m) {
   const step = p.step * (corpse ? 0.773 : 1);
   const gait = p.lift;
   const turn = m.bank ?? 0;
-  const lean = (m.pitchForward ?? 0) + 0.108 * p.attack - 0.156 * hurt;
+  const lean = (m.pitchForward ?? 0) + 0.108 * p.attack - 0.156 * hurt * (m.impactFront ?? 1);
   const feet = sides.map((s) => {
     const x = s * (troll ? 0.231 : goblin ? 0.178 : 0.174);
     const z = s * (step + 0.046 * p.attack);
@@ -302,7 +302,8 @@ export function raider(g, m) {
     0.831 + floor + 0.357 * Math.abs(gait) - 0.055 * hurt - 0.052 * p.windup - (m.brace ?? 0),
     -0.041,
   ];
-  const shiftX = turn - 0.064 * p.evade + 0.126 * gait + 0.04 * hurt * (m.impactSide ?? 1);
+  const shiftX = turn - 0.064 * p.evade + 0.126 * gait +
+    hurt * (m.impactPush != null ? 0.153 * m.impactPush : 0.04 * (m.impactSide ?? 1));
   const chest = shift(
     hips,
     shiftX,

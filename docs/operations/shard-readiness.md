@@ -15,6 +15,28 @@ Use a quiet machine. The movement report in `artifacts/performance-regression.js
 
 The population run interleaves 1–1,000 actors over 1–20 rounds. Each actor moves, swings at a practice target, withdraws bank gold, buys reagents and answers a public moongate gump in every round. The report measures the time of those server operations, checks sector membership, totals and ownership, reloads a serialized snapshot and emits a repeatable digest. The seeded rolls are local to the simulation. Packet sinks count sends. This measures single-process gameplay and serialization. Use network checks separately for connection capacity and client rendering.
 
+## Active AI and distant NPCs
+
+Run `node tools/audit/ai-pressure.mjs` several times on an idle machine. It places 12,000 distant NPCs ahead of 160 nearby actors. The second fixture includes 96 players and 32 guards. After warm-up, check `activeTicks` against `expectedTicks` (25,600) and aim for zero `missedProbeTicks`. The probe uses a simulated 500 ms clock. A skipped turn contributes 500 ms to its response time. Network traffic is measured separately.
+
+The scheduler serves combatants and explicit wake-ups first, with one turn for nearby actors after three urgent turns when both queues have work. A separate rotating sweep checks script-assigned targets and proximity deadlines. After three incomplete sweeps, the next pulse starts with a slice of this sweep. `runtimeSnapshot()` exposes the current `urgentPending` and `nearbyPending` counts plus cumulative `priorityVisits` and `deferredSweeps`. An interrupted sweep can coexist with complete service for every active actor.
+
+## Sustained mixed connections
+
+Use the standard Trammel map assets and a quiet machine. The first example checks the harness with six clients. The second keeps eighteen clients connected for two hours.
+
+```sh
+node tools/audit/mixed-shard.mjs --soak --groups 2 --seconds 40 --events
+node tools/audit/mixed-shard.mjs --soak --groups 6 --events --p95 100 --rss-mib 512 --retained-mib 32
+```
+
+Each invocation creates a disposable shard and fresh credentials on loopback. Each group contributes a TCP, a classic WebSocket and a negotiated NodeUO WebSocket connection. The test buys goods, checks PvP, fights a dragon, sails and patrols at two movement slots per second per walker. With `--events`, one negotiated client handles combat and repeated voyages while the others patrol. Omit it for an all-walker patrol after the encounters. The shard saves every 30 seconds. After the patrol, it shuts down, restarts on the same save, reconnects all clients and verifies positions, equipment, purchases, nested inventory and movement before cleanup.
+
+* `--groups` accepts 2–26 and defaults to 3. `--seconds` accepts 35–28,800 and defaults to 7,200 in soak mode. Choose a new `--label` per run or use the generated label.
+* Progress prints every 300 one-second telemetry samples and at the end. The final JSON in `artifacts/audit/mixed-runs/<label>.json` includes the window summaries, limits and failure reasons in `soak`. Check `ok` and `checks.soak` before using a run as evidence.
+* The default budgets are 100 ms for movement p95 on each transport, 512 MiB for sampled server RSS and 32 MiB for retained heap growth. Forced GC occurs after setup and after patrol with the same clients attached to the original process. The per-window heap floor is a separate, unforced observation. The load generator and restarted process are excluded from the growth calculation.
+* A nonzero exit flags failed gameplay or persistence checks, budget violations, missing activity, position evictions, sustained queue growth, missed movement slots or excessive generator lag. The audit requires at least 80% telemetry coverage and checks interval save counts. Windows with 30 or more samples also check each transport's movement p95 and queue trends. See [server pressure](../architecture/server-pressure.md) for queue thresholds and the shorter capacity ladder. A short run verifies setup. Use the full duration to assess endurance.
+
 ## External client and server
 
 Use trusted, prebuilt Windows applications in a disposable local environment. Supply the directories explicitly. The desktop client requires a matching classic game installation. The web client requires its exported 2D assets, Playwright and Edge or another installed Playwright browser channel.

@@ -24,15 +24,17 @@ import { MeshSimple, Sprite, Texture } from 'pixi.js';
 const DEFAULT_CAP = 4096;
 const textureDescriptor = Object.getOwnPropertyDescriptor(Sprite.prototype, 'texture');
 let renderedFrame = 0;
+let renderedUiFrame = 0;
 
 /**
- * Advance the pool's render epoch once per application tick. Wall-clock
+ * Advance the pool's render epoch after a successful draw. Wall-clock
  * quarantine alone is unsafe after a background-tab pause: 90 seconds may
  * pass without Pixi submitting even one new frame, leaving stale render
  * instructions alive when a pooled object is rebound.
  */
-export function advanceRenderPoolFrame() {
-  renderedFrame = (renderedFrame + 1) >>> 0;
+export function advanceRenderPoolFrame(uiOnly = false) {
+  renderedUiFrame = (renderedUiFrame + 1) >>> 0;
+  if (!uiOnly) renderedFrame = (renderedFrame + 1) >>> 0;
   return renderedFrame;
 }
 
@@ -235,7 +237,7 @@ export const spritePool = new SpritePool();
 // instruction observe the new world texture and transform.  That manifested
 // as paperdoll equipment at (0, 0) and screen-sized roofs after reopening a
 // gump.  A separate pool preserves reuse without crossing render domains.
-export const uiSpritePool = new SpritePool(1024);
+export const uiSpritePool = new SpritePool(1024, 80, undefined, () => renderedUiFrame);
 export { SpritePool };
 
 /** Convenience: replace `new Sprite(tex)` everywhere with `acquireSprite(tex)`. */

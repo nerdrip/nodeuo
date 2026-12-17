@@ -25,7 +25,7 @@ export function markKind(surface, weather, puddle = false) {
   return /dirt|earth|soil|dust|gravel|trail|path/i.test(name) ? 'dust' : '';
 }
 
-export function walkedSurface(tiles, x, y, z, data = assets) {
+export function walkedSurface(tiles, x, y, z, data = assets, sampledLand) {
   const chunk = tiles.visuals.get(key(x >> 3, y >> 3));
   if (!chunk?._active) return;
   // Shard-built promenades and GM Land roads are ordinary world items.
@@ -56,7 +56,7 @@ export function walkedSurface(tiles, x, y, z, data = assets) {
     }
   }
   if (floor) return staticEntry(data.tiledata, floor.id);
-  const land = data.landAt?.(x, y);
+  const land = sampledLand ?? data.landAt?.(x, y);
   if (!land || Math.abs(land.z - z) > 3) return;
   return landEntry(data.tiledata, land.id);
 }

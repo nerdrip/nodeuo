@@ -88,25 +88,45 @@ export function minocStatus(world, now) {
   return { active: !!crisis, until: crisis?.until ?? 0, surchargePct: crisis?.remaining ?? 0,
     remaining: crisis?.remaining ?? 0, target: RELIEF_TARGET, towns: [...IRON_ROUTE] };
 }
-function setMinocShortage(world, active, now) {
+function setMinocShortage(world, active, now, supplied = false) {
   if (active && !shortage(world, now)) {
     book(world).ironCrisis = { until: now + 30 * 60_000, remaining: RELIEF_TARGET };
+    delete world._livingWorld.ironRelitAt;
     for (const town of IRON_ROUTE) {
       write(world, town, 'The Minoc iron road is blocked. Bring iron to a smith with [townlife or escort freight to Minoc.', now);
     }
   } else if (!active && world._livingWorld?.ironCrisis) {
+    if (supplied && shortage(world, now)) world._livingWorld.ironRelitAt = now;
     delete world._livingWorld.ironCrisis;
     for (const town of IRON_ROUTE) write(world, town, 'The iron road has reopened. The smiths have lifted the emergency levy.', now);
   }
   return minocStatus(world, now);
 }
-export function relieveMinoc(world, town, index, units, now) {
+export function relieveMinoc(world, town, index, units, now, actor, dayNight) {
   if (index !== 0 || !IRON_ROUTE.includes(town) || !Number.isSafeInteger(units) || units < 1) return;
   const crisis = shortage(world, now);
   if (!crisis) return;
   crisis.remaining = Math.max(0, crisis.remaining - units);
-  if (!crisis.remaining) setMinocShortage(world, false, now);
-  else write(world, town, 'Iron relief received. Another ' + crisis.remaining + ' ingots will reopen the road.', now);
+  const name = actor?.isPlayer && String(actor.name ?? '').replace(/[<>{}\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, '').trim().slice(0, 24);
+  if (name) {
+    const names = crisis.suppliers ??= [];
+    if (names.length < 4 && !names.includes(name)) names.push(name);
+  }
+  if (crisis.remaining) {
+    write(world, town, 'Iron relief received. Another ' + crisis.remaining + ' ingots will reopen the road.', now);
+    return;
+  }
+  setMinocShortage(world, false, now, true);
+  const hour = dayNight?.hourOfDay?.(now);
+  if (Number.isFinite(hour) && dayNight.cyclePeriodMs > 0) {
+    const queue = world._livingWorld.ironEditions ??= [];
+    queue.push({
+      due: now + ((hour < 6 ? 6 : 30) - hour) / 24 * dayNight.cyclePeriodMs,
+      text: 'Morning edition / The fires of Minoc burn again.' +
+        (crisis.suppliers?.length ? ' Iron supplied by ' + crisis.suppliers.join(', ') + '.' : ''),
+    });
+    if (queue.length > 12) queue.shift();
+  }
 }
 function stockView(world, town, index, stock = supply(world, town, index), now = Date.now()) {
   const conditions = quote(stock);
@@ -191,6 +211,10 @@ function reasons(world, npc, row, hour, now, dayNight) {
   } else if (hour >= 6 && hour < 22) {
     if (([1, 3].includes(dayNight?.weatherKind) && dayNight.weatherIntensity > 20) || regionalStorm(world, npc, now)) {
       [activity, reason, dx, dy] = ['Taking shelter', 'A storm has stopped deliveries.', 0, 0];
+    } else if (row.town === 'Minoc' && npc.vendorKind === 'blacksmith' && shortage(world, now)) {
+      [activity, reason, dx, dy] = ['Waiting for iron', 'The fires are banked. Bring iron to reopen the road.', 0, 0];
+    } else if (row.town === 'Minoc' && npc.vendorKind === 'blacksmith' && now - world._livingWorld?.ironRelitAt < 90_000) {
+      [activity, reason, dx, dy] = ['Relighting the forge', 'The last shipment has arrived.', 0, 0];
     } else if (world._livingWorld?.lastDelivery?.until>now && world._livingWorld.lastDelivery.town===row.town && world._livingWorld.lastDelivery.resource===row.resource) {
       [activity, reason, dx, dy] = ['Unpacking freight', 'Tomas has just delivered '+row.resource+'.', 1, 0];
     } else if (row.stock <= SHORT) {
@@ -307,6 +331,12 @@ export function createMarkets({ world, dayNight }) {
     const registry = world._livingWorld;
     if (!registry) return;
     if (registry.ironCrisis && !shortage(world, now)) setMinocShortage(world, false, now);
+    for (let i = (registry.ironEditions?.length ?? 0) - 1; i >= 0; i--) {
+      const edition = registry.ironEditions[i];
+      if (edition.due > now) continue;
+      registry.ironEditions.splice(i, 1);
+      write(world, 'Minoc', edition.text, now);
+    }
     citizens.tick(now);
     // At most one story per port per pulse, forwarded once. No relays
     // between the rehearsal area and the Seven Ports.
@@ -379,6 +409,7 @@ export function createMarkets({ world, dayNight }) {
   return {
     inspect, tick, injured,
     setMinocShortage(active, now = Date.now()) { return setMinocShortage(world, active === true, now); },
+    recoverMinocShipment(now = Date.now()) { return setMinocShortage(world, false, now, true); },
     minocStatus(now = Date.now()) { return minocStatus(world, now); },
     witness(actor, now) {
       const town = townOf(actor);
@@ -513,7 +544,7 @@ export function createMarkets({ world, dayNight }) {
           if (!item.amount) destroyItem(world, item.serial);
           else world.markEntityProperties?.(item, 'item');
           marketEvent(npc, actor, DELIVERY_SIZE, true, now);
-          relieveMinoc(world, town, index, DELIVERY_SIZE, now);
+          relieveMinoc(world, town, index, DELIVERY_SIZE, now, actor, dayNight);
           notifyInventory(actor, item, !item.amount);
           return 'Delivered ' + DELIVERY_SIZE + ' ' + GOODS[index].name + '. ' + npc.name + ' will remember.';
         };

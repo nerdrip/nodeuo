@@ -36,6 +36,8 @@ describe('Local precipitation and ground history', () => {
     f.update(p, 0, 500, true, 1, false);
     f.update(p, 0, 6000, true, 0, false);
     const wet = (name) => f.damp(p.x, p.y, p.z, { name }, 20000);
+    expect(f.damp(p.x + 15, p.y - 15, p.z, { name: 'stone' }, 20000)).toBeCloseTo(wet('stone'));
+    expect(f.damp(p.x + 24, p.y, p.z, { name: 'stone' }, 20000)).toBe(0);
     expect(wet('stone')).toBeGreaterThan(wet('grass'));
     expect(wet('sand')).toBe(0);
     expect(retention({ name: 'lava' })).toBe(0);

@@ -20,6 +20,10 @@ To help, put at least five plain iron ingots together at the top of your backpac
 
 Each ingot reduces the outstanding levy by one point. Twenty ingots or a thirty-minute timeout end the order. Reopening the road keeps the stock that players delivered. Open the field reports to check progress.
 
+On decorated Trammel, watch the town forges at **2561, 501, 0**, **2535, 571, 0** or the pair at **2468, 555 and 557, Z 5**. During a shortage the coals go dark. Filling the order starts a twenty-second sequence of firelight, sparks and hammer blows. Both views use the same server clock, so a late arrival sees the current part of the shift. Player-owned forges are unaffected. Minoc smiths return to the forge for up to ninety seconds when their schedules allow it.
+
+The next in-game dawn edition of `[herald` credits up to four distinct suppliers by character name. Expiry or an administrative reset restores ordinary trade without staging a delivery or crediting players.
+
 ## Rendering
 
 At Minoc's mine on Trammel, 2564, 486, Z 0, the summit can be over sixty UO height units above the cave floor. The 3D view cuts only the render mesh at the level of the visible static floor. Rock panels close the ceiling and timber supports mark level spans. Neither changes navigation. Climbing onto the summit restores its original terrain.
@@ -29,6 +33,7 @@ In first person, look for a short return motion after a confirmed block. The hel
 ## Operator notes
 
 * On indexed shards, NPCs with no player in their layer within 48 tiles back off their proximity probes from 4 to 8, 16 and 32 seconds, with a small stagger. Login, player sector crossings, attacks, pets and active combat bypass the delay. Markets recover by elapsed 90-second windows in one bounded adjustment per stock row. Time spent at equilibrium cannot instantly undo the next purchase.
+* When both AI queues have work, up to three urgent turns alternate with one nearby turn. The rotating scan still checks sleepers and direct script assignments. Use `node tools/audit/ai-pressure.mjs` to check missed turns under load and the [mixed-client exercise](operations/shard-readiness.md) to check save and recovery over a longer session.
 * Inspect `api.systems.livingWorld.frontierReport(now)` for a detached view of `economy`, `reserves` and `camps`. `minocStatus(now)` reads the current order. Trusted scripts can call `setMinocShortage(true, now)` to start one or `setMinocShortage(false, now)` to clear it. Repeating an active start does not extend its deadline. Times are Unix milliseconds. The town ledger persists with existing world snapshots and clears with a world reset.
 * Inspect AI binding state for `tactic` and `leaderSerial`. Squad searches look at up to 32 nearby candidates, retain at most seven allies and refresh after 1.5 seconds or a target change. Actor identities are checked on use. The formation cache is disposable.
 * Regression suites include `apps/server/test/living-frontier.test.js`, `ai-pressure.test.js`, `enemy-behaviors.test.js` and `apps/client/test/diorama-live-frontier.test.js`.

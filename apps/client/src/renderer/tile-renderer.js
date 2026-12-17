@@ -10,6 +10,7 @@ import { caveBed, caveCeiling, cutCaveLand } from './cave-cut.js';
 import { Graphics, Text } from 'pixi.js';
 import { aheadChunks, checkStream, scorePending, streamSample, strideLead } from './stream-health.js';
 import { prepareMultiTextures, warmArrival } from './chunk-texture-batch.js';
+import { scheduleDataPrefetch } from './terrain-prefetch.js';
 import { CHUNK_SIZE } from '../world/map.js';
 import { TILE_W, TILE_H, TILE_HALF_W, TILE_HALF_H, worldToScreenX, worldToScreenY, screenToWorld,
          depthKey, LAYER_ITEM } from './iso.js';
@@ -451,51 +452,7 @@ export class TileRenderer {
   }
 
   _scheduleDataPrefetch(cx, cy, priority = 3) {
-    const key = (cy << 16) | (cx & 0xffff);
-    if (this.visuals.has(key) || this._prefetchDataKeys.has(key)) return false;
-    this._prefetchDataKeys.add(key);
-    if (this._prefetchDataKeys.size > 512) {
-      this._prefetchDataKeys.delete(this._prefetchDataKeys.values().next().value);
-    }
-    const epoch = this._prefetchEpoch;
-    const facet = assets.activeFacet;
-    const windowKey = this._prefetchKey;
-    const lead = this._streamLead;
-    this._streamScheduler.schedule(`prefetch:${key}`, () => {
-      if (epoch !== this._prefetchEpoch || facet !== assets.activeFacet) return;
-      // The scheduler limits synchronous CPU, but promises for an entire
-      // idle ring can otherwise start in one frame. Reserve two slots for
-      // predicted movement. Visible chunks never pass through this gate.
-      const moving = priority === 2;
-      if (this.visuals.has(key) || globalThis.document?.hidden || this._streamFrameEma >= (moving ? 20 : 24)
-          || (moving && lead && (lead.dx !== this._streamLead?.dx || lead.dy !== this._streamLead?.dy
-            || this._streamLead?.until < performance.now()))
-          || (!moving && (this._streamLead?.until > performance.now() || windowKey !== this._prefetchKey))) {
-        this._prefetchDataKeys.delete(key);
-        return;
-      }
-      if (this._prefetchInFlight >= (moving ? 4 : 2)) {
-        const waiting = this._prefetchWaiting ??= new Map();
-        if (waiting.size < (moving ? 12 : 8)) waiting.set(key, { cx, cy, priority, lead, windowKey });
-        else this._prefetchDataKeys.delete(key);
-        return;
-      }
-      this._prefetchInFlight = (this._prefetchInFlight || 0) + 1;
-      const meta = assets.mapMeta;
-      const east = !meta || cx + 1 < meta.blocksWide;
-      const south = !meta || cy + 1 < meta.blocksTall;
-      const reads = [assets.fetchBlock(cx, cy, facet), assets.fetchStatics(cx, cy, facet)];
-      if (east) reads.push(assets.fetchBlock(cx + 1, cy, facet));
-      if (south) reads.push(assets.fetchBlock(cx, cy + 1, facet));
-      if (east && south) reads.push(assets.fetchBlock(cx + 1, cy + 1, facet));
-      Promise.allSettled(reads).then(results => {
-        this._prefetchInFlight--;
-        if (epoch === this._prefetchEpoch && results.some(result => result.status === 'rejected')) {
-          this._prefetchDataKeys.delete(key);
-        }
-      });
-    }, { priority, owner: this });
-    return true;
+    return scheduleDataPrefetch(this, cx, cy, priority);
   }
 
   // Re-enter the frame scheduler one job per frame. Never chain more
@@ -506,7 +463,8 @@ export class TileRenderer {
       this._prefetchWaiting.delete(key);
       this._prefetchDataKeys.delete(key);
       if (job.priority === 3 && job.windowKey !== this._prefetchKey) continue;
-      if (job.priority === 2 && job.lead && job.lead !== this._streamLead) continue;
+      if (job.priority === 2 && job.lead &&
+          (job.lead.dx !== this._streamLead?.dx || job.lead.dy !== this._streamLead?.dy)) continue;
       if (this._scheduleDataPrefetch(job.cx, job.cy, job.priority)) break;
     }
   }
@@ -1662,7 +1620,8 @@ export class TileRenderer {
       if (lead && this._streamFrameEma < 20 && !viewport?.zooming && this._chunkPopulateQueue.length < 3) {
         const meta = assets.mapMeta;
         for (const [cx, cy] of aheadChunks(previous, px, py, assets.activeFacet,
-          lead.reach, meta.blocksWide, meta.blocksTall, lead.tiles >= 3)) {
+          lead.reach, meta.blocksWide, meta.blocksTall, lead.tiles >= 3,
+          (cx,cy) => this.visuals.has((cy << 16) | (cx & 0xffff)))) {
           this._scheduleDataPrefetch(cx, cy, 2);
         }
       }

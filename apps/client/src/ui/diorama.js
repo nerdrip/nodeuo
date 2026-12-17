@@ -6,6 +6,7 @@ import { attend } from '../renderer/diorama-combat-cues.js';
 import { regionalScene } from '../world/regional-scene.js';
 import { ghostWaters, movingKeels } from '../renderer/diorama-harbour.js';
 import { watchLight } from '../renderer/diorama-signal.js';
+import { forgeHeat } from '../renderer/diorama-workshops.js';
 import { northernSky, activeCrystal } from '../renderer/diorama-aurora.js';
 import { regionalMarks } from '../renderer/diorama-regional-marks.js';
 import { livingScene } from '../world/living-scene.js';
@@ -175,6 +176,7 @@ export async function openDiorama(scene, eyes = false) {
     animationDue = 0;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let climate,
+    forgeFixtures = [],
     exposureField,
     marks = null,
     markModel,
@@ -636,6 +638,7 @@ export async function openDiorama(scene, eyes = false) {
     if (closed || failed) return;
     if (model?.overrides !== next.overrides) handKey = null;
     model = next;
+    forgeFixtures = mesh.lamps.filter(l => l.serial && (l.art === 0xfb1 || l.art === 0x197e));
     exposureField = mesh.field;
     easing = null;
     rewind = false;
@@ -761,7 +764,7 @@ export async function openDiorama(scene, eyes = false) {
       const plot = !first && housing.editing ? housing.plot(model, scene._ui, canvas.clientWidth) : null;
       const closeScale = framing(
         now,
-        first && options.closeFocus && !third && !still && !journey.active && world.player.warMode,
+        first && options.closeFocus && !third && !still && !eye.dead && !journey.active && world.player.warMode,
         travellers,
         lensEye,
         yaw,
@@ -771,6 +774,11 @@ export async function openDiorama(scene, eyes = false) {
       if (rendered?.zoom !== lensZoom) changed = true;
       if (plot?.offset !== rendered?.plot?.offset || plot?.y !== rendered?.plot?.y) changed = true;
       const signal = watchLight(world, model);
+      const forges = forgeHeat(world, model, forgeFixtures, still || !options.flashes ||
+        (!!world.minocForges && !flashAllowed()));
+      if (forges?.length !== rendered?.forges?.length ||
+          forges?.some((h, i) => h.power !== rendered.forges[i].power || h.serial !== rendered.forges[i].serial))
+        changed = true;
       const aurora = polar(world, model, now, night, climate, still, first && !eye.dead);
       const lodestar = aurora && activeCrystal(world, aurora);
       if (
@@ -782,6 +790,7 @@ export async function openDiorama(scene, eyes = false) {
         changed = true;
       if (signal !== rendered?.watchLight) changed = true;
       rendered = {
+        forges,
         aurora,
         lodestar,
         watchLight: signal,
@@ -842,6 +851,7 @@ export async function openDiorama(scene, eyes = false) {
             lanterns.length) &&
           !still &&
           now >= animationDue) ||
+        (!first && forges && !still && now >= animationDue && forges.some(h => h.power > 0)) ||
         (animated
           ? now >= effectsDue
           : !!root.dataset.motion || root.dataset.fx === 'true');
@@ -874,6 +884,12 @@ export async function openDiorama(scene, eyes = false) {
           : undefined;
         const fx = animated ? effects.frame(model, now, still, travellers, playerFigure, tells) : null;
         const gestureMotion = fx?.motion ?? (!still && director.gesture(now));
+        if (gestureMotion?.bearing) {
+          // Project into the actual camera rather than the avatar heading.
+          const { x, z } = gestureMotion.bearing;
+          gestureMotion.impactPush = -Math.cos(yaw) * x - Math.sin(yaw) * z;
+          gestureMotion.impactFront = Math.sin(yaw) * x - Math.cos(yaw) * z;
+        }
         if (first && eye.mounted && !bodyVisible) {
           const moving = eye.moving && !still;
           const busy = !!(gestureMotion || playerFigure?.action);

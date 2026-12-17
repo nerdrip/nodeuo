@@ -74,10 +74,12 @@ export function sweepPath(post, field, air, view, ray) {
 // Order by camera distance without changing ownership of shadow slices.
 // The first omitted light defines a narrow transition band, so walking
 // towards the thirteenth lamp never switches a full-strength light off.
-export function selectLights(lamps, eye, cutaway, capacity, watch, world, anchor, field) {
+export function selectLights(lamps, eye, cutaway, capacity, watch, world, anchor, field, forges) {
   let eligible = 0;
   for (const l of lamps) {
     l.score = Infinity;
+    l.forgePower = forges?.find(h => h.serial === l.serial)?.power;
+    if (l.forgePower === 0) continue;
     if (l.y > cutaway) continue;
     if (l.serial && world?.items) {
       const o = world.items.get(l.serial);
@@ -106,7 +108,7 @@ export function selectLights(lamps, eye, cutaway, capacity, watch, world, anchor
     // Keep an inner pool even if a ring of lamps is exactly equidistant.
     const t = l.score < 0 ? 1 : Math.min(1, Math.max((bound - d) / 1.44, 1 - d * 0.25));
     const covered = ceiling(field, l.x, l.z) > l.y;
-    l.strength = t * t * (3 - 2 * t);
+    l.strength = t * t * (3 - 2 * t) * (l.forgePower ?? 1);
     l.covered = covered;
   }
   return n;

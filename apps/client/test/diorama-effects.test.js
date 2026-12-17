@@ -23,6 +23,19 @@ function setup() {
   return { fx, handlers, origin: { map: 1, ox: 500, oz: 500, height: 7 } };
 }
 describe('First person combat feedback', () => {
+  it('uses the confirmed bearing for the camera hands without steering the camera', () => {
+    const { fx, handlers, origin } = setup();
+    handlers.get('damage:apply')({ serial: 1, source: 2, amount: 4 });
+    const now = performance.now() + 85;
+    const { motion } = fx.frame(origin, now);
+    expect(motion.bearing).toEqual({ x: 1, z: 0 });
+    const draw = impactPush => drawGesture(createGeometry(2200), { humanoid: true, gear: {} },
+      { ...motion, impactPush, impactFront: 0 });
+    const left = draw(-1), right = draw(1);
+    expect(left.data.some((v, i) => Math.abs(v - right.data[i]) > 0.05)).toBe(true);
+    expect(fx.frame(origin, now, true).motion).toBeNull();
+    fx.dispose();
+  });
   it('only animates the local human on a server action, stops on reduced motion and expiry', () => {
     const { fx, handlers, origin } = setup();
     const act = handlers.get('anim:custom');

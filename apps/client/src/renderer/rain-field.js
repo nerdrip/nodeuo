@@ -73,17 +73,22 @@ export class RainField {
       }
     }
     for (const [k, r] of this.wet) if (now - r.at > 80000) this.wet.delete(k);
-    if (amount)
-      for (let y = p.y - 2; y <= p.y + 2; y++)
-        for (let x = p.x - 2; x <= p.x + 2; x++) {
-          const k = key(x >> 3, y >> 3);
-          if (!this.wet.has(k) && this.wet.size >= 128) this.wet.delete(this.wet.keys().next().value);
+    // Key by block, not tile. The same 25 writes cover the entire 15-tile
+    // reflection radius so distant puddles also dry after the last drop.
+    if (amount) {
+      const cx = p.x >> 3, cy = p.y >> 3;
+      for (let y = Math.max(0, cy - 2); y <= cy + 2; y++)
+        for (let x = Math.max(0, cx - 2); x <= cx + 2; x++) {
+          const k = key(x, y);
           const old = this.wet.get(k);
+          if (old) this.wet.delete(k);
+          else if (this.wet.size >= 128) this.wet.delete(this.wet.keys().next().value);
           this.wet.set(k, {
             at: now,
             level: Math.max(amount, old ? old.level * Math.exp((old.at - now) / 19000) : 0),
           });
         }
+    }
   }
   covered(x, y, z = this.z) {
     return this.active && this.roofs.get(key(x, y)) > z + 4;

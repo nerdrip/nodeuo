@@ -1,4 +1,5 @@
 import { CUTOFF_HZ } from './world-acoustics.js';
+import { hammerBeat } from '../world/forge-scene.js';
 
 export function regionalWeather(local, front) {
   if (!front || front.kind === 'fog') return local;
@@ -53,8 +54,13 @@ export class RegionalAudio {
         v = null;
       }
       if (!v) {
+        const forge = e.soundId === 42 && w.minocForges?.phase === 'relit'
+          && w.minocForges.hearths.find(h => h.serial === e.serial);
+        const first = forge ? now + hammerBeat.first - forge.age : null;
+        const skipped = forge ? Math.max(0, Math.ceil((now - first) / hammerBeat.spacing)) : 0;
         v = {
-          next: now + 200 + ((e.serial * 313) % 1700),
+          next: forge ? first + skipped * hammerBeat.spacing : now + 200 + ((e.serial * 313) % 1700),
+          lastBlow: forge ? first + (hammerBeat.count - 1) * hammerBeat.spacing : null,
           listener: w.player,
           camera: m.cameraListener,
           source: {},
@@ -68,7 +74,13 @@ export class RegionalAudio {
       Object.assign(v.source, { x: e.x, y: e.y, z: e.z });
       if (!e.loop) {
         if (now < v.next) continue;
-        v.next = now + e.intervalMs;
+        if (v.lastBlow != null) {
+          // Keep the five blows on the fire's clock across 4 Hz audio
+          // updates. Don't replay missed strikes after a suspended tab.
+          const late = now - v.next;
+          v.next += (1 + Math.floor(late / hammerBeat.spacing)) * hammerBeat.spacing;
+          if (late >= hammerBeat.decay || now >= v.lastBlow + hammerBeat.decay) continue;
+        } else v.next = now + e.intervalMs;
         m.playAt(e.soundId, e.x, e.y, e.map, v.volume, e.z).catch(() => {});
       } else if (v.node) {
         const t = m.ctx.currentTime;

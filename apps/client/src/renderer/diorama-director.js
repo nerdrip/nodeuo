@@ -1,8 +1,8 @@
-import { contactSide, contactProfile, GUARD_MS } from './diorama-contact.js';
+import { contactSide, contactProfile, incomingBearing, GUARD_MS } from './diorama-contact.js';
 import { townActivity } from './diorama-town.js';
 import { mountingPose } from './diorama-saddle.js';
 import { landingSlope } from './diorama-fall.js';
-import { footprint } from './diorama-footing.js';
+import { footprint, plantStep } from './diorama-footing.js';
 import { poise } from './diorama-poise.js';
 import {
   followSaddle,
@@ -59,11 +59,13 @@ export function actorDirector(world, bus) {
       state.speech = speechBeat(text, performance.now());
       speaker = { serial, until: state.speech.until };
     }),
-    bus.on('damage:apply', ({ serial, amount }) => {
+    bus.on('damage:apply', (event) => {
+      const { serial, amount } = event;
       const state = states.get(serial);
       if (!state || state.last.ghost || !Number.isFinite(amount) || amount <= 0) return;
       state.impact = {
         start: performance.now(),
+        bearing: incomingBearing(world, event),
         side: contactSide(serial, amount),
         hardness: contactProfile(state.last, false).hardness,
         amount: Math.min(1, 0.42 + Math.sqrt(amount) * 0.081),
@@ -84,6 +86,9 @@ export function actorDirector(world, bus) {
         seating: undefined,
         sitting: false,
         footing: undefined,
+        support: undefined,
+        plantX: undefined,
+        plantZ: undefined,
         flinch: undefined,
         contact: undefined,
         talking: undefined,
@@ -182,7 +187,6 @@ export function actorDirector(world, bus) {
       const state = old ?? { look: 0 };
       const dt = old ? Math.max(0, now - old.time) : 0;
       const nearby = (m.x - me.x) ** 2 + (m.z - me.z) ** 2 <= 49;
-      if (nearby && m.detailTier && state.impact) impact(m, state, now);
       // Reuse existing scene samples. Keep most of the crowd in the static
       // vertex cache and don't wake an idle renderer to animate background fauna.
       if (
@@ -211,6 +215,7 @@ export function actorDirector(world, bus) {
         m.turn = state.turn * (1 - smooth((now - state.turnAt) / state.turnDuration));
         active = true;
       }
+      if (nearby && m.detailTier && state.impact) impact(m, state, now);
       if (nearby && !m.ghost && !m.sitting && (m.detailTier >= 2 || m.study || (m.mounted && m.self))) {
         if (weightTransfer(m, state, dt)) active = true;
       }
@@ -255,6 +260,8 @@ export function actorDirector(world, bus) {
         }
       }
       if (m.detailTier && grounded) m.footing = footprint(model, m);
+      if (person && nearby && m.detailTier >= 2 && moving) plantStep(m, state, dt);
+      else state.plant = null;
       state.time = now;
       state.last = m;
       state.ox = model.ox;

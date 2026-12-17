@@ -125,12 +125,22 @@ describe('The Fall of Minoc', () => {
     expect(ctx.game.mobile.giveItem).toHaveBeenCalledTimes(2);
     expect(raid().phase).toBe('won');
     expect(status().active).toBe(false);
-    expect(controlled.size).toBe(0);
+    expect([...controlled]).toEqual([raid().mara]);
+    expect(world._livingWorld.ironRelitAt).toBeGreaterThan(0);
+    expect(raid().refs).not.toContain(raid().ore);
+    expect(world.items.has(raid().ore)).toBe(false);
+    expect(raid().refs.some(id => world.items.get(id)?.itemId === 0xfb1)).toBe(true);
     expect(world.mobiles.has(outsider.serial)).toBe(true);
+    advance(29_999);
+    expect(world.mobiles.has(raid().mara)).toBe(true);
+    advance(1);
+    expect(world.mobiles.has(raid().mara)).toBe(false);
+    expect(controlled.size).toBe(0);
     expect([...world.items.keys()]).toEqual([pack.serial]);
     advance(901000);
     advance(2000);
     expect(world._livingWorld.news.filter((e) => e.text.includes('Morning edition'))).toHaveLength(1);
+    expect(world._livingWorld.news[0].text).toContain('Meriel');
   });
 
   it('resumes a siege from the save, never treats a despawn as a kill, then limits the economic penalty', () => {

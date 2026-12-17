@@ -160,6 +160,14 @@ export function impact(actor, state, now) {
   const strength = Math.sin(Math.sqrt(u) * Math.PI) * (1 - u) * state.impact.amount;
   actor.flinch = quant(strength, 24);
   actor.impactSide = state.impact.side;
+  const bearing = state.impact.bearing;
+  if (bearing) {
+    const yaw = Math.PI - (actor.dir ?? 0) * Math.PI / 4 + (actor.turn ?? 0);
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    actor.impactFront = quant(s * bearing.x + c * bearing.z, 32);
+    actor.impactPush = quant(s * bearing.z - c * bearing.x, 32);
+    if (actor.impactPush) actor.impactSide = -Math.sign(actor.impactPush);
+  }
   const response = contactResponse(u, state.impact.amount, state.impact.hardness ?? 0.23);
   if (response) actor.contact = response;
 }

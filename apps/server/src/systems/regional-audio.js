@@ -11,7 +11,7 @@ const jobs = {
   trade: [53, 0.29, 17900],
 };
 
-export function sceneEmitters(state, radius = 18, residents = [], sites = [], limit = 8) {
+export function sceneEmitters(state, radius = 18, residents = [], sites = [], limit = 8, forges) {
   const actor = state.mobile;
   const { world, houses, wards } = state.ctx;
   const nearest = [];
@@ -41,7 +41,12 @@ export function sceneEmitters(state, radius = 18, residents = [], sites = [], li
     nearest.splice(i, 0, { distance, row });
     if (nearest.length > limit) nearest.pop();
   }
+  // Only the lead anvil sounds the first shift. A replacement snapshot
+  // updates the same voice instead of stacking several adjacent hammers.
+  const lead = forges?.phase === 'relit' && forges.hearths[0];
+  if (lead && audible({ ...lead, map: 1 })) add(lead, 42, 0.72, false, 3600);
   for (const serial of state._visibleItems ?? []) {
+    if (serial === lead?.serial) continue;
     const it = world.items.get(serial);
     const torch = it?._lit && it.script === 'torch';
     const sound = it?.ambientSound ?? it?.soundId ?? (torch ? 1210 : null);

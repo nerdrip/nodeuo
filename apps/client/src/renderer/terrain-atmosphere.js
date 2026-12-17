@@ -26,6 +26,8 @@ import { CombatImpacts } from './combat-impacts.js';
 import { CombatSigils } from './combat-sigils.js';
 import { PolarSea } from './polar-sea.js';
 import { FieldVeil } from './field-veil.js';
+import { ForgeFires } from './forge-fires.js';
+import { regionalScene } from '../world/regional-scene.js';
 
 export function surfaceKind(id, meta) {
   const name = meta?.name || '';
@@ -123,6 +125,15 @@ export class TerrainAtmosphere {
     } else if (this.cue?.visible) {
       this.cue.clear();
       this.cue.visible=false;
+    }
+    if (world.nodeUORegional?.weather?.forges) regionalScene(world);
+    if (this.tiles?.items && p && !document.hidden && world.minocForges && profile.get('video.enhanced2D')) {
+      this.forges ??= new ForgeFires(this.tiles);
+      this.forges.tick(world.minocForges, now, !!tier.surfaces && !profile.get('graphics.noFlicker')
+        && !world.nodeUOWave3?.['ui.accessibility']?.preferences?.reduceMotion);
+    } else if (this.forges) {
+      this.forges.destroy();
+      this.forges = null;
     }
     this.fixtures?.tick(document.hidden?null:p,tier,lightPoints.visibleLights,now,
       world.playerIndoors,weather===0||weather===1);
@@ -265,6 +276,7 @@ export class TerrainAtmosphere {
     }
   }
   destroy() {
+    this.forges?.destroy();
     this.impacts?.destroy();
     this.combat?.destroy();
     this.polar?.destroy();

@@ -46,6 +46,12 @@ if (process.env.NODEUO_AUDIT_SLOW === '1' && process.send) {
 // Capture the last per-process counts before each graceful shutdown.
 // Keep only script basenames and kinds, never a deployment's full paths.
 process.on('message', (message) => {
+  if (message?.type === 'baseline') {
+    // Outside timed patrol, after login and setup, with all peers connected.
+    globalThis.gc();
+    process.send?.({ type: 'baseline', bytes: process.memoryUsage().heapUsed });
+    return;
+  }
   if (message?.type === 'entry') {
     const first = peers?.values().next().value;
     process.send?.({

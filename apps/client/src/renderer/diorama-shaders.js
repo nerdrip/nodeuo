@@ -20,6 +20,7 @@ uniform int immersed;
 uniform vec3 anchor;
 uniform int ghost;
 uniform vec4 lamps[12];
+uniform vec4 forges[4]; // real fireboxes in local space, negative power means absent
 uniform float lampPower[12];
 uniform vec4 signalRay;
 uniform vec4 aurora; // sky gain, seed, meteor age (-1 when absent), eased time
@@ -757,7 +758,7 @@ void main(){
      albedo=mix(albedo,vec3(.78,.84,.91)*(.77+.31*wear),settle);
    }
  }
- if(coatCount>0 && (kind==15||kind==27||kind==16||kind==38||kind==39||kind==40)){
+ if(coatCount>0 && (kind==15||kind==27||kind==16||kind==37||kind==38||kind==39||kind==40)){
    float best=.59;
    vec2 film=vec2(0.);
    if(riding!=0) film=coats[0].zw;
@@ -1004,12 +1005,16 @@ void main(){
    across=vec2(view.z,-view.x)/horizonLength;
  }
   bool metal=kind==16||armour;
-  float polishLevel=metal?.32:kind==26?.42:kind==37?.53:kind==3?.68:kind==2?.25:kind==27||kind==15?.94:.76;
-  float conductor=metal?.76:0.;
+  // A cut plate retains tight highlights, chain scatters them across the
+  // links and a raised scale catches the light along its lower edge.
+  float polishLevel=kind==16?.275:kind==38?.47:kind==39?.365:kind==26?.42:
+                    kind==37?.59:kind==3?.68:kind==2?.25:kind==27||kind==15?.94:.76;
+  float conductor=kind==16?.84:armour?.68:0.;
   #ifdef RIG_PASS
     if(detailSurface<0){polishLevel=finishParams.x;conductor=finishParams.y;}
   #endif
-  float surfaceRough=clamp(polishLevel+fine*(grit-.5)*.167-wet*.19,.22,.98);
+  float filmLoss=kind==15||kind==27?.065:kind==37?.29:metal?.081:.19;
+  float surfaceRough=clamp(polishLevel+fine*(grit-.5)*.167-wet*filmLoss,.22,.98);
   vec3 reflectance=mix(vec3(.045),albedo,conductor);
   vec3 highlight=vec3(0.);
   bool detailed=economy==0&&range<15.&&kind!=1&&kind!=18;
@@ -1056,7 +1061,11 @@ void main(){
       if(detailed&&facing>0.)highlight+=torch*glint(n,view,normalize(delta),reflectance,surfaceRough)*(1.+night*2.);
   }
  }
- radiance+=lamp*(cavern==1?4.7:.44+night*3.21+.87*sheltered*(1.-night))/(1.+.38*lamp.r);
+ // Preserve the falloff at the edge of a cave light, but keep the
+ // colours of rock, cloth and tools when several hot pools overlap.
+ float lampGain=cavern==1?4.7/(1.+2.35*lamp.r):
+   (.44+night*3.21+.87*sheltered*(1.-night))/(1.+.38*lamp.r);
+ radiance+=lamp*lampGain;
  for(int i=0;i<4;i++){
    if(i>=burstCount)break;
    vec3 delta=burst[i].xyz-p;
@@ -1096,7 +1105,9 @@ void main(){
  if(puddle>.031){
    vec3 mirror=normalize(mix(n,vec3(0.,1.,0.),.835*puddle)+vec3(grit-.5,0.,wear-.5)*.068*climate.x);
    float gleam=pow(1.-clamp(dot(mirror,view),0.,1.),2.);
-   vec3 reflection=reflectedDetail(reflectedWorld(reflect(-view,mirror),range),mirror.xz*.023);
+   vec3 base=reflectedWorld(reflect(-view,mirror),range);
+   float film=smoothstep(.10,.39,wet*(1.-snow));
+   vec3 reflection=mix(base,reflectedDetail(base,mirror.xz*.023),film);
    result=mix(result,reflection,puddle*(.192+.478*gleam));
  }
  if(kind==4||kind==8||kind==21||kind==24||kind==25){
@@ -1153,10 +1164,16 @@ void main(){
  if(kind==16||kind==26||kind==27||kind==15||kind==40||armour){
    float grazing=pow(1.-clamp(dot(n,view),0.,1.),3.);
    float fibre=kind==15||kind==27?1.:0.;
-   float polish=kind==16?.83:armour?.62:kind==26?.42:kind==40?.31:.06;
+   float polish=kind==16?.83:kind==38?.39:kind==39?.57:kind==26?.42:kind==40?.31:.06;
    vec3 glint=vec3(.74,.84,.96)*vis*(1.-night)+min(lamp,vec3(1.))*.69;
-   float gloss=spec*(polish+.37*wet);
+   float gloss=spec*(polish+mix(.34,.08,fibre)*wet);
    result+=glint*(gloss+grazing*(.06+.094*wet+.08*fibre));
+   if(kind==15&&detailed){
+     // Matte wool catches a soft, dyed rim. Damp fibres collapse and
+     // lose that short halo even when a lamp is directly behind them.
+     float nap=(1.-.81*wet)*(.16+.09*grit)*grazing;
+     result+=nap*sqrt(max(albedo,vec3(0.)))*(min(lamp,vec3(1.))+.67*vis*(1.-night));
+   }
    if((kind==16||armour)&&economy==0){
      vec3 ray=reflect(-view,n);
      vec3 metalSky=mix(vec3(.24,.17,.104),vec3(.43,.58,.68),smoothstep(-.16,.52,ray.y));
@@ -1269,7 +1286,15 @@ void main(){
  if(kind==30){
    float ember=noise2(wp.xz*15.+wp.y*6.+vec2(.55,-.73)*time);
    float heat=.35+.95*smoothstep(.22,.86,ember)+.075*sin(time*6.+wp.x*21.);
-   result=albedo*heat+vec3(.32,.08,.008)*heat*heat;
+   float power=1.;
+   for(int i=0;i<4;i++){
+     if(forges[i].w<0.)break;
+     vec3 offset=abs(p-forges[i].xyz);
+     if(max(offset.x,offset.z)<.545&&offset.y<.77){power=forges[i].w;break;}
+   }
+   heat*=power;
+   vec3 cinder=vec3(.16,.134,.115)*radiance*(.62+ember*.47);
+   result=cinder*(1.-min(1.,power))+albedo*heat+vec3(.32,.08,.008)*heat*heat;
  }
  if(kind==18) result=albedo*(.86+.25*sin(2.4*time+wp.y*4.+noise2(raw*4.)*2.))+vec3(.06,.09,.08);
 #ifndef RIG_PASS

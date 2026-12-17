@@ -1,6 +1,7 @@
 // Negotiated presentation only. Never change weather packets or authoritative
 // entity tables. All allocations are made at snapshot time, not per draw.
 import { decodeCalendar } from './realm-cycle.js';
+import { readForges, sampleForges } from './forge-scene.js';
 const fronts = new Set(['rain', 'storm', 'snow', 'fog']);
 const scars = new Set(['ash', 'scorch', 'bloom', 'frost', 'rubble', 'rut', 'tracks']);
 const none = Object.freeze([]);
@@ -106,6 +107,8 @@ export function acceptRegionalScene(w, p, now = Date.now()) {
   w.aurora = polar(w, p.aurora);
   samplePolar(w);
   w.signalWatch = signals(w, p.signalWatch);
+  const forges = readForges(w, p);
+  w.minocForges = sampleForges(w, forges, p.at);
   const ship = p.ghostShip;
   w.maritime =
     point(ship) && ship.map === w.mapId && integer(ship.serial, 1, 0x7fffffff) && bound(ship.intensity, 0, 1)
@@ -126,6 +129,7 @@ export function acceptRegionalScene(w, p, now = Date.now()) {
     at: p.at,
     until: now + 20000,
     offset,
+    forges,
     calendar: decodeCalendar(p.calendar),
     fronts: segments(p.fronts, p.map, true),
     scars: segments(p.scars, p.map, false),
@@ -171,11 +175,13 @@ export function regionalScene(w, now = Date.now()) {
   if (!valid(w, weather) || weather.until <= now) {
     if (w.aurora) w.aurora = null;
     if (w.signalWatch) w.signalWatch = null;
+    if (w.minocForges) w.minocForges = null;
     if (w.maritime) w.maritime = null;
     return view;
   }
   samplePolar(w);
   const at = Math.max(weather.at, now + weather.offset);
+  if (weather.forges) w.minocForges = sampleForges(w, weather.forges, at);
   for (const entry of weather.fronts) {
     const p = entry.view;
     if (at < entry.startedAt || at >= entry.expiresAt) continue;

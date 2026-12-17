@@ -22,6 +22,10 @@ The commands `[fps`, `[3d eyes` and `[3d fps` open the first-person view. Use `[
 
 **Weather and light.** Both cameras follow the shard's clock, lighting and weather. Staff can set conditions through GM Land's **Weather** tab. Rain and snow appear outdoors in first person.
 
+On a wet bridge, watch the paving dry under open sky. The renderer skips covered or offscreen rain reflections and limits the reflected scene to the visible rows below the horizon. In the [Minoc mine](game-systems/fall-of-minoc.md), watch the fire return to the forge after a delivery.
+
+**Movement and combat.** Watch a planted foot as a figure turns, then steps away. A hit with a known direction pushes the torso away from the contact and throws sparks on the incoming side. At close range, the camera gives large opponents more room and holds its framing briefly if the reticle slips away.
+
 **The game keeps running.** Walking changes your character's position on the server. Switching views, looking around and rotating the diorama leave your character in place. Start in a safe area.
 
 ## Controls

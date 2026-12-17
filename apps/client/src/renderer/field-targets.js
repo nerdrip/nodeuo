@@ -187,7 +187,7 @@ export class FieldTargets {
       });
     }
     if (targeting) {
-      const tile = scene._worldPicker.pickTile(sx, sy);
+      const tile = scene._worldPicker.pickTile(sx, sy, world.underMountain ? world.player?.z : null);
       if (tile) {
         for (let cy = (tile.y - 4) >> 3; cy <= (tile.y + 12) >> 3; cy++) {
           for (let cx = (tile.x - 4) >> 3; cx <= (tile.x + 12) >> 3; cx++) {
