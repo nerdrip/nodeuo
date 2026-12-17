@@ -39,6 +39,8 @@ export function createClientRuntimeProfile(env = globalThis) {
     tier, memoryGiB: memory, cores,
     atlasPages: integer(96, 32),
     atlasBytes: integer(768 * MIB, 192 * MIB),
+    // Allow room for live Classic tiles while trimming cold atlas pages.
+    classicAtlasBytes: (tier === 'low' ? 384 : tier === 'high' ? 640 : 544) * MIB,
     // Soft target for decoded Originals and their compressed return cache.
     originalsBytes: (tier === 'low' ? 96 : tier === 'high' ? 192 : 160) * MIB,
     originalsPngBytes: (tier === 'low' ? 24 : tier === 'high' ? 48 : 40) * MIB,

@@ -43,7 +43,40 @@ export async function fieldStream({ page, report, shot, walk = false, journey = 
         }
         const mib = bytes => +(bytes / 1048576).toFixed(1);
         const atlas = assets.atlasPageStats;
+        const pages = new Map();
+        let payload = 0;
+        for (const [key, page] of assets._atlasPages) {
+          const info = assets._atlasPageTelemetry.get(key);
+          const levels = page.source?.resource;
+          // KTX2 is transcoded before upload. For regular images use RGBA.
+          const bytes = Array.isArray(levels) && levels.length && levels.every(v => v?.byteLength > 0)
+            ? levels.reduce((sum, level) => sum + level.byteLength, 0) : assets._atlasPageBytes.get(key);
+          payload += bytes;
+          pages.set(key, {
+            key, mib: mib(assets._atlasPageBytes.get(key)), format: page.source?.format,
+            payloadMiB: mib(bytes),
+            refs: assets._atlasPageUseCounts.get(key) ?? 0, cached: 0, live: 0,
+            lastUseMs: Date.now() - (info.lastUsedAt || info.loadedAt),
+          });
+        }
+        for (const cache of [assets._landTextures, assets._texmapTextures, assets._staticTextures,
+          assets._mobileTextures, assets._gumpTextures]) {
+          for (const entry of cache.values()) {
+            const texture = entry.texture ?? entry;
+            if (!texture._uoAtlasPageKey) continue;
+            const page = pages.get(texture._uoAtlasPageKey);
+            if (!page || texture.destroyed || texture.source?.destroyed) { destroyed++; continue; }
+            page.cached++;
+            if (texture._uoLiveSpriteRefs) page.live++;
+          }
+        }
+        const atlasDetail = [...pages.values()];
+        if (atlas.payloadBytes != null && atlas.payloadBytes !== payload) throw Error('Atlas payload accounting mismatch');
+        const atlasPinnedMiB = atlasDetail.reduce((sum, p) => sum + (p.live || p.refs > p.cached ? p.mib : 0), 0);
         return {
+          atlasDetail, atlasPinnedMiB, atlasPayloadMiB: mib(payload),
+          compactPages: atlas.compactPages ?? 0, atlasTargetMiB: mib(atlas.travelTarget ?? atlas.byteLimit),
+          atlasLoads: atlas.loads ?? assets._atlasPageTelemetry.size,
           pinnedMiB: mib(pinnedBytes), atlasMiB: mib(atlas.estimatedBytes),
           atlasUsed: atlas.used, atlasPages: atlas.pages, atlasBudgetMiB: mib(atlas.byteLimit),
           atlasOverBudget: atlas.overByteBudget,
@@ -127,7 +160,7 @@ export async function fieldStream({ page, report, shot, walk = false, journey = 
         }),
       }));
     }, { x, y, z, journey });
-    console.log(site, JSON.stringify(sample));
+    console.log(site, JSON.stringify(sample, (k, v) => k === 'atlasDetail' ? undefined : v));
     report.stream.push({ site, ...sample });
     assert.equal(sample.missing, 0);
     if (!journey || site.startsWith('mine')) assert.equal(sample.cave, site.startsWith('mine'));
@@ -146,10 +179,54 @@ export async function fieldStream({ page, report, shot, walk = false, journey = 
       returnRequests: returns.reduce((sum, t) => sum + t.requests, 0),
       returnDecodes: returns.reduce((sum, t) => sum + t.decoded, 0),
       returnRestores: stops.at(-1).restored - stops[firstLap.length - 1].restored,
+      returnAtlasLoads: stops.at(-1).atlasLoads - stops[firstLap.length - 1].atlasLoads,
+      firstLapAtlasPayloadMiB: stops[firstLap.length - 1].atlasPayloadMiB,
+      lastAtlasPayloadMiB: stops.at(-1).atlasPayloadMiB,
+      maxSampledAtlasPayloadMiB: Math.max(...stops.map(t => t.atlasPayloadMiB)),
     };
     console.log('journey', JSON.stringify(report.journey));
   }
   if (walk) await walkMine(page, report);
+  if (journey && report.pack === 'classic') {
+    // Compare real renderer output only after the measured route. Loading
+    // the original page for comparison would otherwise skew return loads.
+    report.atlasPixels = await page.evaluate(async () => {
+      const { assets } = await import('/src/assets/asset-manager.js');
+      const { acquireSprite, releaseSprite } = await import('/src/renderer/sprite-pool.js');
+      const { renderer } = window.__uo.gc.app;
+      const read = texture => {
+        const sprite = acquireSprite(texture);
+        try {
+          return renderer.extract.pixels({ target: sprite, resolution: 1 }).pixels.slice();
+        } finally {
+          releaseSprite(sprite);
+        }
+      };
+      const samples = new Map();
+      collect: for (const cache of [assets._landTextures, assets._texmapTextures, assets._staticTextures]) {
+        for (const tex of cache.values()) {
+          if (!tex._uoAtlasOriginalFrame || samples.has(tex._uoAtlasPageKey)) continue;
+          const { kind, page } = assets._atlasPageTelemetry.get(tex._uoAtlasPageKey);
+          samples.set(tex._uoAtlasPageKey, {
+            kind, page, frame: tex._uoAtlasOriginalFrame.clone(), pixels: read(tex),
+          });
+          if (samples.size >= 6) break collect;
+        }
+      }
+      let bytes = 0;
+      for (const [key, { kind, page, frame, pixels }] of samples) {
+        const full = await assets._loadAtlasPage(kind, page);
+        const tex = new full.constructor({ source: full.source, frame });
+        const expected = read(tex);
+        tex.destroy(false);
+        if (!pixels.length || pixels.length !== expected.length || pixels.some((v, i) => v !== expected[i]))
+          throw new Error('Atlas crop changed in ' + key);
+        bytes += pixels.length;
+      }
+      return { pages: [...samples.keys()], bytes };
+    });
+    console.log('atlas pixels', JSON.stringify(report.atlasPixels));
+  }
 }
 
 // Cross a block boundary on foot with the normal walk pump and server acks.

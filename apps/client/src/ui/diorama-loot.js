@@ -16,7 +16,7 @@ export async function picture(canvas, assets, id) {
   try {
     const tex = await assets.staticTexture(id);
     if (!canvas.isConnected || !tex?.frame) return;
-    const { x, y, width: w, height: h } = tex.frame,
+    const { x, y, width: w, height: h } = tex._uoAtlasOriginalFrame ?? tex.frame,
       d = tex.source?.resolution || 1;
     const scale = Math.min(4, 38 / Math.max(w, h)),
       ctx = canvas.getContext('2d');

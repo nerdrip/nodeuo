@@ -132,7 +132,6 @@ import { profile }             from '../managers/profile-manager.js';
 import { containerManager }    from '../managers/container-manager.js';
 import { walker, movementStats, recordMovementTrace } from '../managers/walker.js';
 import { assets }        from '../assets/asset-manager.js';
-import { trimOriginalTextures } from '../assets/originals-texture-cache.js';
 import { targetManager } from '../managers/target-manager.js';
 import { dragDrop } from '../managers/drag-drop.js';
 import { macroManager }  from '../managers/macro-manager.js';
@@ -1971,7 +1970,7 @@ export class GameScene extends Scene {
     this._lastTileUpdateMs = mobileStartedAt - tileStartedAt;
     this._mobiles.update(frameDt, now, this._tiles._streamLead);
     this._lastMobileUpdateMs = performance.now() - mobileStartedAt;
-    if (assets.graphicsVersion === 'originals') trimOriginalTextures(assets, now);
+    assets.trimTravelTextures(now);
     this._effects?.tick(frameDt, now);
     this._arcaneStage?.tick(now);
     if (this._worldText?.hasActive?.()) this._worldText.tick(frameDt, now);

@@ -8,6 +8,7 @@ import { isDeadBody, raceForBody } from '../shared/bodies.js';
 import { staticArtEntry, staticArtId } from '../shared/tiledata.js';
 import { fetchJsonVerified } from './asset-fetch.js';
 import { FacetAssets } from './facet-assets.js';
+import { trimClassicAtlases } from './classic-atlas-cache.js';
 import { applyAssetOverrideManifest, loadCustomMobileFrame, loadGraphicOverride } from './asset-overrides.js';
 import { canPrepareGfxV2Image, graphicsVersion, disposeGfxV2Texture, trimOriginalTextures } from './gfxv2.js';
 import { leafRoofPlacement } from './originals-roof-placements.js';
@@ -717,37 +718,45 @@ class AssetManager extends FacetAssets {
     if (!overCount && !overBytes) return;
     const target = Math.max(0, max - ATLAS_PAGE_CACHE_TRIM);
     const byteTarget = Math.max(0, byteLimit - Math.min(ATLAS_PAGE_CACHE_TRIM_BYTES, byteLimit / 4));
-    for (const [key, tex] of this._atlasPages) {
+    for (const key of this._atlasPages.keys()) {
       if (this._atlasPages.size <= target && bytes <= byteTarget) break;
       // The caller is about to create a sub-texture from this freshly loaded
       // page. Evicting it here returned a Texture that the sync lookup could
       // no longer find on the very next line, causing an endless reload loop.
       if (key === protectedKey) continue;
-      if ((this._atlasPageUseCounts.get(key) || 0) > 0) continue;
-      if (this._atlasPageLoads.has(key) || this._atlasPageUnloads.has(key)) continue;
-      this._atlasPages.delete(key);
-      bytes -= this._atlasPageBytes.get(key) || 0;
-      this._atlasPageBytes.delete(key);
-      const url = tex?._uoAtlasPageUrl;
-      if (url) {
-        const unload = Assets.unload(url)
-          .catch((e) => {
-            console.warn(`[assets] atlas page unload failed ${key}`, e?.message ?? e);
-          })
-          .finally(() => {
-            this._atlasPageUnloads.delete(key);
-          });
-        this._atlasPageUnloads.set(key, unload);
-      } else {
-        try { tex?.destroy?.(true); } catch { /* ignore */ }
-      }
+      const size = this._atlasPageBytes.get(key) ?? 0;
+      if (this._unloadAtlasPage(key)) bytes -= size;
     }
   }
 
+  _unloadAtlasPage(key) {
+    if (this._atlasPageUseCounts.get(key) || this._atlasPageLoads.has(key) || this._atlasPageUnloads.has(key)) return false;
+    const tex = this._atlasPages.get(key);
+    if (!tex) return false;
+    this._atlasPages.delete(key);
+    this._atlasPageBytes.delete(key);
+    if (this._atlasPageTelemetry.get(key)?.compact) this._atlasPageTelemetry.delete(key);
+    const url = tex._uoAtlasPageUrl;
+    if (url) {
+      const unload = Assets.unload(url)
+        .catch(e => console.warn(`[assets] atlas page unload failed ${key}`, e?.message ?? e))
+        .finally(() => this._atlasPageUnloads.delete(key));
+      this._atlasPageUnloads.set(key, unload);
+    } else {
+      try { tex.destroy?.(true); } catch { /* ignore */ }
+    }
+    return true;
+  }
+
   get atlasPageStats() {
-    let used = 0;
-    for (const key of this._atlasPages.keys()) {
+    let used = 0, payloadBytes = 0;
+    for (const [key, page] of this._atlasPages) {
       if ((this._atlasPageUseCounts.get(key) || 0) > 0) used++;
+      // CompressedSource keeps each transcoded mip as a typed array.
+      // Browser-backed images have no portable byte size, so use RGBA8.
+      const levels = page.source?.resource;
+      payloadBytes += Array.isArray(levels) && levels.length && levels.every(v => v?.byteLength > 0)
+        ? levels.reduce((sum, level) => sum + level.byteLength, 0) : (this._atlasPageBytes.get(key) ?? 0);
     }
     const telemetry = [...this._atlasPageTelemetry.values()];
     return {
@@ -757,6 +766,10 @@ class AssetManager extends FacetAssets {
       unloading: this._atlasPageUnloads.size,
       limit: this.runtimeProfile?.atlasPages ?? ATLAS_PAGE_CACHE_MAX,
       estimatedBytes: this._atlasBytesTotal(),
+      payloadBytes,
+      loads: telemetry.reduce((sum, row) => sum + (row.loads ?? 1), 0),
+      compactPages: telemetry.filter(row => row.compact).length,
+      travelTarget: this.runtimeProfile?.classicAtlasBytes,
       byteLimit: this.runtimeProfile?.atlasBytes ?? ATLAS_PAGE_CACHE_BUDGET_BYTES,
       overByteBudget: this._atlasBytesTotal() > (this.runtimeProfile?.atlasBytes ?? ATLAS_PAGE_CACHE_BUDGET_BYTES),
       transferredBytes: telemetry.reduce((sum, row) => sum + row.transferredBytes, 0),
@@ -837,9 +850,15 @@ class AssetManager extends FacetAssets {
     };
   }
 
+  trimTravelTextures(now) {
+    if (this.graphicsVersion === 'originals') trimOriginalTextures(this, now);
+    else if (this.graphicsVersion === 'classic') trimClassicAtlases(this, now);
+  }
+
   /** Release cold, unreferenced resources after a long-hidden tab. */
   trimInactiveResources() {
     trimOriginalTextures(this, performance.now(), true);
+    if (this.graphicsVersion === 'classic') trimClassicAtlases(this, performance.now(), true);
     for (const [kind, map] of [
       ['land', this._landTextures], ['static', this._staticTextures],
       ['gump', this._gumpTextures], ['mobile', this._mobileTextures],
@@ -1983,6 +2002,7 @@ class AssetManager extends FacetAssets {
         const existing = this._atlasPageTelemetry.get(key);
         this._atlasPageTelemetry.set(key, {
           key, kind, page: pageIndex | 0, url,
+          loads: (existing?.loads ?? 0) + 1,
           format: url.endsWith('.ktx2') ? 'ktx2' : 'png',
           transferredBytes: Number(head.headers.get('content-length')) || 0,
           decodedBytes: Math.max(0, width * height * 4),

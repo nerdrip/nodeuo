@@ -4,35 +4,9 @@ import { bus } from '../core/event-bus.js';
 import { CursorType, targetManager } from './target-manager.js';
 import { systemCursor } from './system-cursor.js';
 import { assets } from '../assets/asset-manager.js';
+import { cursorArt, cursorPngPage } from './cursor-art.js';
 
 const DOM_ID = 'uo-target-cursor';
-const previewPngPages = new Map();
-
-async function previewDrawable(tex) {
-  const root = tex?.source?.resource ?? tex?.source ?? tex?.baseTexture?.resource;
-  for (const value of [root, root?.source, root?.resource, root?.image, root?.canvas, root?.bitmap]) {
-    if (!value) continue;
-    if (typeof HTMLImageElement !== 'undefined' && value instanceof HTMLImageElement) return value;
-    if (typeof ImageBitmap !== 'undefined' && value instanceof ImageBitmap) return value;
-    if (typeof HTMLCanvasElement !== 'undefined' && value instanceof HTMLCanvasElement) return value;
-    if (typeof OffscreenCanvas !== 'undefined' && value instanceof OffscreenCanvas) return value;
-  }
-  // KTX2 is GPU-only; the matching canonical PNG supplies the DOM preview.
-  const url = tex?._uoAtlasPageUrl?.replace(/\.ktx2(?=$|\?)/i, '.png');
-  if (!url) return null;
-  if (!previewPngPages.has(url)) {
-    const pending = new Promise((resolve) => {
-      const img = new Image();
-      img.decoding = 'async';
-      img.onload = () => resolve(img);
-      img.onerror = () => { previewPngPages.delete(url); resolve(null); };
-      img.src = url;
-    });
-    previewPngPages.set(url, pending);
-    if (previewPngPages.size > 2) previewPngPages.delete(previewPngPages.keys().next().value);
-  }
-  return previewPngPages.get(url);
-}
 
 const FLAG_NEUTRAL = 0;
 const FLAG_HARMFUL = 1;
@@ -175,25 +149,24 @@ class TargetCursor {
     const token = this._previewToken;
     if (!itemId) return;
     try {
-      const tex = await assets.staticTexture?.(itemId);
-      if (!tex || token !== this._previewToken) return;
-      const img = await previewDrawable(tex);
+      const art = cursorArt(await assets.staticTexture?.(itemId));
+      if (!art || token !== this._previewToken) return;
+      const { drawable, frame, density, page } = art;
+      const img = drawable ?? await cursorPngPage(page);
       if (token !== this._previewToken) return;
       // Render the texture into a small canvas so the DOM cursor can
       // display it as <img>. Pixi RenderTexture extract is heavier
       // than we need for a one-shot still; use the underlying
       // HTMLImageElement / canvas the atlas page provides.
       const canvas = document.createElement('canvas');
-      const w = Math.min(64, tex.frame?.width  ?? tex.width  ?? 44);
-      const h = Math.min(96, tex.frame?.height ?? tex.height ?? 44);
+      const w = Math.min(64, frame.width);
+      const h = Math.min(96, frame.height);
       canvas.width = w; canvas.height = h;
       const ctx = canvas.getContext('2d');
-      const density = tex.source?.resolution || 1;
       ctx.imageSmoothingEnabled = density > 1;
       if (img && img.width > 0) {
         ctx.drawImage(img,
-          (tex.frame?.x ?? 0) * density, (tex.frame?.y ?? 0) * density,
-          (tex.frame?.width ?? w) * density, (tex.frame?.height ?? h) * density,
+          frame.x * density, frame.y * density, frame.width * density, frame.height * density,
           0, 0, w, h,
         );
       } else {

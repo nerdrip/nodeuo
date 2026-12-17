@@ -54,7 +54,7 @@ export class ResourceDiagnosticsGump extends WindowGump {
     const jitter = Math.abs((movementStats.lastAckLatencyMs || 0) - (movementStats.avgAckLatencyMs || 0));
     const rows = [
       `tier ${snapshot.profile?.tier ?? '-'}  quality ${clientPerfStats.qualityLevel}  p95 ${clientPerfStats.frameP95Ms.toFixed(1)} ms  latency ${movementStats.lastAckLatencyMs.toFixed(1)} ms`,
-      `atlas ${snapshot.atlas.pages}/${snapshot.atlas.limit}  ${(snapshot.atlas.estimatedBytes / 1048576).toFixed(1)} / ${(snapshot.atlas.byteLimit / 1048576).toFixed(0)} MiB`,
+      `atlas ${snapshot.atlas.pages}/${snapshot.atlas.limit}  data ${(snapshot.atlas.payloadBytes / 1048576).toFixed(1)} MiB  RGBA ${(snapshot.atlas.estimatedBytes / 1048576).toFixed(1)}/${(snapshot.atlas.byteLimit / 1048576).toFixed(0)} MiB  compact ${snapshot.atlas.compactPages}`,
       `cache land ${snapshot.caches.land} static ${snapshot.caches.static} gump ${snapshot.caches.gump} anim ${snapshot.caches.mobile} tex ${snapshot.caches.texmap}`,
       `decode active ${snapshot.decodePool?.active ?? 0}/${snapshot.decodePool?.limit ?? 0} queued ${snapshot.decodePool?.queued ?? 0}`,
       `chunks ${chunks.chunks ?? 0} ready ${chunks.readyChunks ?? 0} queued ${chunks.queuedChunks ?? 0} active ${chunks.activePopulates ?? 0}`,

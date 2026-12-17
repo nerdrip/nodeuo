@@ -49,6 +49,7 @@ export function releaseTexture(texture) {
   if (!texture || texture === Texture.EMPTY) return;
   texture._uoLiveSpriteRefs = Math.max(0, (texture._uoLiveSpriteRefs | 0) - 1);
   if (!texture._uoLiveSpriteRefs && texture._uoGfxV2Image) texture._uoGfxV2Image.usedAt = performance.now();
+  if (!texture._uoLiveSpriteRefs && texture._uoAtlasPageKey) texture._uoAtlasReleasedAt = Date.now();
   if (texture._uoLiveSpriteRefs === 0 && typeof texture._uoDisposeWhenUnused === 'function') {
     const dispose = texture._uoDisposeWhenUnused;
     texture._uoDisposeWhenUnused = null;

@@ -18,7 +18,7 @@ import { net } from '../net/net-client.js';
 import { bus } from '../core/event-bus.js';
 import { applyHueTo, artworkHueMode } from './hue-filter.js';
 import {
-  acquireSprite, landMeshPool, releaseSprite, spriteLeaseValid,
+  acquireSprite, landMeshPool, releaseSprite, releaseTexture, retainTexture, spriteLeaseValid,
 } from './sprite-pool.js';
 import { profile as profileManager } from '../managers/profile-manager.js';
 import { isDormantOriginalCommunicationCrystal } from './originals-communication-crystal.js';
@@ -1101,14 +1101,23 @@ export class TileRenderer {
     anim.setAction(facing?.run ? Action.DieBack : Action.DieFwd);
     const group = anim.currentGroupId();
     const first = await assets.mobileFrameTexture(animBody, group, anim.direction, 0);
-    const finalFrame = Math.max(0, (first?.frameCount | 0) - 1);
-    const tex = finalFrame > 0
-      ? (await assets.mobileFrameTexture(animBody, group, anim.direction, finalFrame) ?? first)
-      : first;
-    if (!tex) return null;
+    if (!first?.texture || first.texture.destroyed) return null;
+    // The final frame may load from another page and evict the fallback.
+    // Keep it alive until the sprite owns whichever frame we can draw.
+    retainTexture(first.texture);
+    let tex = first, sp;
+    try {
+      const finalFrame = (first.frameCount | 0) - 1;
+      if (finalFrame > 0) {
+        const last = await assets.mobileFrameTexture(animBody, group, anim.direction, finalFrame);
+        if (last?.texture && !last.texture.destroyed) tex = last;
+      }
+      sp = acquireSprite(tex.texture);
+    } finally {
+      releaseTexture(first.texture);
+    }
     const centerX = worldToScreenX(wx, wy);
     const centerY = worldToScreenY(wx, wy, wz);
-    const sp = acquireSprite(tex.texture);
     if (tex.w > 0 && tex.h > 0) sp.anchor.set(tex.cx / tex.w, (tex.h + tex.cy) / tex.h);
     else sp.anchor.set(0.5, 1);
     sp.scale.x = anim.mirror ? -1 : 1;
