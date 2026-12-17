@@ -14,6 +14,7 @@
 import { Text, TextStyle } from 'pixi.js';
 import { worldToScreenX, worldToScreenY } from './iso.js';
 import { world } from '../world/world.js';
+import { impactLabel } from './combat-impacts.js';
 import { bus } from '../core/event-bus.js';
 import { assets } from '../assets/asset-manager.js';
 import { profile } from '../managers/profile-manager.js';
@@ -104,7 +105,8 @@ export class WorldTextRenderer {
       // damage hue 0x0034 (deep red) and others 0x0021 (orange) so the
       // player can distinguish at a glance who got hit. Was flat red
       // for both — every popup in a melee read as same-target.
-      bus.on('damage:apply', ({ serial, amount, damageType }) => {
+      bus.on('damage:apply', (info) => {
+        const { serial, damageType } = info;
         const self = (serial >>> 0) === (world.player?.serial >>> 0);
         // Audit rev.9 P3 #6 — CUO `Mobile.cs::OnDamageReceived` tints
         // the floating popup by damage element. Each `damageType` is a
@@ -128,7 +130,11 @@ export class WorldTextRenderer {
           };
           if (bestEl && PALETTE[bestEl]) hue = PALETTE[bestEl];
         }
-        this._addPopup(serial, `-${amount}`, hue);
+        const enhanced = profile.get('video.enhanced2D') === true;
+        if (typeof damageType === 'string') hue = ({ fire:0xff7444, cold:0x8ddafd, poison:0x99ec68, energy:0xc391ff })[damageType] ?? hue;
+        if (enhanced && info.critical) hue = 0xffd577;
+        else if (enhanced && info.bleed) hue = 0xff7262;
+        this._addPopup(serial, impactLabel(info, enhanced), hue);
       }),
       bus.on('heal:apply',   ({ serial, amount }) => this._addPopup(serial, `+${amount}`, 0x60d060)),
     ];

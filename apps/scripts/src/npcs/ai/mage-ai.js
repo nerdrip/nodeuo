@@ -1,6 +1,6 @@
 // Ordinary magery uses the same book and pursuit code as the other schools.
 import { registerCasterBehavior } from './_caster-helper.js';
-import { isHumanoid, retreat } from './_pursuit.js';
+import { face, isHumanoid, retreat } from './_pursuit.js';
 import { sendToClientsNear } from '../../_spatial.js';
 
 const spells = [
@@ -15,18 +15,27 @@ export default function register(api) {
     recoveryMs: 1500,
     spellsField: 'magery.spells',
     fallbackSpells: spells,
-    preCast(mob, target, ctx, state) {
-      if (!mob.hpMax || mob.hp >= 0.2 * mob.hpMax || !(mob.mana >= 11)) return false;
-      mob._fleeingUntil = ctx.now + 3000;
-      retreat(api, ctx, mob, state, target);
+    preCast(mob, target, ctx, state, patient) {
+      if (!mob.hpMax || !(mob.mana >= 11)) return false;
+      if (mob.hp < 0.2 * mob.hpMax && !mob.poisoned && !(mob._mortalStrikeUntil > ctx.now)) {
+        mob._fleeingUntil = ctx.now + 3000;
+        retreat(api, ctx, mob, state, target);
+        patient = mob;
+      } else if (patient) {
+        state.tactic = 'heal ally';
+        face(ctx, mob, patient);
+      } else return false;
       mob.mana -= 11;
-      mob.hp = Math.min(mob.hpMax, mob.hp + 25 + Math.floor(Math.random() * 11));
+      patient.hp = Math.min(patient.hpMax, patient.hp + 25 + Math.floor(Math.random() * 11));
+      ctx.world.markMobileVitals?.(patient);
+      if (patient !== mob) ctx.world.markMobileVitals?.(mob);
       api.combat.animate(ctx.world, mob, isHumanoid(mob) ? 0x10 : 12);
+      api.combat.playSoundNear?.(ctx.world, patient, 0x202);
       if (api.protocol.healthUpdate) {
         sendToClientsNear(
           api,
-          mob,
-          api.protocol.healthUpdate({ serial: mob.serial, current: mob.hp, max: mob.hpMax }),
+          patient,
+          api.protocol.healthUpdate({ serial: patient.serial, current: patient.hp, max: patient.hpMax }),
         );
       }
       return true;

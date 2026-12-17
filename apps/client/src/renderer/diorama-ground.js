@@ -387,7 +387,7 @@ export function drawTerrain(g, model) {
         u = [a, at(x, z + 1).y, b + 1];
       const n = noise(x + ox, z + oz),
         [col, m] = classify(t);
-      if (t.id === 0x1db && caveMouth(g, t, [p, q, r, u], at, noise, outcrop, ox, oz)) continue;
+      if (!t.passage && t.id === 0x1db && caveMouth(g, t, [p, q, r, u], at, noise, outcrop, ox, oz)) continue;
       const shade = m === 2 ? 1 : 0.989 + 0.025 * n;
       const soften = m === 12 || m === 13 || m === 14 || m === 21 || m === 22;
       if (soften) {

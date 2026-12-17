@@ -43,12 +43,13 @@ export class Habitat {
     this.leaves = new Map();
     this.steps = [];
     this.hearths=[];
+    this.flues=[];
     this.sites = [];
     this.swings = new Map();
   }
   clear() {
     this.feet.clear();
-    this.flight=null;this.hearths.length=0;
+    this.flight=null;this.hearths.length=this.flues.length=0;
     this.leaves.clear();
     this.restore();
     this.steps.length = this.sites.length = 0;
@@ -81,7 +82,7 @@ export class Habitat {
   scan(p, samples, pass, now) {
     this.sample = pass.nextScan;
     this.nextSites = now + 800;
-    this.hearths.length=0;
+    this.hearths.length=this.flues.length=0;
     this.sites.length = 0;
     this.leaves.clear();
     const r = pass.tier.radius;
@@ -89,11 +90,23 @@ export class Habitat {
       for (let cx = (p.x - r) >> 3; cx <= (p.x + r) >> 3; cx++) {
         const chunk = this.tiles.visuals.get(key(cx, cy));
         if (!chunk?._active) continue;
-        if(profile.get('video.enhanced2D')&&this.hearths.length<5)for(const sp of chunk._sprites??[]){
-          const id=sp._uoStaticArt;
-          if(sp._uoKind!=='static'||!(id===0xde3||id===0xde4||id>=0x961&&id<=0x96c)||Math.abs(sp._worldZ-p.z)>6)continue;
-          this.hearths.push({x:sp._worldX,y:sp._worldY,z:sp._worldZ,sp,lease:sp._uoPoolGeneration});
-          if(this.hearths.length>=5)break;
+        if(profile.get('video.enhanced2D') && profile.get('video.fieldWeather')==='full'){
+          for(const sp of chunk._sprites??[]){
+            if(sp._uoKind!=='static')continue;
+            const id=sp._uoStaticArt;
+            const flue = id===0x8d1 || id===0x8d2 || (id>=0x8d5&&id<=0x8d9) || id===0x8dc || id===0x8dd;
+            if(!flue && (!(id===0xde3||id===0xde4||id>=0x961&&id<=0x96c)||Math.abs(sp._worldZ-p.z)>6))continue;
+            const x=sp._worldX,y=sp._worldY,z=sp._worldZ;
+            if(Math.max(Math.abs(x-p.x),Math.abs(y-p.y))>r)continue;
+            const slot={x,y,z,sp,lease:sp._uoPoolGeneration};
+            if(!flue){
+              if(this.hearths.length<5)this.hearths.push(slot);
+              continue;
+            }
+            const other=this.flues.findIndex(f=>Math.abs(f.x-x)<=1 && Math.abs(f.y-y)<=1);
+            if(other<0 && this.flues.length<4)this.flues.push(slot);
+            if(other>=0 && this.flues[other].z<z)this.flues[other]=slot;
+          }
         }
         for (const leaf of chunk._foliage ?? []) {
           const sp = leaf.sprite;
@@ -221,7 +234,25 @@ export class Habitat {
       }
     }
     if(profile.get('video.enhanced2D')&&profile.get('video.fieldWeather')==='full'){
-      birds(this,p,now);if(profile.get('graphics.noFlicker')!==true)embers(this,now);
+      birds(this,p,now);
+      if(profile.get('graphics.noFlicker')!==true)embers(this,now);
+      if(!world.playerIndoors && profile.get('graphics.weatherFx')!==false){
+        const storm=weather===0||weather===1;
+        const drift=(storm?28:12)*tier.wind;
+        for(const f of this.flues){
+          if(!f.sp.visible || !f.sp.parent || f.sp.alpha<.85 || !spriteLeaseValid(f.sp,f.lease))continue;
+          const g=this.stamp(f);
+          g.zIndex=f.sp.zIndex+.5;
+          const h=Math.max(42,f.sp.height-24);
+          for(let j=0;j<7;j++){
+            const t=(now*.00037+j/7+f.x*.121)%1;
+            const x=t*t*drift+Math.sin(now*.0016+5*t+f.y)*t*6;
+            const y=-h-t*(storm?34:54);
+            const size=2+t*9;
+            g.ellipse(x,y,size,size*.8).fill({color:0xc0b8ae,alpha:(1-t)*.18});
+          }
+        }
+      }
     }
     const density = profile.get('graphics.weatherDensity') ?? 1;
     const limit =

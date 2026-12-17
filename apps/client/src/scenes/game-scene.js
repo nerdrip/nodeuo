@@ -393,7 +393,7 @@ export class GameScene extends Scene {
     // the dim rect so storms wash over the viewport but never drift
     // across an open gump.
     this._terrainAtmosphere = new TerrainAtmosphere(this.gc.worldOverlay, (x, y, z) => this._worldScreenPoint(x,y,z), this._tiles, this._mobiles, this.gc.app.renderer);
-    this._weather = new Weather(this.gc.worldOverlay, this._tiles);
+    this._weather = new Weather(this.gc.worldOverlay, this._tiles, () => !!this.opaqueView?.isConnected);
     if (world.localWeather) this._weather.set(world.localWeather);
     this._deathScreen = new DeathScreen({ stage: this.gc.ui, layers: [this.gc.world, this.gc.worldOverlay] });
     /** local toggle synced from 0x72. */
@@ -403,15 +403,18 @@ export class GameScene extends Scene {
     this._ui = new UIManager(this.gc.ui);
     uiManagerInstance.set(this._ui);
     this._field = new FieldMode(this);
-    this._sub('ui:fitting-room', () => this._field?.fit());
-    this._voyage = new VoyageService(this.gc, this._ui, async point => {
+    this._sub('ui:fitting-room', (options) => this._field?.fit(options));
+    const showAtlas = async (point, chart) => {
       const current = this._ui;
       const WorldMap = await lazyWorldmap();
       if (!current || current !== this._ui) return;
       const map = current.findGump(g => g.type === 'worldmap') ?? current.addGump(new WorldMap());
       current.bringToFront(map);
+      if (chart) map.openChart(chart);
       await map.showLocation(point);
-    });
+    };
+    this._voyage = new VoyageService(this.gc, this._ui, point => showAtlas(point));
+    this._sub('world:chart', chart => showAtlas(chart, chart));
     this._director = new DirectorCamera(this);
     const syncHouseContent = () => net.send(buildShowPublicHouseContent(profile.get('gameplay.showHouseContent') !== false));
     syncHouseContent();
@@ -1175,6 +1178,12 @@ export class GameScene extends Scene {
     // a second free-floating "Cooldowns" window for every cast; it duplicated
     // the same state and frequently appeared as an empty, inert panel after
     // short cooldowns expired.
+    // Display and pin packets can arrive in one TCP frame before the editor chunk loads.
+    const pendingMaps = new Map();
+    this._sub('mapgump:pin', pin => {
+      const pending = pendingMaps.get(pin.serial);
+      if (pending && pending.length < 128) pending.push(pin);
+    });
     const openMapGump = (info) => {
       const serial = info?.serial >>> 0;
       const key = `map:${serial}`;
@@ -1183,11 +1192,18 @@ export class GameScene extends Scene {
         existing.updateMapInfo?.(info);
         return;
       }
+      if (pendingMaps.has(serial)) return;
       this._toggleGump(key, async () => {
-        const mod = await lazyMapPinsGump();
-        return new mod.MapPinEditorGump({
+        const buffered = [];
+        pendingMaps.set(serial, buffered);
+        let mod;
+        try { mod = await lazyMapPinsGump(); }
+        finally { pendingMaps.delete(serial); }
+        if (!this._ui) return null;
+        const panel = new mod.MapPinEditorGump({
           net: this._net ?? net,
           itemSerial: serial,
+          native: true,
           width: Math.max(128, Math.min(640, info?.width | 0 || 320)),
           height: Math.max(128, Math.min(640, info?.height | 0 || 320)),
           x1: info?.x1 | 0,
@@ -1196,6 +1212,8 @@ export class GameScene extends Scene {
           y2: info?.y2 | 0,
           pins: [],
         });
+        for (const packet of buffered) panel._handleMapPinPacket(packet);
+        return panel;
       });
     };
     this._sub('mapgump:display', openMapGump);

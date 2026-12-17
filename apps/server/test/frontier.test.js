@@ -138,6 +138,22 @@ describe('Frontier gameplay on the standard UO wire', () => {
     expect(ledger(w).convoys).toHaveLength(0);
     expect(w._livingWorld.markets['Minoc:1']?.stock).toBe(85);
   });
+  it('credits only iron successfully unloaded at Minoc towards road relief', () => {
+    const { open, click, advance, world: w } = fixture(point(2891, 680), false);
+    const market = createMarkets({ world: w });
+    market.setMinocShortage(true);
+    const send = () => click(click(click(open('caravan'), 'Choose freight'), 'iron'), 'Send 20');
+    send();
+    const [order] = ledger(w).convoys;
+    w.destroyMobile(order.driver);
+    advance(5000);
+    expect(market.minocStatus().remaining).toBe(20);
+    advance(300_000);
+    send();
+    for (let i = 0; i < 720 && ledger(w).convoys.length; i++) advance(1000);
+    expect(market.minocStatus().active).toBe(false);
+    expect(w._livingWorld.markets['Minoc:0'].stock).toBe(85);
+  });
   it('prevents remote payments, repeated builds and house overlap, then elects a successor', () => {
     const p = point(5789, 1238);
     const { open, click, m, world: w, advance, env, money } = fixture(p);

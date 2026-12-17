@@ -433,6 +433,7 @@ const MOBILE_EXT_KEYS = [
   'lineage', 'nextBreedingAt', '_annals', '_treatCooldowns',
 ];
 const ITEM_EXT_KEYS = [
+  'playerMap', '_mapPins', '_atlas',
   'nodeUOWorldLayer', '_legend', '_fairSet', '_guildSeal', '_lodgeOrder',
   // Stable definition identity is separate from the UO art graphic. artId is
   // persisted explicitly even though itemId remains its wire-compatible alias.
@@ -936,6 +937,8 @@ export function serializeWorldMeta(world) {
     gameSystems: world._gameSystemRuntime?.serialize?.() ?? world._persistedGameSystems ?? null,
     astral: world._astral ? structuredClone(world._astral) : null,
     arcaneStage: world._arcaneStage ? structuredClone(world._arcaneStage) : null,
+    atlasNotes: [...(world._atlasNotes ?? [])].filter(([, notes]) => notes.size)
+      .map(([id, notes]) => [id, [...notes]]),
     // Keep the harbour clock, outcome ledger and pending contributors in
     // the same save generation as the prism, rewards and character rows.
     vesper: world._vesper ? structuredClone(world._vesper) : null,
@@ -1216,6 +1219,7 @@ export function restoreWorld(world, snap) {
   world._livingWorld = undefined;
   world._atelier = undefined;
   world._arcaneStage = undefined;
+  world._atlasNotes = new Map();
   world._museum = undefined;
   world._festivals = undefined;
   world._commissions = undefined;
@@ -1415,6 +1419,11 @@ export function restoreWorld(world, snap) {
     world._persistedGameSystems = snap.worldMeta.gameSystems ?? null;
     world._astral = snap.worldMeta.astral?.version === 1 ? snap.worldMeta.astral : null;
     world._arcaneStage = snap.worldMeta.arcaneStage?.version === 1 ? snap.worldMeta.arcaneStage : null;
+    if (Array.isArray(snap.worldMeta.atlasNotes)) {
+      for (const [id, notes] of snap.worldMeta.atlasNotes) {
+        if (typeof id === 'string' && Array.isArray(notes)) world._atlasNotes.set(id, new Map(notes.slice(-256)));
+      }
+    }
     if (snap.worldMeta.vesper?.version === 1) world._vesper = structuredClone(snap.worldMeta.vesper);
     if (snap.worldMeta.councils?.version === 1) world._councils = structuredClone(snap.worldMeta.councils);
     if (world._cityLoyalty) world._cityLoyalty.load(snap.worldMeta.cityLoyalty);

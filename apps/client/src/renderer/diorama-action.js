@@ -1,3 +1,5 @@
+import { guardSide, guardYield } from './diorama-contact.js';
+
 // Inverse-kinematic targets for the hands. Use a stock animation group first,
 // then a conservative hint for shards that send only a swing or a combat cue.
 export function swingStyle(action, gear = {}) {
@@ -47,8 +49,11 @@ export function armTarget(target, m, pose, side, held) {
     else target = [side * 0.274, 1.157, 0.379 - 0.081 * a];
   }
   if (active === 'block') {
-    const cover = pose.guard * (side < 0 || !m.gear?.[2] ? 1 : 0.47);
-    target = [side * (0.266 - 0.137 * cover), 1.143 + cover * 0.29, 0.333 + cover * 0.177];
+    const leading = side === guardSide(m);
+    const cover = pose.guard * (leading ? 1 : 0.47);
+    const recoil = leading ? guardYield(m, (m.frame ?? 0) / (m.frames || 8)) : 0;
+    target = [side * (0.266 - 0.137 * cover + recoil * 0.105), 1.143 + cover * 0.29 - recoil * 0.063,
+      0.333 + cover * 0.177 - recoil * 0.16];
   }
   if (active === 'dodge') target = [side * (0.296 + pose.evade * 0.106), 1.176 - 0.18 * pose.evade, 0.265];
   if (active === 'hit')

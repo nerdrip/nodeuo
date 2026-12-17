@@ -14,6 +14,7 @@ import { approach, face, focus, inReach, isHumanoid, meleeDamage, retreat } from
 import { createMobile } from '../../_mobiles.js';
 import { stampStealable } from '../../items/definitions/stealable-pool.js';
 import { restoreStockAppearance } from './_stock-appearances.js';
+import { formation } from './_warband.js';
 // Monster archetypes (kind name → ServUO `names.xml` pool). Each kind
 // rolls a unique name on spawn so dungeons stop being staffed with twenty
 // identical "a daemon"s. Adding more pools is mechanical — append the
@@ -182,7 +183,7 @@ export default function register(api) {
       const cfg = cfgFor(state.kind ?? mob.kind);
       const now = ctx.now;
       const target = focus(api, ctx, mob, state, cfg, 6, true);
-      if (!target) return;
+      if (formation(api, ctx, mob, state, target, 'close')?.moved || !target) return;
 
       // Flee in short bursts. Extending the same window on every tick made
       // wounded creatures run forever, even after the attacker had left.

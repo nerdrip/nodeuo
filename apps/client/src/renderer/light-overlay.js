@@ -217,7 +217,7 @@ export class LightOverlay {
     // region-tracker `_lastRegionKind` set in game-scene.
     if (world.player) {
       const rk = world.lastRegionKind;
-      if ((rk === 'cave' || rk === 'dungeon') && this._useDarkNights) {
+      if ((world.underMountain || rk === 'cave' || rk === 'dungeon') && this._useDarkNights) {
         overall = Math.max(overall, 26);
       }
     }

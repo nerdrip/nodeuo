@@ -16,6 +16,7 @@ import { center, zones, zoneFor, prepareTown, supply } from './green-acres.js';
 import { greet, nearestStation, stationForUse } from './field-guide.js';
 import { boardHarbor, leaveHarbor } from './harbor.js';
 import { isTownPaving } from './moonwell-town.js';
+import { createMinoc } from './minoc.js';
 import { createHunt } from './hunt.js';
 import { createRehearsal } from './rehearsal.js';
 import { createVault } from './vault.js';
@@ -189,11 +190,15 @@ export function createLabRuntime(ctx) {
     teleport(ctx,mob,p);
     leaveHarbor(ctx,mob);
   });
+  const minoc = createMinoc(ctx, (m, p) => {
+    teleport(ctx, m, p);
+    leaveHarbor(ctx, m);
+  }, controlled);
   for (const m of world.mobiles.values()) if (m.labWave && !m.isPlayer) controlled.add(m.serial);
   let running = false;
   function prepareLogin(mob) {
     if (isLabStaffLogin(mob.name) && mob.name === mob.accountName) mob.name = 'Adventurer';
-    if (ctx.laboratory?.britain?.inside(mob)) return;
+    if (minoc.inside(mob) || ctx.laboratory?.britain?.inside(mob)) return;
     if (mob.map !== 1 || Math.abs(mob.x - center.x) > 96 || Math.abs(mob.y - center.y) > 96) {
       ctx.game.mobile.move(mob, center);
       leaveHarbor(ctx, mob);
@@ -339,6 +344,7 @@ export function createLabRuntime(ctx) {
       return { username, password };
     }
     if (op === 'clear') {
+      minoc.reset();
       for (const id of controlled) {
         const m = world.mobiles.get(id);
         if (!m || m.isPlayer || m.client || m.controlMaster) continue;
@@ -503,6 +509,14 @@ export function createLabRuntime(ctx) {
     run({ state, sender }, args) {
       try {
         const tab = args[0]?.toLowerCase();
+        if (tab === 'minoc') {
+          const op = args[1]?.toLowerCase();
+          if (op === 'start' || op === 'join') {
+            stopIsland(state);
+            stopLegends(state);
+          }
+          return minoc.run(state, op);
+        }
         if (tab === 'hunt') {
           if (!args[1]) return openWorkbench(ctx,state,{tab:'trials',hunt:true});
           const op=args[1].toLowerCase();
@@ -616,6 +630,7 @@ export function createLabRuntime(ctx) {
     }
   });
   function useStation(state, serial) {
+    if (minoc.use(state, serial)) return true;
     if (ctx.laboratory.britain?.use(state, serial)) return true;
     if (ctx.laboratory.lantern?.use(state, serial)) return true;
     const guide = stationForUse(world, state.mobile, serial, zones);
@@ -623,7 +638,7 @@ export function createLabRuntime(ctx) {
     openWorkbench(ctx, state, { tab: 'travel', guide });
     return true;
   }
-  return { prepareLogin, status, action, vault, course, access, useStation };
+  return { prepareLogin, status, action, vault, course, access, useStation, minoc };
 }
 
 export async function attachLaboratory(ctx, servers) {

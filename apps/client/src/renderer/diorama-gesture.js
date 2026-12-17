@@ -1,4 +1,5 @@
 import { swingStyle } from './diorama-action.js';
+import { guardSide, guardYield } from './diorama-contact.js';
 import { gripPitch, gripStyle, wield } from './diorama-grip.js';
 import { isFolio, openFolio } from './diorama-folio.js';
 import { castPath, schoolSeal } from './diorama-signs.js';
@@ -126,14 +127,16 @@ export function drawGesture(g, player, motion) {
       y = -0.44 + reach * (cast ? 0.28 : 0.34),
       z = 0.24 + reach * (cast ? 0.27 : 0.45);
     if (react) {
-      const cover = motion.kind === 'block' ? reach * (s < 0 || !gear[2] ? 1 : 0.424) : 0;
+      const leading = motion.kind === 'block' && s === guardSide(player);
+      const cover = motion.kind === 'block' ? reach * (leading ? 1 : 0.424) : 0;
+      const recoil = leading ? guardYield(player, t) : 0;
       const stagger = motion.kind === 'hit' ? reach : 0;
       const sidestep = motion.kind === 'dodge' ? reach : 0;
       const lamp = isLantern(item);
       const hand = gesturePalm(player, item, s, t, [
-        s * (0.375 - 0.184 * cover + 0.125 * stagger) - sidestep * 0.171,
-        (lamp ? -0.012 : -0.224) + 0.196 * cover - 0.119 * stagger - 0.063 * sidestep,
-        0.666 + 0.026 * cover - 0.238 * stagger - 0.152 * sidestep,
+        s * (0.375 - 0.184 * cover + 0.125 * stagger + 0.092 * recoil) - sidestep * 0.171,
+        (lamp ? -0.012 : -0.224) + 0.196 * cover - 0.119 * stagger - 0.063 * sidestep - 0.058 * recoil,
+        0.666 + 0.026 * cover - 0.238 * stagger - 0.152 * sidestep - 0.128 * recoil,
       ]);
       cameraArm(r, player, hand, s, false, cover, cover * 0.284);
       if (item && !drawHandOverride(r, hand, item, cover * 0.284, 0.86)) {

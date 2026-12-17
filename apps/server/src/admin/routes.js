@@ -45,6 +45,7 @@ import { registerNodeUORoutes } from './nodeuo-routes.js';
 import { registerScriptStudioRoutes } from './script-studio-routes.js';
 import { registerOperationsInsightRoutes } from './operations-insights.js';
 import { registerPerformanceLabRoutes } from './performance-lab-routes.js';
+import { registerInspectorRoutes } from './world-inspector-routes.js';
 import { registerAlertRoutes } from './alert-routes.js';
 import { registerVerificationRoutes } from './verification-routes.js';
 import { registerLabRoutes } from './gm-land-routes.js';
@@ -1272,6 +1273,7 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
   registerScriptStudioRoutes(routes, { scriptsDir, scriptRuntime, sharedCtx });
   registerOperationsInsightRoutes(routes, { scriptsDir, scriptRuntime, sharedCtx, world, saveDir });
   registerPerformanceLabRoutes(routes, { world, signal, scriptRuntime, ai: sharedCtx?.ai, connections: sharedCtx?.connections });
+  registerInspectorRoutes(routes, { world, signal, scriptRuntime, ai: sharedCtx?.ai });
   registerAlertRoutes(routes, { saveDir });
   registerVerificationRoutes(routes, { sharedCtx, world });
   registerLabRoutes(routes, sharedCtx, { saveDir, scriptsDir, signal });

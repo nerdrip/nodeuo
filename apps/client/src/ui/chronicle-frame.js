@@ -13,6 +13,8 @@ import { decorateSalon, isSalon } from './salon-frame.js';
 // Only our standard chronicles use this skin. A shard override with a
 // different background or size keeps its authored layout and appearance.
 const volumes = new Map([
+  [0x48455244, [570, 438, 78, 'noticeboard']],
+  [0x4d494e43, [570, 438, 78, 'valley-at-dawn']],
   [0x46524e54, [604, 486, 80, 'seven-ports']],
   [0x41535452, [592, 468, 94, 'astral-archive']],
   [0x474d4c42, [530, 480, 88, 'green-acres']],

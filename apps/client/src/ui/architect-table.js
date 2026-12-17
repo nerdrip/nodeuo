@@ -1,5 +1,6 @@
 import './styles/architect-table.css';
 import { drawArchitect } from './architect-drawing.js';
+import { drawHouseModel, availableFinishes, modelPalette } from './architect-model.js';
 import { net } from '../net/net-client.js';
 import { buildUnicodeSpeech } from '../net/outgoing.js';
 
@@ -23,13 +24,15 @@ export function openArchitect(editor) {
   root.setAttribute('aria-label','Architect’s table');
   root.innerHTML=`
     <header><div><small>HOUSE WORKSHOP</small><h2>Architect’s table</h2></div>
+      <button data-act="undo" hidden>Undo</button><button data-act="redo" hidden>Redo</button>
       <button data-act="export">Export draft</button><button data-act="reload">Reload</button>
       <button data-act="close" aria-label="Close architect">Close</button></header>
     <div class="at-body">
       <section>
         <div class="at-top"><div role="group" aria-label="Plan projection">
           <button data-view="plan">Plan</button><button data-view="iso">Isometric</button>
-          <button data-view="section">All floors</button></div>
+          <button data-view="section">All floors</button><button data-view="orbit">3D model</button></div>
+          <label data-cut hidden><input type="checkbox" name="cut">Cut above</label>
           <label>Storey <select name="floor"></select></label>
         </div>
         <canvas tabindex="0" role="application" aria-label="Select an area by dragging or with the arrow keys. Hold shift to extend." width="1440" height="996"></canvas>
@@ -46,12 +49,16 @@ export function openArchitect(editor) {
           <p>After leaving design mode, arrange locked decorations with <code>[architect furnish</code>. To trade mechanisms, copy Codex slots using <code>[architect kit 1 3</code>.</p>
           <p>Save the draft as a named design in the workshop. Stand inside your house and select a blank scroll to sign a portable copy.</p>
           <div class="at-trade"><select name="saved" aria-label="Saved design"></select><button data-act="sign">Sign plan</button></div>
-          <button data-act="exchange">Browse the exchange</button><p>List designs with <code>[architect sell 500</code>. The buyer can use <code>[letter study Atrium</code> inside their house.</p>
+          <div class="at-trade"><button data-act="exchange">Browse the exchange</button>
+            <label>GP <input type="number" name="price" value="500" min="1" max="2147483647" required></label>
+            <button data-act="sell">Select design to sell</button></div>
+          <p>Target a signed design to list it at a fixed price. Fees apply. The buyer can use <code>[letter study Atrium</code> inside their house.</p>
         </details>
       </section>
       <aside><div class="at-options">
         <label class="at-wide">Drawing tool<select name="mode"></select></label>
         <p class="at-wide" data-hint></p>
+        <div class="at-wide at-kits" data-for="room" data-kits></div>
         <label data-for="room wall">Walls<select name="walls"></select></label>
         <label data-for="room">Door<select name="doors"></select></label>
         <label data-for="room floor">Paving<select name="floors"></select></label>
@@ -84,6 +91,8 @@ export function openArchitect(editor) {
   const action=name=>$('[data-act='+name+']');
   const canvas=$('canvas'),status=$('[role=status]');
   let saved=null,draft=null,proposal=null,view='plan',rect=[1,1,6,6],mapPoint,dragging=null,busy=false;
+  const camera={yaw:.75,pitch:.6,palette:new Map()};
+  let frame=0,orbit=null,finishes=[];
   const floor=()=>Number(field('floor').value);
   const select=(name,rows)=>{
     const el=field(name);el.replaceChildren();
@@ -102,7 +111,12 @@ export function openArchitect(editor) {
     root.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
     const hour=Number(field('hour').value);
     const level=proposal?.toFloor??floor();
-    mapPoint=drawArchitect(canvas,plan,{view,floor:level,rect,hour,marker:rect.slice(2)});
+    $('[data-cut]').hidden=view!=='orbit';
+    canvas.classList.toggle('at-orbit',view==='orbit');
+    if (view==='orbit') {
+      mapPoint=null;
+      drawHouseModel(canvas,plan,{...camera,cutaway:field('cut').checked,floor:level,hour});
+    } else mapPoint=drawArchitect(canvas,plan,{view,floor:level,rect,hour,marker:rect.slice(2)});
     const [x,y,a,b]=rect;
     $('[data-box]').textContent=(Math.abs(x-a)+1)+' × '+(Math.abs(y-b)+1)+' tiles · ('+x+', '+y+') → ('+a+', '+b+')';
     $('[data-count]').textContent=plan.rows.length+' / '+plan.limit+' pieces · '+(draft?'Preview · floor '+level:'Draft '+plan.revision);
@@ -114,6 +128,9 @@ export function openArchitect(editor) {
     $('[data-access]').classList.toggle('at-alert',!!isolated.length);
   }
   function buttons(){
+    action('undo').hidden=action('redo').hidden=!saved?.history;
+    action('undo').disabled=busy||!saved?.history?.canUndo;
+    action('redo').disabled=busy||!saved?.history?.canRedo;
     action('apply').disabled=busy||!proposal;
     action('preview').disabled=busy||!saved;
     action('export').disabled=busy||!saved;
@@ -140,6 +157,12 @@ export function openArchitect(editor) {
   function accept(plan) {
     studio(plan);
     saved=plan;
+    camera.palette=modelPalette(plan);
+    finishes=availableFinishes(plan.styles);
+    $('[data-kits]').replaceChildren(...finishes.map((row,i)=>{
+      const b=document.createElement('button');b.textContent=row.label;b.dataset.kit=String(i);
+      return b;
+    }));
     const numbers=Array.from({length:plan.maxFloors},(_,i)=>[i+1,String(i+1)]);
     for (const name of ['floor','toFloor']) {
       select(name,numbers);field(name).value=String(Math.min(editor.currentFloor,plan.maxFloors));
@@ -173,27 +196,35 @@ export function openArchitect(editor) {
     if (busy) return;
     busy=true;buttons();message('Consulting the workshop…');
     try {
-      const spec=command==='preview'?await change():command==='share'?{shared:!saved.shared}:proposal;
+      const spec=command==='preview'?await change():command==='share'?{shared:!saved.shared}:command==='apply'?proposal:undefined;
       const result=await editor.architect(command,saved?.revision,spec);
       if (!root.open) return;
       const {plan,report}=result;
       if (command==='open'||command==='share') accept(plan);
       else if (command==='preview'){
         draft=plan;proposal=spec;
-        if (spec.mode==='room'&&spec.cover||spec.mode==='roof') view='section';
+        if (view!=='orbit' && ((spec.mode==='room'&&spec.cover)||spec.mode==='roof')) view='section';
         message('Preview · '+report.added+' added, '+report.removed+' removed. Review before applying.');
         $('[data-notes]').replaceChildren(...report.notes.map(text=>{
           const li=document.createElement('li');li.textContent=text;return li;
         }));
       } else {
         saved={...saved,...plan};studio(saved);edit();
-        message('Draft updated. Undo in the workshop or commit to publish.');
+        message('Draft updated. Commit in the workshop to publish.');
       }
     } catch (e) {
       proposal=draft=null;message(e.message||'Unable to open the plan.',true);
     } finally {busy=false;buttons();draw();}
   }
+  function rotate(yaw,pitch) {
+    camera.yaw+=yaw;
+    camera.pitch=Math.max(.18,Math.min(1.38,camera.pitch+pitch));
+    if (!frame) frame=requestAnimationFrame(()=>{frame=0;if(root.open) draw();});
+  }
   function startDrag(e){
+    if (view==='orbit'&&e.button===0&&!busy) {
+      orbit=[e.clientX,e.clientY,e.pointerId];canvas.setPointerCapture(e.pointerId);return;
+    }
     if (busy||!mapPoint||e.button!==0) return;
     if (view==='section') {message('Choose Plan or Isometric to mark an area.',true);return;}
     const at=mapPoint(e.clientX,e.clientY);
@@ -203,21 +234,27 @@ export function openArchitect(editor) {
   }
   canvas.onpointerdown=startDrag;
   canvas.onpointermove=e=>{
+    if (orbit&&e.pointerId===orbit[2]) {
+      rotate((e.clientX-orbit[0])*.009,(e.clientY-orbit[1])*.007);
+      orbit=[e.clientX,e.clientY,e.pointerId]; return;
+    }
     if (busy||e.pointerId!==dragging) return;
     const p=mapPoint(e.clientX,e.clientY);
     if (p&&(p[0]!==rect[2]||p[1]!==rect[3])) {rect.splice(2,2,...p);draw();}
   };
-  canvas.onlostpointercapture=()=>{dragging=null;};
+  canvas.onlostpointercapture=()=>{dragging=orbit=null;};
   canvas.onkeydown=e=>{
     const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
     if (!d||busy||!saved||view==='section') return;
     e.preventDefault();
+    if(view==='orbit') return rotate(d[0]*Math.PI/12,d[1]*.08);
     rect[2]=Math.min(saved.width-1,Math.max(0,rect[2]+d[0]));rect[3]=Math.min(saved.height-1,Math.max(0,rect[3]+d[1]));
     if (!e.shiftKey) {rect[0]=rect[2];rect[1]=rect[3];}
     edit();
   };
   root.oninput=e=>{
-    if (e.target.name==='hour') return draw();
+    if (['hour','cut'].includes(e.target.name)) return draw();
+    if (e.target.name==='price') return;
     if (e.target.name==='saved') return buttons();
     if (busy) return;
     if (e.target.name==='floor') field('toFloor').value=String(floor());
@@ -227,11 +264,21 @@ export function openArchitect(editor) {
     const b=e.target.closest('button');
     if (!b||b.disabled) return;
     const {view:target,act}=b.dataset;
+    if(b.dataset.kit!==undefined){
+      for (const [family,i] of Object.entries(finishes[Number(b.dataset.kit)].indices)) field(family).value=String(i);
+      edit();return;
+    }
     if (target) {view=target;draw();return;}
     if (act==='close') {root.close();return;}
     if (act==='reload') return request('open');
+    if (act==='undo'||act==='redo') return request(act);
     if (act==='share') return request('share');
     if (act==='exchange') {net.send(buildUnicodeSpeech('[architect market'));root.close();return;}
+    if (act==='sell') {
+      const price=field('price');
+      if (!price.reportValidity()||!Number.isSafeInteger(price.valueAsNumber)) return;
+      net.send(buildUnicodeSpeech('[architect sell '+price.valueAsNumber));root.close();return;
+    }
     if (act==='review') {
       const idea=saved?.proposals?.[Number(field('ideas').value)]?.proposal;
       if (!idea) return;
@@ -260,7 +307,7 @@ export function openArchitect(editor) {
     }
   };
   root.onkeydown=root.onkeyup=root.oncontextmenu=e=>e.stopPropagation();
-  root.onclose=()=>root.remove();
+  root.onclose=()=>{cancelAnimationFrame(frame);root.remove();};
   document.body.append(root);root.showModal();
   request('open');
   return root;

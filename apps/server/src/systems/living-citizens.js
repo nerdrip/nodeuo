@@ -95,6 +95,10 @@ export function createCitizens({ world, eligible, townOf, book, write, goods, tr
     if (!victim || !attacker || !(amount > 0) || victim === attacker) return;
     // The Minoc ore camps extend outside the ordinary market radius.
     const pit = victim.map === 1 && victim.x >= 2540 && victim.x <= 2640 && victim.y >= 410 && victim.y <= 540;
+    // The supervised siege has its own relief order. Do not start a
+    // second, differently sized order on its first combat event.
+    const raid = pit && world._livingWorld?.minocRaid;
+    if (raid?.key && (attacker.labWave === raid.key || victim.labWave === raid.key)) return;
     if (!pit && !victim.isPlayer && !victim.vendorKind && victim.kind !== 'miner' && victim.kind !== 'blacksmith') return;
     const town = pit ? 'Minoc' : townOf(victim);
     if (!town) return;

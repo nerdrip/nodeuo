@@ -1,3 +1,30 @@
+// In the Minoc mines the land mesh is the top of the mountain. The
+// traversable layer is made of cave floor statics 60+ Z below it. Lower
+// all four *render* corners of each passage tile to expose that layer.
+// Never modify cached samples, the 2D map or the movement data.
+const originals = new WeakMap();
+export const uncutLand = tile => originals.get(tile) ?? tile;
+export function cutPassages(ground, objects, half, feet) {
+  const stride = 2 * half + 2;
+  const key = (x, z) => (x + half) * stride + z + half;
+  let tunnels = false;
+  for (const o of objects) {
+    if (o.serial || o.name !== 'cave floor' || Math.abs(o.y - feet) > 1) continue;
+    const index = key(o.x, o.z);
+    const top = uncutLand(ground[index]);
+    if (!top.known || top.y - o.y < 16 / 7) continue;
+    tunnels = true;
+    for (const offset of [0, 1, stride, stride + 1]) {
+      const t = ground[index + offset];
+      const copy = { ...t, y: Math.min(t.y, o.y - 0.045), name: 'cave floor', passage: true, crown: t.crown ?? t.y };
+      if (!offset) copy.tunnel = true;
+      originals.set(copy, uncutLand(t));
+      ground[index + offset] = copy;
+    }
+  }
+  return { tunnels, insideTunnel: !!ground[key(0, 0)]?.tunnel };
+}
+
 // Tile 0x1db is the cut through a rock face in the Britannia landscape.
 // The land corners describe the top of the hill. The passage itself lies
 // below them, level with the adjacent path. Never interpolate across it.
@@ -73,16 +100,71 @@ export function caveMouth(g, t, corners, at, noise, rock, ox, oz) {
   return true;
 }
 
+// Wall panels share both upper vertices with the roof. Leave exposed
+// entrances open and give the seam a broken stone face on the inside.
+function galleryWall(g, neighbour, floor, a, b, seed) {
+  if (!neighbour || neighbour.tunnel || (neighbour.crown ?? neighbour.y) - floor < 2.45) return;
+  const u = [a[0], floor - 0.19, a[2]], v = [b[0], floor - 0.19, b[2]];
+  const m = [(a[0] + b[0]) * 0.5 - (b[2] - a[2]) * (0.06 + seed * 0.135),
+    floor + 1.11 + 1.47 * seed, (a[2] + b[2]) * 0.5 + (b[0] - a[0]) * (0.06 + seed * 0.135)];
+  const stone = seed > 0.6 ? 0x7f7268 : 0x807769;
+  g.face(a, b, m, stone, 0.72, 21);
+  g.face(b, v, m, stone, 0.89, 21);
+  g.face(v, u, m, stone, 0.81, 21);
+  g.face(u, a, m, stone, 0.93, 21);
+}
+
+// Ground the props in UO coordinates so they never follow the camera.
+// Only brace complete, relatively level spans with rock on both sides.
+function timbers(g, model, at) {
+  const { half, oz } = model;
+  let budget = 8;
+  for (let z = -half; z <= half && budget; z++) {
+    if ((z + oz) % 5 !== 1) continue;
+    for (let x = -half + 1; x < half && budget; x++) {
+      if (!at(x, z).tunnel || at(x - 1, z).tunnel) continue;
+      const left = x, y = at(x, z).y + 0.09;
+      while (x <= half && at(x, z).tunnel) x++;
+      const width = x - left;
+      const wall = t => (t.crown ?? t.y) - y > 2.45;
+      if (width < 4 || width > 21 || x > half || !wall(at(left - 1, z)) || !wall(at(x, z))
+          || Math.abs(at(x - 1, z).y - y) > 0.35 || g.remaining < 2400) continue;
+      budget--;
+      const mid = (left + x - 1) * 0.5;
+      g.box(mid, y + 2.97, z, width + 0.15, 0.29, 0.32, 0x865637, 1, 3);
+      for (const sign of [-1, 1]) {
+        const post = mid + sign * (width * 0.5 - 0.14);
+        g.box(post, y - 0.11, z, 0.258, 3.17, 0.267, 0x784c30, 1, 3);
+        g.box(post, y + 2.82, z, 0.46, 0.15, 0.35, 0x926542, 1, 3);
+        for (const h of [0.19, 2.68]) {
+          g.box(post, y + h, z, 0.301, 0.101, 0.296, 0x595450, 1, 16);
+          g.box(post, y + h + 0.026, z, 0.042, 0.043, 0.341, 0xa48962, 1, 16);
+        }
+        const brace = (f, side, sideZ) => [post - sign * (f + 0.03), y + 2.15 + f + side * 0.112, z + sideZ * 0.092];
+        for (const d of [-1, 1]) {
+          g.quad(brace(0,-1,d), brace(0,1,d), brace(0.91,1,d), brace(0.91,-1,d), 0x8d5a39, 1, 3);
+          g.quad(brace(0,d,-1), brace(0,d,1), brace(0.91,d,1), brace(0.91,d,-1), 0x704128, 1, 3);
+        }
+      }
+    }
+  }
+}
+
 // The ceiling is a continuous surface in world coordinates. In cutaway
 // orbit the vertex shader removes ceiling material (24/25) only.
 export function vault(g, model, at, noise) {
-  if (!model.underground) return;
+  if (!model.underground && !model.tunnels) return;
   const { ox, oz, half } = model;
   const masonry = model.objects.some((t) => t.name.startsWith('dungeon '));
   const top = (x, z) => {
     const u = x + ox,
       v = z + oz;
     const h = at(x, z).y;
+    if (model.tunnels) {
+      const f = at(x, z);
+      const y = f.passage ? h + 3.65 + noise(u, v) * 0.62 + Math.sin(u * 0.87 + v * 0.54) * 0.27 : h;
+      return [x - 0.5, y, z - 0.5];
+    }
     if (masonry) {
       const a = Math.sin((u * Math.PI) / 6),
         b = Math.sin((v * Math.PI) / 6);
@@ -112,8 +194,15 @@ export function vault(g, model, at, noise) {
       const p = top(x, z),
         k = z + half,
         n = noise(x + ox, z + oz);
-      if (x > -half && z > -half) {
+      if (x > -half && z > -half && (!model.tunnels || at(x - 1, z - 1).tunnel)) {
         g.quad(left, corners[k], p, corners[k - 1], masonry ? 0x796c60 : 0x73665e, 0.82, masonry ? 25 : 24);
+        if (model.tunnels) {
+          const floor = at(x - 1, z - 1).y;
+          galleryWall(g, at(x - 1, z - 2), floor, left, corners[k - 1], n);
+          galleryWall(g, at(x, z - 1), floor, corners[k - 1], p, n);
+          galleryWall(g, at(x - 1, z), floor, p, corners[k], n);
+          galleryWall(g, at(x - 2, z - 1), floor, corners[k], left, n);
+        }
         if (!masonry && n > 0.82 && Math.abs(x) + Math.abs(z) < 24) {
           const h = 0.14 + 0.74 * noise(x + ox, oz + z + 198);
           g.cone(p[0], p[1] - h, p[2], 0.016, 0.26, h + 0.25, 0x908176, 6, 0.88, 24);
@@ -123,4 +212,5 @@ export function vault(g, model, at, noise) {
       corners[k] = p;
     }
   }
+  if (model.tunnels) timbers(g, model, at);
 }

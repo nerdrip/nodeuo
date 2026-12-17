@@ -524,7 +524,7 @@ export function startAdminServer(opts) {
           'gm-land.js', 'gm-land.css', 'encounter-studio.js', 'npc-lens.js',
           'atelier.js', 'atelier.css', 'model-studio.js', 'model-studio.css', 'model-library.js', 'model-library.css',
           'movement-core.js', 'quest-playthrough.js', 'dialog-registry.js', 'walk-preview.js', 'walk-preview.css', 'landscape-brush.js',
-          'performance-lab.js', 'performance-lab.css', 'incident-plot.js',
+          'performance-lab.js', 'performance-lab.css', 'incident-plot.js', 'world-inspector.js', 'world-inspector.css', 'time-machine.js',
           'studio-gumps.js', 'studio-gumps.css', 'studio-gump-samples.json', 'script-studio/workspace.css', 'script-studio/workspace.js']).has(name)) {
           res.writeHead(404); res.end('not found'); return;
         }

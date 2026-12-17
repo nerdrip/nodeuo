@@ -166,7 +166,8 @@ function landscape() {
 }
 
 export class ArcaneBook {
-  constructor(book,{send,graph,close,library}) {
+  constructor(book,{send,graph,close,library,sell}) {
+    this.sell=sell;
     this.library=library;
     this.page=library.codex?'spells':'wards';
     this.book=book; this.send=send; this.graph=graph; this.close=close;
@@ -314,7 +315,11 @@ export class ArcaneBook {
   grimoire() {
     const binding=this.library.codex?.binding;
     const sigil=Object.hasOwn(seals,binding?.seal)?binding.seal:'star';
-    const pages=this.pages;
+    const all=this.pages;
+    const school=(row)=>row.schoolName||row.school||'custom';
+    const schools=[...new Set(all.map(school))].sort();
+    if (!schools.includes(this.schoolFilter)) this.schoolFilter='';
+    const pages=this.schoolFilter?all.filter(row=>school(row)===this.schoolFilter):all;
     const current=pages.find(row=>row.spellId===this.selected)??pages[0];
     this.selected=current?.spellId;
     const {progression:p={},permissions={},catalog={},truncated}=this.library;
@@ -334,6 +339,7 @@ export class ArcaneBook {
       <div class="ab-inscription"><div class="ab-sigil">${icon(sigil)}</div><div>
         <small>${status(current)} · Rank ${current.requiredRank??1} · #${current.spellId}</small>
         <h2>${esc(current.name)}</h2><p>${esc(current.creatorName||'Unknown author')} · ${esc(current.school||'Custom')} magic</p>
+        ${current.schoolName?'<p class="ab-school">'+esc(current.schoolName)+'</p>':''}
       </div></div>
       <div class="ab-stats">${stat('Mana', current.mana)}${stat('Target',current.target)}
         ${stat('Range',current.target==='self'?'—':current.range+' tiles')}${stat('Cast',current.castTimeMs/1000+' s')}
@@ -362,13 +368,16 @@ export class ArcaneBook {
       ${this.illustration(`${binding?`<button class="ab-customize" data-action="binding">${icon(sigil)}Cover &amp; seal</button>`:''}
         <strong>${esc(p?.rank??'Initiate')}</strong><p>Research ${p?.xp??0}${p?.next?' / '+p.next.xp:''} · Inscription ${p?.inscription??0}</p>`)}
       <div class="ab-library"><h2>My spells <small>${known} learned</small></h2>
+        ${schools.length>1?`<select data-schools aria-label="Filter by school"><option value="">All schools</option>${schools.map(s=>'<option '+(s===this.schoolFilter?'selected':'')+'>'+esc(s)+'</option>').join('')}</select>`:''}
         ${list?`<div class="ab-list">${list}</div>`:'<div class="ab-empty">Your Codex is empty. Drop a written scroll on the book in your backpack.</div>'}
         <button data-action="create" class="ab-add" ${!permissions.edit?'disabled':''}>＋ New spell</button>
         <p>${truncated?'Only the most recent drafts are shown. ':''}Double-click a scroll for one cast. Learning consumes it and gives you repeated use.</p>
       </div></aside>
       <div class="ab-work ab-grimoire"><div class="ab-detail">${detail}</div>
         <div class="ab-patterns"><h2>Spell patterns</h2><div>${templates}</div></div>
-        <p class="ab-trade">To sell a scroll for 250 gold, type <code>[auction sell 250</code> and select it in your backpack.</p>
+        ${this.sell?`<div class="ab-sale"><label>Fixed price · GP<input type="number" min="1" max="2147483647" data-price value="250" required></label>
+          <button data-action="sell">Select item to sell</button><p>Target a written scroll in your backpack. The selected item will be listed at this price. Fees apply.</p></div>`:
+          '<p class="ab-trade">To sell a scroll for 250 gold, type <code>[auction sell 250</code> and select it in your backpack.</p>'}
       </div></div>
       <footer><span role="status" class="${this.error?'ab-error':''}">${esc(this.notice||(
         this.dirty?'House magic has unbound changes.':current?'Choose a spell or start from a pattern.':'Choose a pattern to open the spell graph.'))}</span>
@@ -448,6 +457,7 @@ export class ArcaneBook {
           ${b.trials&&isAwake&&!r.passage?trialFields(r):''}
           ${isAwake||r.form==='moongate'?passageFields(b,r):''}
           <div class="ab-preview"><div class="ab-preview-top"><b>Test this rule</b><span data-outcome></span></div>
+            <div class="ab-hours" role="group" aria-label="Hourly forecast"></div>
             <div class="ab-fields"><label><span>Hour <output data-hour></output></span><input data-sim="hour" type="range" min="0" max="23" value="${this.hour}"></label>
               <label><span>Observer</span><select data-sim="visitor"><option value="visitor">Outside list</option><option value="member" ${this.invited?'selected':''}>On list</option></select></label>
               ${isAwake?`<label><span>Distance <output data-distance></output></span><input data-sim="distance" type="range" min="0" max="20" value="${this.distance}"></label>`:''}
@@ -479,8 +489,28 @@ export class ArcaneBook {
     const b=this.book, r=this.rule;
     $('[data-hour]').textContent=pad(this.hour)+':00';
     if ($('[data-distance]')) $('[data-distance]').textContent=this.distance+' tiles';
-    let outcome=r.after&&!this.simSeal?'Waiting for seal':forecast(r,this.hour,this.invited,this.distance,b.fullMoon);
-    if (r.trigger&&!this.simSignal&&outcome===types[r.effect].forms[r.form]) outcome='Waiting · '+signals[r.trigger.type];
+    const form=types[r.effect].forms[r.form];
+    const check=(hour)=>{
+      const state=r.after&&!this.simSeal?'Waiting for seal':forecast(r,hour,this.invited,this.distance,b.fullMoon);
+      return r.trigger&&!this.simSignal&&state===form?'Waiting · '+signals[r.trigger.type]:state;
+    };
+    const outcome=check(this.hour);
+    const hours=$('.ab-hours');
+    if (!hours.children.length) {
+      for (let i=0;i<24;i++) {
+        const button=document.createElement('button');
+        button.dataset.hourSlot=String(i);
+        button.textContent=i%6===0?pad(i):'';
+        hours.append(button);
+      }
+    }
+    for (const [i,button] of Array.from(hours.children).entries()) {
+      const result=check(i);
+      button.classList.toggle('ab-lit',result===form);
+      button.setAttribute('aria-pressed',String(i===this.hour));
+      button.title=pad(i)+':00 · '+result;
+      button.setAttribute('aria-label',button.title);
+    }
     if ($('[data-tune]')) $('[data-tune]').textContent='[playinstrument '+r.trigger.value.toUpperCase();
     $('[data-outcome]').textContent=outcome;
     this.root.dataset.phase=this.hour>=6&&this.hour<18?'day':'night';
@@ -530,6 +560,10 @@ export class ArcaneBook {
   }
   change(el) {
     if (this.pending) return;
+    if (el.hasAttribute('data-schools')) {
+      this.schoolFilter=el.value;
+      this.variation=''; this.render(); return;
+    }
     const field=el.dataset.field;
     if (field==='home') {
       if (this.confirmDiscard()) this.request('ward-book',{houseId:Number(el.value)});
@@ -620,6 +654,17 @@ export class ArcaneBook {
   action(button) {
     if (!button||button.disabled||this.pending) return;
     const {index,effect,hue,action}=button.dataset;
+    if (button.dataset.hourSlot!==undefined) {
+      this.hour=Number(button.dataset.hourSlot);
+      this.root.querySelector('[data-sim=hour]').value=String(this.hour);
+      this.preview(); return;
+    }
+    if (action==='sell'&&this.sell) {
+      const field=this.root.querySelector('[data-price]');
+      if (!field.reportValidity() || !Number.isSafeInteger(field.valueAsNumber)) return;
+      if (this.confirmDiscard()) this.sell(field.valueAsNumber);
+      return;
+    }
     if (action==='binding') {
       this.binding={...this.library.codex.binding};
       this.notice=''; this.render();return;

@@ -1360,12 +1360,15 @@ export function broadcastNodeUOSettings(connections, settings) {
   return sent;
 }
 
-export function trySendNodeUOCombatDamage(state, { target, source = null, amount, damageType } = {}) {
+export function trySendNodeUOCombatDamage(state, { target, source = null, amount, damageType, impact } = {}) {
   if (!target) return false;
   return !!sendNodeUOChannel(state, {
     channel: NodeUOChannel.Combat, namespace: 'nodeuo.combat',
     kind: NodeUOChannelMessage.Event, flags: NodeUOChannelFlag.LossTolerant,
     payload: {
+      ...(impact?.critical ? { critical: true } : {}),
+      ...(impact?.resisted ? { resisted: true } : {}),
+      ...(impact?.bleed ? { bleed: true } : {}),
       event: 'damage', target: target.serial >>> 0, source: source?.serial >>> 0 || 0,
       amount: Math.max(0, amount | 0), hp: Math.max(0, target.hp | 0),
       hpMax: Math.max(1, target.hpMax | 0), damageType: String(damageType ?? 'physical').slice(0, 32),

@@ -81,6 +81,43 @@ function setup(kind, range = 5, overrides = {}) {
 }
 
 describe('wild creature scripts through the real spawn factory', () => {
+  it('rallies an orc warband, heals its commander and retreats briefly on his death', () => {
+    const { api, mob, player, spawn, tick, state } = setup('orc-mage');
+    const captain = spawn(1);
+    captain.kind = 'orc-lord';
+    captain.hp = 5;
+    const pet = spawn(-1);
+    pet.hp = 1;
+    pet.controlMaster = player.serial;
+    const mana = mob.mana;
+    tick();
+    expect(api.ai.bindings.get(captain.serial).state.targetSerial).toBe(player.serial);
+    expect(api.ai.bindings.get(pet.serial).state.targetSerial).toBe(0);
+    tick();
+    expect(state.tactic).toBe('heal ally');
+    expect(state.leaderSerial).toBe(captain.serial);
+    expect(captain.hp).toBeGreaterThan(5);
+    expect(mob.mana).toBe(mana - 11);
+    expect(pet.hp).toBe(1);
+    api.world.destroyMobile(captain.serial);
+    tick();
+    expect(state.tactic).toBe('regroup');
+    for (let i = 0; i < 4; i++) tick();
+    expect(state.tactic).not.toBe('regroup');
+  });
+
+  it('repositions a ratman archer around a blocked shooting lane and then fires', () => {
+    const { api, mob, spawn, tick, state } = setup('ratman-archer');
+    const ally = spawn();
+    ally.x += 2;
+    api.world.sectors.moveMobile(ally);
+    const y = mob.y;
+    tick();
+    expect(state.tactic).toBe('clear shot');
+    expect(mob.y).not.toBe(y);
+    tick();
+    expect(api.combat.damage).toHaveBeenCalled();
+  });
   it.each([
     [weaken, 200, 9],
     [strength, 190, 11],

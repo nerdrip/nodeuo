@@ -14,6 +14,9 @@
 
 ## Adventures
 
+- **Minoc** · [The Fall of Minoc and the Herald](game-systems/fall-of-minoc.md) · [Wildlife, tactics and commerce](living-frontier.md)
+- **Player workshops** · [Arcane Codex and Architect’s table](game-systems/arcane-workshop.md)
+
 - **Town life** · [Living towns](game-systems/living-towns.md) · [Caravans and settlements](game-systems/frontier.md) · [Seven Ports](game-systems/seven-ports.md)
 - **At sea** · [Living coast](game-systems/living-coast.md) · [The Lantern Watch](game-systems/lantern-watch.md) · [The Haunted Tide](game-systems/haunted-tide.md)
 - **Encounters** · [Creature Hunt](creature-hunt.md) · [The Unlit Lantern](game-systems/bridge-watch.md) · [The Northern Lights](game-systems/northern-lights.md)
@@ -26,6 +29,7 @@
 | Launch and update | [Launchers and environment](../tools/README.md) · [Production security](operations/production-security.md) · [Release checks](operations/field-release.md) |
 | Recover a world | [World boot](architecture/world-boot-recovery.md) · [Transaction recovery](architecture/transaction-recovery.md) · [Login and saves](architecture/login-and-save.md) |
 | Try a change in isolation | [First GM Land session](admin/gm-land.md) · [Playground](nodeuo-playground.md) · [Ember Vault](admin/green-acres-vault.md) · [Compare images](admin/gm-land-images.md) |
+| Inspect and recover | [World inspector and time machine](admin/inspector.md) · [Load, interoperability and save rehearsal](operations/shard-readiness.md) |
 | Build and rehearse | [Atelier](atelier.md) · [Isometric world editor](admin/iso-world-editor.md) · [Director](admin/director.md) · [Moderation and approvals](architecture/platform-operations.md) |
 | Manage assets | [Artwork and extraction](../README.md#artwork-and-extraction) · [Assets workbench](assets-workbench.md) · [KTX2 conversion](../packages/extractor/ktx2-readme.md) |
 

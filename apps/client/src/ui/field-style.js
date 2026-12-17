@@ -22,11 +22,16 @@ export function installFieldStyle() {
 .uo-field nav{padding:8px 8px 0}
 .uo-field nav button{flex:1}
 .uo-field-pick{pointer-events:none;max-width:215px;overflow-wrap:anywhere;padding:10px 13px;color:var(--gold);z-index:1210}
-:is(.uo-field,.uo-field-photo,.uo-field-strip) button,.uo-field input{
+:is(.uo-field,.uo-field-photo,.uo-field-strip) button,.uo-field input,.uo-field select{
  color:var(--gold);background:#142227;border:1px solid #63563e;font:600 13px/1.2 "Segoe UI",sans-serif;
  border-radius:4px;padding:8px 10px;cursor:pointer;min-height:32px;outline-offset:2px}
 .uo-field input{color:white;background:#081317;width:100%;font-weight:400;cursor:text;flex:1;min-width:110px}
 .uo-field input::placeholder{color:#9ba9ac}
+.uo-field select{flex:1;min-width:132px;color:#eddfbc}
+.uo-field .field-item[data-outfit]{border-left:3px solid #6cc9af}
+.uo-field .field-item strong small{font-weight:400;font-size:11px}
+.uo-field .field-detail button{padding:7px 8px}
+.uo-field .field-filters button{padding:7px;flex:auto}
 :is(.uo-field,.uo-field-photo,.uo-field-strip) button:is(:hover,[aria-pressed=true]){background:linear-gradient(120deg,#245148,#163632);border-color:#67bdab;color:#b1fee1}
 .uo-field button:disabled{opacity:.52;cursor:default}
 .uo-field section{min-height:0;overflow:auto;scrollbar-color:#948261 #0b1519;padding:5px 12px 10px;overscroll-behavior:contain}

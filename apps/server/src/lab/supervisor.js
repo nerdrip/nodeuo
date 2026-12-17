@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
+import { compareCheckpoints } from './checkpoint-diff.js';
 
 const main = fileURLToPath(new URL('../main.js', import.meta.url));
 // A filtered pnpm command runs in apps/server. Saved copies of placemulti
@@ -146,6 +147,19 @@ export class LabSupervisor {
       info: this.info,
     };
   }
+  async compare(before, after) {
+    if (this.busy || this.disposed || this.comparison) throw Error('GM Land is busy.');
+    this.comparison = new AbortController();
+    try {
+      if (!this.child) await this.load();
+      const ids = [before, after];
+      if (!ids.every((id) => typeof id === 'string' && validId(id) && id !== this.index.world &&
+          id !== this.index.scripts && this.index.checkpoints.some((c) => c.id === id)))
+        throw Error('Choose two saved GM Land checkpoints.');
+      if (this.disposed || this.busy) throw Error('GM Land is busy.');
+      return await compareCheckpoints(this.root, ids, this.comparison.signal);
+    } finally { this.comparison = null; }
+  }
   // Keep the main session token and its authority check in this process only.
   async launch(session, authorize, target) {
     if (this.busy || !this.ports || this.phase !== 'online') throw Error('Start GM Land first.');
@@ -206,7 +220,7 @@ export class LabSupervisor {
     });
   }
   run(action, data = {}) {
-    if (this.disposed || this.busy) throw Error('GM Land is busy.');
+    if (this.disposed || this.busy || this.comparison) throw Error('GM Land is busy.');
     if (!actions.has(action)) throw Error('Unknown management action.');
     if (action === 'start' && this.child) throw Error('GM Land is already running.');
     if (action === 'reset' && !layoutNames.includes(data.layout)) throw Error('Choose a layout.');
@@ -425,6 +439,7 @@ export class LabSupervisor {
   dispose() {
     if (this.disposing) return this.disposing;
     this.disposed = true;
+    this.comparison?.abort();
     this.disposing = (async () => {
       await this.task;
       await this.stop();

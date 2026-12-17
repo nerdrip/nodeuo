@@ -1,7 +1,9 @@
 // Spellbook UI and negotiated messages. The test only uses a local browser
 // and a disposable owner. No accounts or shard files are changed.
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { SpellComposerService } from '../../server/src/systems/spells/composer.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +35,10 @@ const calls=[];
 net.sendNodeUOMessage=m=>{
   calls.push(structuredClone(m));
   const {operation,data,requestId}=m.payload;
+  if(data.codexAction==='analyse'){
+    globalThis.analyse(data).then(payload=>bus.emit('nodeuo:spell-composer',{kind:NodeUOSpellComposerMessage.Result,requestId,payload}));
+    return true;
+  }
   if(operation==='ward-bind'){ book.revision++; book.rules=structuredClone(data.rules); }
   const codex=data.codexAction==='binding'?{binding:{seal:data.seal,cover:data.cover}}:
     data.codexAction==='edition'?{published:true,draft:{...magic.g.drafts.find(d=>d.spellId===data.spellId),spellId:10004,studyAllowed:data.allow}}:
@@ -47,11 +53,11 @@ function open(active){
   Object.defineProperty(assets,'graphicsVersion',{configurable:true,value:active?'originals':'classic'});
   const g=new SpellComposerGump({requestId:55,payload:{wardBook:structuredClone(book),
     sourceSerial:23,permissions:{edit:true,scribe:true,publish:true},progression:{rank:'Master',level:4,xp:590,next:{xp:900},inscription:86},
-    codex:{binding:{cover:'moonstone',seal:'star'},spells:[{spellId:10001,name:'Moonlit invocation',creatorName:'Evelyn',mana:20,target:'mobile',range:8,
+    codex:{binding:{cover:'moonstone',seal:'star'},spells:[{spellId:10001,name:'Moonlit invocation',schoolName:'Order of the Lantern',creatorName:'Evelyn',mana:20,target:'mobile',range:8,
       castTimeMs:750,cooldownMs:2200,requiredRank:2,minScribeSkill:25,canScribe:true,effects:['visual','heal','sound']},
       {spellId:10002,name:'Twilight',creatorName:'Merlin',target:'self',mana:12,castTimeMs:450,cooldownMs:1000,requiredRank:3,studyAllowed:true,canScribe:false,effects:['mana']}]},
     drafts:[{id:'custom:beam',spellId:10003,name:'Crystal beam',target:'mobile',mana:17,castTimeMs:400,cooldownMs:1200,range:8,published:true}],
-    catalog:{visualDesign:{forms:{aura:[[0,0]],cross:[[-1,0],[1,0],[0,-1],[0,1]],
+    catalog:{analysis:true,visualDesign:{forms:{aura:[[0,0]],cross:[[-1,0],[1,0],[0,-1],[0,1]],
         diamond:[[-1,-1],[1,-1],[-1,1],[1,1]],halo:[[-2,0],[-1,-1],[0,-2],[1,-1],[2,0],[1,1],[0,2],[-1,1]]}},
       nodeTypes:[{id:'health-gate',outputs:['flow','no'],unlocked:true},{id:'visual',unlocked:true},{id:'sound',unlocked:true},{id:'delay',unlocked:true}]}}});
   manager.addGump(g);
@@ -71,10 +77,13 @@ const server=await createServer({root,configFile:false,publicDir:false,logLevel:
     });
   },resolveId(id){if(id==='/arcane-test.js')return id;},load(id){if(id==='/arcane-test.js')return source;}}]});
 let browser;
+const temporary=await mkdtemp(resolve(tmpdir(),'nodeuo-arcane-analysis-'));
+const composer=new SpellComposerService(temporary);
 try{
   await server.listen();
   browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||undefined});
   const page=await browser.newPage({viewport:{width:1250,height:850}});
+  await page.exposeFunction('analyse',data=>composer.acceptDraft({account:{accessLevel:'Admin'}},55,data));
   const errors=[];
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
   page.setDefaultTimeout(10000);
@@ -89,6 +98,9 @@ try{
     await dialog.screenshot({path:resolve(dir,name+'.png')});
   };
   await shot('grimoire');
+  await page.selectOption('[data-schools]',{label:'Order of the Lantern'});
+  assert.equal(await dialog.locator('.ab-list [data-id]').count(),1);
+  await page.selectOption('[data-schools]','');
   assert.equal(await dialog.locator('[data-template]').count(),4);
   await action('binding').click();
   await dialog.locator('button[data-cover=amethyst]').click();
@@ -118,6 +130,9 @@ try{
   assert.deepEqual(await page.evaluate(()=>magic.calls.shift().payload.data),{codexAction:'edition',spellId:10003,allow:true});
   assert.equal(await action('edition').innerText(),'Issue private edition');
   await action('wards').click();
+  await page.locator('[data-hour-slot="15"]').click();
+  assert.equal(await page.locator('[data-sim=hour]').inputValue(),'15');
+  await page.locator('[data-hour-slot="21"]').click();
   assert.ok(await action('bind').isDisabled());
   await page.locator('[data-pick=targets]').first().check();
   await page.locator('[data-pick=targets]').last().check();
@@ -238,6 +253,16 @@ try{
   await page.evaluate(()=>magic.app.render());
   assert.ok(await page.evaluate(()=>magic.g._graph.edges.some(e=>e.fromPort==='no')));
   await page.screenshot({path:resolve(dir,'graph.png')});
+  await page.evaluate(()=>magic.g.children.find(b=>b._captionText==='Trace & cost').onClick());
+  const analysis=page.locator('dialog.ab-analysis');
+  await analysis.waitFor();
+  await analysis.locator('[data-test]').click();
+  await analysis.locator('input').fill('Order of the Lantern');
+  assert.equal(await analysis.locator('.ab-step.ab-lit').count(),3);
+  await analysis.screenshot({path:resolve(dir,'analysis.png')});
+  await analysis.locator('[data-match]').click();
+  assert.equal(await page.evaluate(()=>magic.g._draft().schoolName),'Order of the Lantern');
+  assert.equal(composer.drafts.size,0);
   assert.equal(await page.evaluate(()=>{
     const g=magic.g, edge=g._graph.edges.find(e=>e.from===g._graph.nodes[1].id);
     g._selectedId=edge.from;
@@ -321,4 +346,4 @@ try{
   assert.equal(await page.locator('[data-book-page]').count(),0);
   assert.deepEqual(errors,[]);
   console.log('[smoke:arcane-book] ok: rules, clock, roles, targets, rebind, classic art, mobile, graph, cleanup');
-}finally{await browser?.close();await server.close();}
+}finally{await browser?.close();await server.close();composer.dispose();await rm(temporary,{recursive:true,force:true});}

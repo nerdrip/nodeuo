@@ -1,5 +1,6 @@
 import { Graphics } from 'pixi.js';
 import { ArcaneBook } from '../arcane-book.js';
+import { openArcaneAnalysis } from '../arcane-analysis.js';
 import { WindowGump } from './window-gump.js';
 import { Label } from '../controls/label.js';
 import { Button, ButtonAction } from '../controls/button.js';
@@ -8,6 +9,7 @@ import { Combobox } from '../controls/combobox.js';
 import { ScrollArea } from '../controls/scroll-area.js';
 import { ArcaneRehearsal } from '../controls/arcane-rehearsal.js';
 import { net } from '../../net/net-client.js';
+import { buildUnicodeSpeech } from '../../net/outgoing.js';
 import { bus } from '../../core/event-bus.js';
 import { uiManagerInstance } from '../ui-manager-singleton.js';
 import { NodeUOJsonKind, NodeUOSpellComposerMessage } from '@uo/nodeuo-protocol';
@@ -149,6 +151,13 @@ export class SpellComposerGump extends WindowGump {
     this._section(12, 124, 562, 482);
     this._label('Spell graph', 22, 132, 0xffdf88);
     this._label('Drag to blue · gates have YES above and NO below.', 122, 133, 0xb9cbd4);
+    if (this.catalog.analysis && this.permissions.edit) {
+      this._button('Trace & cost', 464, 128, 99, 24, () => {
+        this._analysisDraft = this._draft();
+        this._message('Checking the graph and its material costs…');
+        this._send(NodeUOSpellComposerMessage.Save, { ...this._analysisDraft, codexAction:'analyse' });
+      });
+    }
     this._canvas = new ScrollArea({ width: 542, height: 438, contentHeight: 420, autoHideScrollbar: true });
     const grid = new Graphics();
     grid.eventMode = 'none';
@@ -239,12 +248,19 @@ export class SpellComposerGump extends WindowGump {
           this.node.visible = true; this._fitGraph();
         },
         close: () => this.close(),
+        sell: this.catalog.analysis ? price => {
+          net.send(buildUnicodeSpeech('[auction sell ' + price)); this.close();
+        } : null,
       });
       this._button('Arcane Codex', 542, 632, 154, 25, () => this._showBook()).setLayoutId('house-magic');
     }
     this._unsub = bus.on('nodeuo:spell-composer', (message) => {
       if (message?.kind !== NodeUOSpellComposerMessage.Result
           || (message.requestId >>> 0) !== this.requestId) return;
+      if (message.payload?.operation === 'codex-analysis') {
+        this._showAnalysis(message.payload);
+        return;
+      }
       if (message.payload?.operation === 'codex-save') {
         this._book?.result(message.payload);
         this._draftPicker.setValues(['New spell', ...this.drafts.map(draft => draft.name)]);
@@ -269,6 +285,7 @@ export class SpellComposerGump extends WindowGump {
       const index = this.drafts.findIndex((draft) => draft.id === saved.id);
       if (index >= 0) this.drafts[index] = saved; else this.drafts.push(saved);
       if (this._book) {
+        this._book.schoolFilter = '';
         this._book.selected=saved.spellId;
         this._book.library.progression=this.progression;
         this._book.notice=message.payload.published?'Published. Scribe a scroll to learn or sell it.':'Draft saved.';
@@ -715,12 +732,33 @@ export class SpellComposerGump extends WindowGump {
       spellId: this._spellId,
       name: this._name.value,
       school: this._school._value,
+      ...(this._schoolName ? { schoolName:this._schoolName } : {}),
       target: this._target._value,
       mana: this._number(this._mana), range: this._number(this._range),
       castTimeMs: this._number(this._castTime), cooldownMs: this._number(this._cooldown),
       area:this._previewArea(),
       graph: cloneGraph(this._graph),
     };
+  }
+
+  _showAnalysis(cost) {
+    const draft = this._analysisDraft;
+    this._analysisDraft = null;
+    if (!draft || !this.node.visible || this._analysis?.open) return;
+    if (JSON.stringify(this._draft()) !== JSON.stringify(draft))
+      return this._message('The graph changed. Check its cost again.');
+    if (!cost.ok) return this._message((cost.errors ?? ['Invalid graph.']).join(' '));
+    if (![cost.requiredMana,cost.requiredRecovery,cost.impact,cost.requiredRank,cost.minScribeSkill].every(Number.isFinite)
+        || !Array.isArray(cost.materials) || !Array.isArray(cost.errors)) return this._message('Unavailable analysis.');
+    this._message('Analysis complete. Publication still requires server approval.');
+    this._analysis = openArcaneAnalysis(draft,cost,nodeSummary,(school,match) => {
+      this._schoolName = school;
+      if (match) {
+        this._mana.setValue(String(Math.max(draft.mana,cost.requiredMana)));
+        this._cooldown.setValue(String(Math.max(draft.cooldownMs,cost.requiredRecovery-draft.castTimeMs)));
+      }
+      this._message('Graph updated. Save or publish to keep your changes.');
+    });
   }
 
   _send(kind, payload = this._draft()) {
@@ -760,6 +798,7 @@ export class SpellComposerGump extends WindowGump {
 
   _loadDraft(draft) {
     if (!draft) return;
+    this._schoolName = draft.schoolName ?? '';
     this._draftId = draft.id ?? null; this._spellId = draft.spellId ?? null;
     this._name.setValue(draft.name ?? ''); this._school.setValue(draft.school ?? 'custom');
     this._target.setValue(draft.target ?? 'mobile'); this._mana.setValue(String(draft.mana ?? 0));
@@ -812,6 +851,7 @@ export class SpellComposerGump extends WindowGump {
   }
 
   dispose() {
+    this._analysis?.close();
     this._book?.dispose();
     bus.emit('spell-composer:range-preview', null);
     this._nodeDragCleanup?.();

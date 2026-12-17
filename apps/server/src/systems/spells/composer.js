@@ -224,6 +224,7 @@ function awardPracticeXp(caster) {
 function composerCatalog(profile) {
   return {
     ...SPELL_COMPOSER_CATALOG,
+    analysis: true,
     nodeTypes: NODE_TYPES.map((entry) => ({
       ...entry,
       unlocked: profile.admin || profile.nodeTypes.includes(entry.id),
@@ -471,6 +472,11 @@ export function validateSpellDraft(raw) {
   if (name.length < 3 || name.length > 40) errors.push('Name must contain 3–40 characters.');
   const school = String(raw?.school ?? 'custom').toLowerCase();
   if (!SPELL_COMPOSER_CATALOG.schools.includes(school)) errors.push('Unknown school.');
+  // A named player school is edition metadata. It grants no skills, new
+  // execution paths or exemptions from the base school and rank checks.
+  const schoolName = typeof raw?.schoolName === 'string' ? raw.schoolName.trim().replace(/\s+/gu, ' ') : '';
+  if (schoolName && !/^[\p{L}\p{N}][\p{L}\p{N}\p{M} '.-]{1,27}$/u.test(schoolName))
+    errors.push('Use 2–28 letters, numbers, spaces or ordinary punctuation for the school name.');
   const target = String(raw?.target ?? 'mobile').toLowerCase();
   if (!SPELL_COMPOSER_CATALOG.targets.includes(target)) errors.push('Unknown target type.');
   const areaShape = String(raw?.area?.shape ?? 'single').toLowerCase();
@@ -488,7 +494,7 @@ export function validateSpellDraft(raw) {
     draft: {
       id: stableDraftId(raw?.id, name),
       spellId: Number.isInteger(raw?.spellId) ? clampInt(raw.spellId, CUSTOM_SPELL_ID_MIN, CUSTOM_SPELL_ID_MAX) : null,
-      name, school, target,
+      name, school, target, ...(schoolName ? { schoolName } : {}),
       mana: clampInt(raw?.mana, 0, 10_000),
       range: clampInt(raw?.range, 0, MAX_SCHEMA_RANGE),
       castTimeMs: clampInt(raw?.castTimeMs, 0, 60_000),
@@ -591,10 +597,7 @@ export function schemaScribingRequirements(draft) {
   return requirements;
 }
 
-export function validateSpellForPublication(raw) {
-  const base = validateSpellDraft(raw);
-  if (!base.ok) return base;
-  const draft = base.draft;
+function publicationTerms(draft) {
   const errors = [];
   const { damage, healing, delays, impact } = spellMetrics(draft);
   const complexity = draft.graph.nodes.filter((node) => node.type !== 'start').length;
@@ -620,7 +623,14 @@ export function validateSpellForPublication(raw) {
       && draft.graph.nodes.some((node) => node.config.scope === 'area')) {
     errors.push('Area-scoped nodes require a non-single area shape.');
   }
-  return errors.length ? { ok: false, errors } : { ok: true, draft };
+  return { errors, requiredMana, requiredRecovery, impact: Math.ceil(impact) };
+}
+
+export function validateSpellForPublication(raw) {
+  const base = validateSpellDraft(raw);
+  if (!base.ok) return base;
+  const { errors } = publicationTerms(base.draft);
+  return errors.length ? { ok:false, errors } : base;
 }
 
 function progressionErrors(draft, profile) {
@@ -1107,7 +1117,7 @@ export class SpellComposerService {
     // A scroll, a learned page and a pedestal all refer to the numeric
     // edition. An author's next edit must never rewrite someone else's copy.
     const changed = previous?.published && (!draft.published || [
-      'name', 'school', 'target', 'mana', 'range', 'castTimeMs', 'cooldownMs', 'area', 'graph',
+      'name', 'school', 'schoolName', 'target', 'mana', 'range', 'castTimeMs', 'cooldownMs', 'area', 'graph',
     ].some(key => JSON.stringify(previous[key]) !== JSON.stringify(draft[key])));
     // Sharing is an explicit grant for one edition. A future graph edit
     // starts private, while existing scrolls retain their original terms.
@@ -1246,6 +1256,7 @@ export class SpellComposerService {
       const { spellId, name, creatorName, mana, range, school, requiredRank, minScribeSkill,
         cooldownMs, castTimeMs, target, scribingRequirements } = draft;
       const page = { spellId, name, creatorName, mana, range, school, requiredRank, minScribeSkill,
+        ...(draft.schoolName ? { schoolName:draft.schoolName } : {}),
         studyAllowed:draft.studyAllowed, origin:draft.origin,
         cooldownMs, castTimeMs, target, scribingRequirements, canScribe:admin || draft.ownerAccount === owner,
         effects:[...new Set(draft.graph.nodes.slice(1).map(node => node.type))] };
@@ -1368,7 +1379,20 @@ export class SpellComposerService {
     }
   }
 
+  _analyseDraft(state, requestId, payload) {
+    const result = this._prepareDraft(state, requestId, payload);
+    const { draft } = result;
+    const reply = result.ok ? {
+      ok:true, ...publicationTerms(draft), requiredRank:draft.requiredRank,
+      minScribeSkill:draft.minScribeSkill, materials:draft.scribingRequirements,
+    } : { ok:false, errors:result.errors };
+    reply.operation = 'codex-analysis';
+    this._sendResult(state,requestId,reply);
+    return reply;
+  }
+
   acceptDraft(state, requestId, payload) {
+    if (payload?.codexAction === 'analyse') return this._analyseDraft(state, requestId, payload);
     if (payload?.codexAction != null) return this._codexAction(state,requestId,payload);
     const result = this._prepareDraft(state, requestId, payload);
     try {

@@ -1,13 +1,5 @@
-// MapPinEditorGump — blank-map pin editor. ServUO `Items/MapItem.cs`
-// + classic UO `MapGump`. Lets the player drop up to 50 named pins on
-// a blank canvas-sized representation of a map item, then dispatch
-// `[map pins save` to persist them on the item.
-//
-// Triggered by `@@OPEN_MAPPINS_GUMP@@<itemHex>||<width>||<height>||<pinsCsv>`
-// where pinsCsv is `x|y|label` joined by `;`. Server `[map pins`
-// command emits this; gump submits its mutations as `[map pin add <x> <y> <label>`
-// and `[map pin del <i>` chat verbs.
-
+// Blank maps use the named-pin editor. Standard 0x90 and 0xF5 maps use
+// classic pixel-space 0x56 pins and wait for permission to plot.
 import { Graphics } from 'pixi.js';
 import { WindowGump } from './window-gump.js';
 import { Label } from '../controls/label.js';
@@ -47,6 +39,7 @@ export class MapPinEditorGump extends WindowGump {
             width: w + 32, height: h + 96, x: 220, y: 100 });
     this._net = opts.net;
     this._itemSerial = serial;
+    this._editable = !opts.native;
     this._pins = (opts.pins ?? []).slice(0, MAX_PINS);
     this._canvasW = w; this._canvasH = h;
     this._x1 = opts.x1 | 0; this._y1 = opts.y1 | 0;
@@ -64,16 +57,16 @@ export class MapPinEditorGump extends WindowGump {
     this._canvasOriginX = 16;
     this._canvasOriginY = 30;
 
+    for (let x = 32; x < w; x += 32) bg.moveTo(16 + x, 30).lineTo(16 + x, 30 + h);
+    for (let y = 32; y < h; y += 32) bg.moveTo(16, 30 + y).lineTo(16 + w, 30 + y);
+    bg.stroke({ width: 1, color: 0xb99052, alpha: 0.18 });
+    const surface = this.add(new Control());
+    surface.setPosition(16, 30);
+    surface.setSize(w, h);
     this._renderPins();
-
-    // Click-to-add: track raw mouse on the canvas.
-    bg.eventMode = 'static';
-    bg.cursor = 'pointer';
-    bg.on('pointerdown', (e) => {
-      if (this._pins.length >= MAX_PINS) return;
-      const lx = e.global.x - this.node.x - this._canvasOriginX;
-      const ly = e.global.y - this.node.y - this._canvasOriginY;
-      if (lx < 0 || ly < 0 || lx > w || ly > h) return;
+    surface.onMouseDown = (button, lx, ly) => {
+      if (button !== 0 || !this._editable || this._pins.length >= MAX_PINS) return;
+      if (lx < 0 || ly < 0 || lx >= w || ly >= h) return;
       const idx = this._pins.length + 1;
       const label = `Pin ${idx}`;
       const mapPoint = this._canvasToMapPoint(lx | 0, ly | 0);
@@ -82,7 +75,7 @@ export class MapPinEditorGump extends WindowGump {
       if (!this._sendMap(1, idx - 1, mapPoint.x, mapPoint.y)) {
         this._sendCmd(`map pin add ${mapPoint.x} ${mapPoint.y} ${label}`);
       }
-    });
+    };
 
     const close = new Button({
       normalGumpId: 0x0481, pressedGumpId: 0x0482,
@@ -99,12 +92,20 @@ export class MapPinEditorGump extends WindowGump {
       label: 'Clear All', action: ButtonAction.Activate,
     });
     clear.setPosition(130, h + 50);
+    this._clear = clear;
+    clear.enabled = this._editable;
     clear.onClick = () => {
+      if (!this._editable) return;
       this._pins = [];
       this._renderPins();
       if (!this._sendMap(5, 0, 0, 0)) this._sendCmd('map pin clear');
     };
     this.add(clear);
+    if (opts.native) {
+      this._plot = this.add(new Button({ width: 83, height: 22, flat: true, label: 'Plot' }));
+      this._plot.setPosition(237, h + 50);
+      this._plot.onClick = () => this._sendMap(6, 0, 0, 0);
+    }
 
     this.addContent(new Label('Click on the parchment to drop a pin. Click a pin to remove it.',
       { fontSize: 10, hue: 0xa0a0a0 }), 16, h + 78);
@@ -120,6 +121,7 @@ export class MapPinEditorGump extends WindowGump {
         x: this._canvasOriginX + pt.x, y: this._canvasOriginY + pt.y,
         label: p.label, idx: i,
         onClick: (idx) => {
+          if (!this._editable) return;
           const old = this._pins[idx];
           this._pins.splice(idx, 1);
           this._renderPins();
@@ -149,7 +151,12 @@ export class MapPinEditorGump extends WindowGump {
       if (this._pins.length < MAX_PINS) this._pins.push(pin);
     } else if (cmd === 2) {
       if (this._pins.length < MAX_PINS) this._pins.splice(Math.min(pinNum, this._pins.length), 0, pin);
-    } else if (cmd === 3 || cmd === 6 || cmd === 7) {
+    } else if (cmd === 7) {
+      this._editable = pinNum === 1;
+      this._clear.enabled = this._editable;
+      this._plot?.setLabel(this._editable ? 'Done' : 'Plot');
+      return;
+    } else if (cmd === 3) {
       if (this._pins[pinNum]) this._pins[pinNum] = { ...this._pins[pinNum], x: pin.x, y: pin.y };
     } else if (cmd === 4) {
       if (this._pins[pinNum]) this._pins.splice(pinNum, 1);
@@ -160,32 +167,11 @@ export class MapPinEditorGump extends WindowGump {
   }
 
   _pinCanvasPoint(x, y) {
-    const rx = x | 0;
-    const ry = y | 0;
-    const bw = (this._x2 | 0) - (this._x1 | 0);
-    const bh = (this._y2 | 0) - (this._y1 | 0);
-    if (bw > 0 && bh > 0 && rx >= this._x1 && rx <= this._x2 && ry >= this._y1 && ry <= this._y2) {
-      const sx = Math.max(0, Math.min(1, (rx - this._x1) / bw));
-      const sy = Math.max(0, Math.min(1, (ry - this._y1) / bh));
-      return { x: Math.round(sx * this._canvasW), y: Math.round(sy * this._canvasH) };
-    }
-    if (rx >= 0 && ry >= 0 && rx <= this._canvasW && ry <= this._canvasH) return { x: rx, y: ry };
-    return {
-      x: Math.max(0, Math.min(this._canvasW, rx)),
-      y: Math.max(0, Math.min(this._canvasH, ry)),
-    };
+    return { x: Math.max(0, Math.min(this._canvasW - 1, x | 0)), y: Math.max(0, Math.min(this._canvasH - 1, y | 0)) };
   }
 
   _canvasToMapPoint(x, y) {
-    const bw = (this._x2 | 0) - (this._x1 | 0);
-    const bh = (this._y2 | 0) - (this._y1 | 0);
-    if (bw > 0 && bh > 0) {
-      return {
-        x: this._x1 + Math.round((Math.max(0, Math.min(this._canvasW, x | 0)) / Math.max(1, this._canvasW)) * bw),
-        y: this._y1 + Math.round((Math.max(0, Math.min(this._canvasH, y | 0)) / Math.max(1, this._canvasH)) * bh),
-      };
-    }
-    return { x: x | 0, y: y | 0 };
+    return this._pinCanvasPoint(x, y);
   }
 
   _sendMap(action, pin, x, y) {

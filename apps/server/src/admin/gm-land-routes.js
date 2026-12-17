@@ -144,6 +144,14 @@ export function registerLabRoutes(routes, ctx, { saveDir, scriptsDir, signal }) 
   });
   routes.push({
     method: 'POST',
+    path: '/api/gm-land/compare',
+    run: safe(async ({ body, session }) => {
+      if (session?.accessLevel !== 'Admin') throw Error('Admin access required.');
+      return controller().compare(body?.before, body?.after);
+    }),
+  });
+  routes.push({
+    method: 'POST',
     path: '/api/gm-land/control',
     run: safe(async ({ body }) => {
       const { action, ...data } = body ?? {};

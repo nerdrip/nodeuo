@@ -84,7 +84,8 @@ class Particle {
 
 export class Weather {
   /** @param {import('pixi.js').Container} parent */
-  constructor(parent, tiles) {
+  constructor(parent, tiles, isObscured) {
+    this._isObscured = isObscured;
     this.field=new RainField(tiles);
     this._reduce=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
     this._baseline={};
@@ -121,6 +122,24 @@ export class Weather {
   }
 
   get precipitation() { return this._intensity ? this._kind : KIND_OFF; }
+
+  // Both cameras observe the same strike and thunder timer. Project the
+  // screen-space gust back onto the isometric horizontal axis. Preserve
+  // the component travelling towards the camera from the regional front.
+  lightningAt(now) {
+    if (!(this._flashUntil > now) || !flashAllowed() || this._off) return 0;
+    return this._flashAlpha * Math.min(1, (this._flashUntil - now) / this._flashDuration);
+  }
+  snapshot(now) {
+    if (this._off) return { kind: KIND_OFF, particles: 0 };
+    const crossing = this._wind / 50;
+    const along = this._along ?? 0;
+    const p = world.player;
+    const damp = p && this.field?.active ? this.field.damp(p.x, p.y, p.z, null, now) : 0;
+    return { kind: this._kind, particles: this._intensity, fog: this._fog ?? 0,
+      windX: (along + crossing) * 0.5, windY: (along - crossing) * 0.5,
+      wetness: Math.max(damp, this._frontWet ?? 0) };
+  }
 
   set(info = {}) {
     this._baseline=info;
@@ -186,6 +205,7 @@ export class Weather {
     const dt = Math.min(0.1, (now - this._lastTick) / 1000);
     this._lastTick = now;
     const off=profile.get('graphics.weatherFx') === false || profile.get('graphics.weatherDensity')===0;
+    this._off=off;
     const field=this.field;
     if(field&&now>=(this._regionalAt??0)){
       this._regionalAt=now+100;
@@ -203,6 +223,8 @@ export class Weather {
       this._front=!!front;
       this._fog=front?.kind==='fog'?front.intensity:0;
       this._gust=(front?.windX||0)-(front?.windY||0);
+      this._along=(front?.windX||0)+(front?.windY||0);
+      this._frontWet=front?.wetness ?? 0;
       const rain=this._kind<=1?this._intensity/70:0;
       field.update(world.player,world.mapId,now,enhanced&&(this._intensity>0||field.wet.size>0||region.scars.length>0),rain,world.playerIndoors);
     }
@@ -211,7 +233,8 @@ export class Weather {
       if (!this._idlePainted) { this._gfx.clear(); this._idlePainted = true; }
       return;
     }
-    const hasFlash = this._flashUntil && now < this._flashUntil && flashAllowed();
+    const flash = this.lightningAt(now);
+    const hasFlash = flash > 0;
     if ((this._kind === KIND_OFF || this._kind === 0xFF) && !hasFlash) {
       if (!this._idlePainted) {
         this._gfx.clear();
@@ -219,17 +242,6 @@ export class Weather {
       }
       return;
     }
-    this._idlePainted = false;
-    // Constrain to the game viewport rect — Weather mounts on the
-    // worldOverlay container which spans the full window, but the
-    // user-resizable game area is camera.viewX..viewW. Painting rain
-    // across the full window made streaks appear in the dark-blue
-    // chrome to the right/below the game viewport instead of staying in the play area.
-    const vx = camera.viewX | 0;
-    const vy = camera.viewY | 0;
-    const w  = Math.max(64, camera.viewW | 0);
-    const h  = Math.max(64, camera.viewH | 0);
-    this._resizePool(w, h);
     const indoors = isWeatherSheltered(world.playerIndoors, world.lastRegionKind);
     const local=field?.active&&field.roofs.size>0;
     const exposureTarget = indoors && !local ? 0 : 1;
@@ -267,6 +279,20 @@ export class Weather {
       this._nextFlashAt = null;
     }
 
+    // The full-screen 3D view still needs rain history, wind and thunder.
+    // Stop only the hidden PIXI particle work. Retain the pool so switching
+    // back to the world does not require allocations or a fresh downpour.
+    if (this._isObscured?.()) {
+      if (!this._idlePainted) { this._gfx.clear(); this._idlePainted = true; }
+      return;
+    }
+    this._idlePainted = false;
+    // Weather is attached to the full window. Paint inside the game only.
+    const vx = camera.viewX | 0;
+    const vy = camera.viewY | 0;
+    const w  = Math.max(64, camera.viewW | 0);
+    const h  = Math.max(64, camera.viewH | 0);
+    this._resizePool(w, h);
     this._gfx.clear();
     // CUO draws particles for rain/approach/snow. Storm-brewing (3)
     // changes wind/thunder only and must not masquerade as snow.
@@ -285,11 +311,10 @@ export class Weather {
 
     // Lightning flash overlay — only inside the game viewport.
     if (hasFlash) {
-      const t = (this._flashUntil - now) / this._flashDuration;
       const flashExposure = indoors ? 0.16 : 1;
       this._gfx.rect(vx, vy, w, h).fill({
         color: this._flashColor,
-        alpha: this._flashAlpha * t * flashExposure,
+        alpha: flash * flashExposure,
       });
     }
 

@@ -1,6 +1,8 @@
 // Sleeping AI only needs the 24/48 tile bands. Build the inverse query once
 // per pulse: each online player touches at most nine 64x64 cells, each NPC
 // then looks up a single cell. The square is a broad phase only.
+import { inWorldLayer } from './visibility.js';
+
 const RADIUS = 48;
 const CELL_BITS = 6;
 const key = (map, x, y) => ((map & 15) << 20) | ((x & 1023) << 10) | (y & 1023);
@@ -29,7 +31,7 @@ export function playerBand(cells, mob) {
   if (!candidates) return Infinity;
   let band = Infinity;
   for (const player of candidates) {
-    if (!player.client || player.map !== mob.map) continue;
+    if (!player.client || player.map !== mob.map || !inWorldLayer(player, mob)) continue;
     const distance = Math.max(Math.abs(player.x - mob.x), Math.abs(player.y - mob.y));
     if (distance <= 24) return 24;
     if (distance <= RADIUS) band = RADIUS;

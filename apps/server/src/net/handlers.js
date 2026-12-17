@@ -1,4 +1,5 @@
 // Login/gameplay opcode handlers, each gated by NetState.stage.
+import { handlePlayerMapPin, openPlayerMap } from '../systems/player-charts.js';
 import {
   PacketReader,
   serverList,
@@ -272,6 +273,9 @@ export function buildHandlers() {
     0x3B: handleBuyRequest,
     0x9F: handleSellReply,
     0x66: handleBookPagesInbound,
+    0x56: (state, pkt) => {
+      if (state.stage === Stage.InWorld) handlePlayerMapPin(state, pkt);
+    },
     0x93: handleBookHeaderInbound,
     0xD4: handleBookHeaderInbound,
     0x72: handleWarmodeReq,
@@ -4074,6 +4078,8 @@ function handleUseSerial(state, serial) {
   }
   serial >>>= 0;
   if (state._island?.use(serial)) return;
+  if (serial >= 0x40000000 && openPlayerMap(state, serial, chart =>
+    sendNodeUOFeature(state, { feature: 'world.annotations', payload: { operation: 'read', chart } }))) return;
   trace('use', `net#${state.id} target=0x${serial.toString(16)}`);
 
   // Double-click on a mobile.
@@ -6409,15 +6415,14 @@ export const combat = {
       serial: mob.serial, current: mob.hp, max: mob.hpMax ?? 50,
     });
     const dmg = damagePacket({ serial: mob.serial, amount });
+    const feedback = { target: mob, source: attacker, amount, damageType: damageTypeName, impact: damageOptions.impact };
     for (const c of nearbyClients(world, mob, mob, MAX_UPDATE_RANGE)) {
       if (!inRange(c, mob, clientUpdateRange(c.client))) continue;
-      if (!trySendNodeUOCombatDamage(c.client, { target: mob, source: attacker, amount, damageType: damageTypeName })) {
+      if (!trySendNodeUOCombatDamage(c.client, feedback)) {
         c.client.send(dmg); c.client.send(hp);
       }
     }
-    if (mob.client && !trySendNodeUOCombatDamage(mob.client, {
-      target: mob, source: attacker, amount, damageType: damageTypeName,
-    })) mob.client.send(hp);
+    if (mob.client && !trySendNodeUOCombatDamage(mob.client, feedback)) mob.client.send(hp);
     // ServUO `Mobile.OnDamage` calls `Kill()` from inside the Hits
     // setter whenever HP drops to ≤0. We have no setter-driven hook —
     // every call site of `combat.damage` would otherwise need to
@@ -6738,6 +6743,7 @@ export const combat = {
         return mountedRider ? [0x1A, { frameCount: 5 }] : [0x09];
       })();
       this.animate(world, mob, ...swingAnimation);
+      if (weaponRange > 1) effects.shoot(world, mob, target, mob._weapon.ammoId);
       // Play swing sound on everyone nearby. Sound 0x23B is ServUO's
       // unarmed/sword swing. Miss and hit below add their own variants.
       this.playSoundNear(world, mob, 0x23B);
@@ -6785,7 +6791,8 @@ export const combat = {
         }
         continue;
       }
-      let dmg = rollDamage(mob, target);
+      const impact = {};
+      let dmg = rollDamage(mob, target, Math.random, mob, impact);
       // AOS on-hit weapon-attribute procs — Splintering / HLD / HLA /
       // Velocity / DamageEater. Bonus damage from Velocity stacks
       // before the damage() call so the floating number / death-credit
@@ -6845,7 +6852,7 @@ export const combat = {
       // attacker parameter, so the PHASE DM young-PK guard and PHASE DX
       // stealth-break-on-attack hook never fired during real combat —
       // they only ran for spell damage paths that happened to pass it.
-      const appliedDamage = this.damage(world, target, dmg, mob) | 0;
+      const appliedDamage = this.damage(world, target, dmg, mob, {source: mob, impact}) | 0;
       if (appliedDamage > 0) {
         world.events?.emit?.('combat:hit', {
           attacker: mob,

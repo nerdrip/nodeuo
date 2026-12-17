@@ -23,6 +23,7 @@ import { isAnimdataStaticGraphic, updateStaticAnimation } from './static-animati
 import { DoorTileIndex } from './door-tile-index.js';
 import { isOriginalsAcidPlane, isOriginalsPoolPaver, isOriginalsPoolPlane, isShorelineStatic,
   LAND_MESH_SUBDIVISIONS, SHORELINE_BACK_TILES, shorelineGround, shorelineMesh } from './water-shoreline.js';
+import { restoreCaveLand } from './cave-cut.js';
 import { indexLavaDecks, isOriginalsLavaPlane, lavaGround, lavaOverlayMesh } from './lava-overlay.js';
 import {
   assignTallStructureBounds, boundsContains as _boundsContains, createTallStructureScratch,
@@ -342,6 +343,7 @@ export class ChunkVisual {
     /** Wet static art rendered twice like CUO AnimatedWaterEffect. */
     this._water = [];
     this._wind = [];
+    this._bridgeFaces = [];
     this.floorTiles = new Map();
     this.shorelineBackBlocks = null;
     this.lavaBackBlocks = null;
@@ -737,7 +739,10 @@ export class ChunkVisual {
       // "plank-overlapping-wall" artefact at coastlines/bridge edges.
       // Bridges are navigation surfaces — they should sort with the
       // floor, not stack above neighbouring walls.
-      if (isBridge) priorityZ = it.z - 1;
+      if (isBridge) {
+        priorityZ = it.z - 1;
+        this._bridgeFaces.push({x:wx,y:wy,z:it.z,sprite:sp,bridge:true});
+      }
       sp.zIndex = depthKey(wx, wy, priorityZ, LAYER_STATIC);
       if (sp._uoWaterOverlay) sp._uoWaterOverlay.zIndex = sp.zIndex + 0.25;
       mountedStatics.push(sp);
@@ -1111,6 +1116,8 @@ export class ChunkVisual {
     this._animated.length = 0;
     this._water.length = 0;
     this._wind.length = 0;
+    this._bridgeFaces.length = 0;
+    if (this._caveHidden) restoreCaveLand(this);
     this.floorTiles.clear();
     this._tallStatics.length = 0;
     this._tallStaticsByTile.clear();

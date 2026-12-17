@@ -9,6 +9,7 @@ import {
   readOPLRequest,
 } from '@uo/protocol';
 import { NodeUOChannel, NodeUOChannelFlag, NodeUOChannelMessage } from '@uo/nodeuo-protocol';
+import { nearbyClients } from '../../world/visibility.js';
 import { sendNodeUOChannel } from './nodeuo-modern.js';
 import { canQueryMobile, queryTarget } from './query-visibility.js';
 
@@ -102,16 +103,28 @@ export const effects = {
     const usesHue = hue !== 0 || renderMode !== 0;
     const build = usesHue ? huedEffect : graphicalEffect;
     const bytes = build(params);
-    for (const m of world.mobiles.values()) {
-      if (!m.client) continue;
-      if (Math.abs(m.x - origin.x) > 24) continue;
-      if (Math.abs(m.y - origin.y) > 24) continue;
+    for (const m of nearbyClients(world, origin, null, 24)) {
       const enhanced = sendNodeUOChannel(m.client, {
         channel: NodeUOChannel.Combat, namespace: 'nodeuo.effects',
         kind: NodeUOChannelMessage.Event, flags: NodeUOChannelFlag.LossTolerant,
         payload: structuredEffect(params),
       });
       if (!enhanced) m.client.send(bytes);
+    }
+  },
+
+  // Fired after consuming ammunition, before the hit roll. Never publish
+  // a hidden archer or a target outside the observer's update range.
+  shoot(world, archer, target, ammoId) {
+    const params = {
+      kind: EffectKind.Moving, from: archer.serial, to: target.serial,
+      fromX: archer.x, fromY: archer.y, fromZ: archer.z + 10,
+      toX: target.x, toY: target.y, toZ: target.z + 8,
+      itemId: ammoId === 0x1bfb ? 0x1bfe : 0x0f42, speed: 5, duration: 0,
+    };
+    for (const m of nearbyClients(world, archer, null, 24)) {
+      if (canQueryMobile(m.client, archer) && canQueryMobile(m.client, target))
+        effects.send(m.client, params);
     }
   },
 

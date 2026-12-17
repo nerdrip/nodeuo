@@ -94,12 +94,16 @@ function sheet(registry,h,tiles,full) {
   const rows=tiles.map(t=>tuple(h,t));
   const maxFloors=registry.maxCustomFloors(h);
   const result={version:1,width:h.x2-h.x1+1,height:h.y2-h.y1+1,maxFloors,limit:registry._customLimit(h),
-    revision:h.editing.revision,rows,isolated:inspectFloorAccess(rows,maxFloors)};
+    revision:h.editing.revision,rows,isolated:inspectFloorAccess(rows,maxFloors),
+    history:registry.customHistory(h)};
   if (full) result.furnishings=roomOverlay(registry,h);
   result.shared=!!h.editing.shared;
   result.proposals=h.editing.shared?[...(h.editing.proposals??[])].filter(([serial,suggestion])=>
     registry.roleOf(h,serial)==='coowner' && suggestion.revision===h.editing.revision).map(([,s])=>structuredClone(s)):[];
-  if (full) result.styles=Object.fromEntries(FAMILIES.map(k=>[k,(registry._architect?.styles[k]??[]).map(s=>s.name)]));
+  if (full) {
+    result.styles=Object.fromEntries(FAMILIES.map(k=>[k,(registry._architect?.styles[k]??[]).map(s=>s.name)]));
+    result.materials=Object.fromEntries(FAMILIES.map(k=>[k,(registry._architect?.styles[k]??[]).map(s=>s.pieces.slice(0,16))]));
+  }
   return result;
 }
 
@@ -232,6 +236,13 @@ export function architect(registry,house,payload) {
     return {ok:true,plan:sheet(registry,house,editing.tiles,true)};
   }
   if (payload.command==='open') return {ok:true,plan:sheet(registry,house,editing.tiles,true)};
+  if (['undo','redo'].includes(payload.command)) {
+    if (payload.revision!==editing.revision) return {ok:false,message:'The design changed. Reload the plan to continue.'};
+    if (!registry._allowCustomMutation(house,0)) return {ok:false,message:'The workshop is busy. Please retry.'};
+    const changed=payload.command==='undo'?registry.undoCustom(house):registry.redoCustom(house);
+    if (!changed) return {ok:false,message:'No more edits in this direction.'};
+    return {ok:true,applied:true,plan:sheet(registry,house,editing.tiles,false)};
+  }
   if (!['preview','apply'].includes(payload.command) || !payload.change || payload.revision!==editing.revision) {
     return {ok:false,message:'The design changed. Reload the plan to continue.'};
   }

@@ -24,9 +24,9 @@ const distance = (x,y,p) => Math.max(Math.abs(x-p.x), Math.abs(y-p.y));
 function addSource(list,t,p,r) {
   if(!t?.sprite?.anchor || t.isCeilingSurface || t.isTransparent) return;
   const d=distance(t.x,t.y,p);
-  if(d<=r && (t.isRoof || t.isWall || t.height>=8 || t.sprite._lightId)) {
+  if(d<=r && (t.isRoof || t.isWall || t.height>=8 || t.sprite._lightId || t.bridge)) {
     list.push({x:t.x,y:t.y,z:t.z,roof:t.isRoof,sp:t.sprite,lease:t.sprite._uoPoolGeneration,
-      owner:t.ownerSerial || 0,d});
+      owner:t.ownerSerial || 0,bridge:t.bridge,d});
   }
 }
 
@@ -151,6 +151,7 @@ export class SurfacePass {
       if(!chunk?.ready || !chunk._active) continue;
       for(const entry of chunk._tallStatics) addSource(this.sources,entry,p,r);
       if(!water) continue;
+      if(profile.get('video.enhanced2D'))for(const t of chunk._bridgeFaces??[])addSource(this.sources,t,p,r);
       for(const t of chunk._water) {
         if(distance(t.x,t.y,p)>r || isOriginalsAcidPlane(t.id) || isShorelineStatic(t.id)
           || /lava|acid/i.test(staticEntry(assets.tiledata,t.id)?.name)) continue;
@@ -183,10 +184,11 @@ export class SurfacePass {
     const bottom=ground + (1-sp.anchor.y)*tex.height;
     // Reflections fall towards the viewer. Only the next few rows can
     // receive one, even for the tallest doors and towers.
-    for(let row=0; row<7; row++){
+    const rows = z>24 ? 10 : 7;
+    for(let row=0; row<rows; row++){
       for(let dx=Math.ceil((row-2)/2); dx<=Math.floor((row+2)/2); dx++) {
         const tile=this.surfaces.get(key(x+dx,y+row-dx));
-        if(!tile || (tile.sprite && !valid(tile)) || tile.z>z+2 || z-tile.z>32) continue;
+        if(!tile || (tile.sprite && !valid(tile)) || tile.z>z+2 || z-tile.z>48) continue;
         if(source.left>=tile.cx+tile.rx || source.left+source.width<=tile.cx-tile.rx) continue;
         source.top=ground+.78*(ground-bottom)+(z-tile.z)*7.12;
         if(source.top>=tile.cy+tile.ry || source.top+source.height<=tile.cy-tile.ry) continue;
@@ -252,7 +254,7 @@ export class SurfacePass {
       const t=b<this.moving.length && (a===this.sources.length || this.moving[b].d<=this.sources[a].d)
         ? this.moving[b++] : this.sources[a++];
       if(!t.sp.visible || !t.sp.parent || !spriteLeaseValid(t.sp,t.lease)) continue;
-      if(cast && !t.roof && shadows<tier.shadows && Math.abs(t.z-p.z)<8 && this.shadow(t,lights,shadows,now,enhanced)) shadows++;
+      if(cast && !t.roof && !t.bridge && shadows<tier.shadows && Math.abs(t.z-p.z)<8 && this.shadow(t,lights,shadows,now,enhanced)) shadows++;
       if(this.surfaces.size && count<tier.mirrors)
         count=this.project(t.sp,t.x,t.y,t.z,t.sp.x,t.sp.y-10,water?level:1,count,tier.mirrors,now);
     }
@@ -265,6 +267,12 @@ export class SurfacePass {
     const width=camera.viewW/(2*camera.zoom)+22,height=camera.viewH/(2*camera.zoom)+22;
     for(const tile of this.surfaces.values()){
       if(Math.abs(tile.cx-camera.cx)>width || Math.abs(tile.cy-camera.cy)>height || (tile.sprite && !valid(tile))) continue;
+      if(!tile.puddle && enhanced && rain && field?.active && ((tile.x^tile.y)&3)===0 && !field.covered?.(tile.x,tile.y,tile.z)) {
+        const a=(now*.0018+((tile.x*3+tile.y*17)%47)/47)%1;
+        const g=this.row(tile);
+        g.ellipse(tile.cx,tile.cy,10*a,5*a).stroke({color:0xbfddff,width:.85,alpha:.4*(1-a)});
+        if(++patches>=tier.surfaces) break;
+      }
       if(!tile.puddle && !otherLights) continue;
       const {cx,cy}=tile;
       if(tile.puddle) {

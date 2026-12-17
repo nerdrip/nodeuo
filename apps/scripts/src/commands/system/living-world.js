@@ -350,15 +350,24 @@ function open(api, state, screen, offset = 0, selected) {
 
 export default function register(api) {
   const commands = [
+    ['herald', 'herald', 'Read live dispatches and post a signed notice for the next 24 hours.'],
     ['townlife', 'town', 'Visit a merchant, see their routine, help the workshop or read market news.'],
-    ['legends', 'legends', 'Record the deeds of a keepsake or put its history on public display.'],
+    ['legends', 'legends', 'Record a keepsake, or use [legends <serial> for a worn or carried item.'],
     ['museum', 'museum', 'Browse the public gallery and memorials.'],
     ['guildchronicle', 'guild', 'Read entries shared with your guild.'],
     ['gazette', 'print', 'Print a newspaper with local news on a blank scroll.'],
   ];
   for (const [command, key, description] of commands) {
     api.commands.register({ name: command, access: 'Player', help: '[' + command + ' — ' + description,
-      run: ({ state }) => open(api, state, key) });
+      run: ({ state }, args = []) => {
+        if (key === 'herald') return api.systems.herald.open(state, api.gumps);
+        if (key !== 'legends' || !args.length) return open(api, state, key);
+        const serial = Number(args[0]);
+        const index = Number.isSafeInteger(serial) && serial > 0 && args.length === 1 && state.mobile
+          ? api.systems.livingWorld.inventory(state.mobile).findIndex(row => row.serial === serial) : -1;
+        if (index < 0) return state.sendSystemMessage('Wear or carry a non-stackable keepsake to read its history.');
+        return open(api, state, key, index);
+      } });
   }
   return () => { for (const [name] of commands) api.commands.unregister(name); };
 }

@@ -65,7 +65,36 @@ describe('AI pulse under player interest', () => {
     expect(sectors).not.toHaveBeenCalled();
     expect(old).not.toHaveBeenCalled();
     expect(online).toHaveBeenCalledTimes(9);
-    expect(ai.runtimeSnapshot().hibernating).toBe(2048 * 3);
+    // At 0s and 4s, then the next cold check is at 12s plus staggering.
+    expect(ai.runtimeSnapshot().hibernating).toBe(2048 * 2);
+  });
+
+  it('wakes on same-layer login even in the deepest sleep interval', () => {
+    const { world, spawn, ai } = setup(1);
+    const clock = vi.spyOn(Date, 'now');
+    const tick = vi.fn();
+    const mob = spawn(1000, 1000);
+    ai.registerBehavior({ name: 'watch', tick });
+    ai.attach(mob, 'watch');
+    for (const t of [1000, 5000, 14000, 31000]) {
+      clock.mockReturnValue(t);
+      ai._tickAll();
+    }
+    const binding = ai.bindings.get(mob.serial);
+    expect(binding.nextEligibleAt).toBeGreaterThanOrEqual(63000);
+    const observer = spawn(1002, 1002);
+    observer.client = { send() {} };
+    observer.nodeUOWorldLayer = 'private';
+    world.markMobileOnline(observer);
+    expect(playerBand(playerCells(world), mob)).toBe(Infinity);
+    ai._tickAll();
+    expect(tick).not.toHaveBeenCalled();
+    world.markMobileOffline(observer);
+    delete observer.nodeUOWorldLayer;
+    world.markMobileOnline(observer);
+    ai._tickAll();
+    expect(tick).toHaveBeenCalledOnce();
+    expect(binding.sleepDepth).toBe(0);
   });
 
   it('rechecks cached targets for death, disconnect, hostility and map changes', () => {
@@ -117,6 +146,34 @@ describe('AI pulse under player interest', () => {
     ai._tickAll();
     expect(ai.bindings.get(guard.serial).state.currentTargetSerial).toBe(players[2].serial);
     expect(all).not.toHaveBeenCalled();
+  });
+
+  it('keeps faction guards behind collision and drops hidden, neutral or converted opponents', () => {
+    const { world, ai, spawn, players } = setup(3);
+    const damage = vi.fn();
+    registerGuards({ world, ai, combat: { damage } });
+    const guard = spawn(59, 63);
+    guard.faction = 'ally';
+    players[1].faction = 'rival';
+    players[2].faction = 'rival';
+    players[2].nodeUOWorldLayer = 'private';
+    const step = vi.spyOn(ai, 'stepMobile').mockReturnValue(false);
+    vi.spyOn(ai, 'findPath').mockReturnValue(null);
+    ai.attach(guard, 'faction-guard');
+    const state = ai.bindings.get(guard.serial).state;
+    const tick = now => ai.behaviors.get('faction-guard').tick({ world, now }, guard, state);
+    tick(5000);
+    expect(state.currentTargetSerial).toBe(players[1].serial);
+    expect(step).toHaveBeenCalled();
+    expect(guard.x).toBe(59);
+    players[1].hidden = true;
+    tick(6000);
+    expect(state.currentTargetSerial).toBe(0);
+    players[1].hidden = false;
+    players[1].faction = 'ally';
+    tick(7000);
+    expect(state.currentTargetSerial).toBe(0);
+    expect(damage).not.toHaveBeenCalled();
   });
 
   it('keeps the latest 256 pulse timings and names the slowest behavior of an overrun', () => {

@@ -230,7 +230,10 @@ export class World {
     const wasOnline = this._onlineMobiles.has(mob.serial >>> 0);
     this._onlineMobiles.add(mob.serial >>> 0);
     this.sectors?.markMobileOnline?.(mob);
-    if (!wasOnline) this._spawner?.activateNear?.(mob, 64);
+    if (!wasOnline) {
+      this._ai?.wakeNear?.(mob, 48);
+      this._spawner?.activateNear?.(mob, 64);
+    }
     this.subscribeMobile('region', mob);
     this.subscribeMobile('weather', mob);
   }

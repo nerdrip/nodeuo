@@ -39,6 +39,13 @@ test(
   'server',
   2,
   'server-production.test.js',
+  'combat-feedback.test.js',
+  'iron-road.test.js',
+  'living-frontier.test.js',
+  'player-charts.test.js',
+  'world-inspector.test.js',
+  'architect.test.js',
+  'spell-composer.test.js',
   'world-boot-recovery.test.js',
   'admin-server.test.js',
   'admin-workbench-rendering.test.js',
@@ -55,6 +62,7 @@ test(
     ' ',
   ),
 );
+add('Save and population rehearsals', node, ['--test', 'tools/audit/shard-readiness.test.mjs']);
 script('Interrupted write and recovery', 'recovery-drill');
 script('TCP, WebSocket and negotiated clients', 'mixed-shard', '--groups', '1', '--rounds', '4');
 script('Event editor', 'admin-director-browser');

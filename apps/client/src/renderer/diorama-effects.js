@@ -6,6 +6,7 @@ import { family } from './diorama-species.js';
 import { dragonMouth } from './diorama-bestiary.js';
 import { spellInk, paintSignature, paintBreath, addBurst } from './diorama-sorcery.js';
 import { paintBolt, paintStorm, paintSwing, paintContact, pathPoint } from './diorama-impact.js';
+import { GUARD_CONTACT_MS, GUARD_MS } from './diorama-contact.js';
 import { swingStyle } from './diorama-action.js';
 import { choreography } from './diorama-choreography.js';
 import { mobilePosition } from './diorama-walk.js';
@@ -230,7 +231,7 @@ export function createDioramaEffects(world, events = bus, stage = null) {
       const kind = actions.animation(e);
       if (kind === 'block') {
         const p = point(e.serial);
-        add('guard', p, p, 'swing', 378, { follow: e.serial });
+        add('guard', p, p, 'swing', GUARD_MS - GUARD_CONTACT_MS, { follow: e.serial, delay: GUARD_CONTACT_MS });
       }
       if (kind === 'attack') melee(e.serial, e.serial === world.player?.serial ? attackTarget : 0, e.action);
       if (e.serial !== world.player?.serial) return;

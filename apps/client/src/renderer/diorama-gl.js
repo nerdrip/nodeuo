@@ -520,7 +520,8 @@ export function mountMesh(canvas, onMaterials = () => {}, atlas, pack, vistaSour
       // A low prevailing breeze eases into weather arriving from a front.
       const wx = view.climate?.windX ?? 0,
         wz = view.climate?.windY ?? 0;
-      const base = Math.max(0, 1 - Math.hypot(wx, wz));
+      const base = view.climate?.sharedWeather && view.climate?.windX != null
+        ? 0 : Math.max(0, 1 - Math.hypot(wx, wz));
       const bx = 0.91 * base + wx,
         bz = 0.414 * base + wz;
       const gust = view.still ? 0 : 0.45 + rain + storm + snow * 0.38;
@@ -535,7 +536,8 @@ export function mountMesh(canvas, onMaterials = () => {}, atlas, pack, vistaSour
         view.flashes && !view.still
           ? Math.max(
               view.fxFlash ?? 0,
-              storm > 0.7 ? Math.max(0, 1 - Math.abs((time % 14700) - 8400) / 360) * 0.38 : 0,
+              !view.climate?.sharedWeather && storm > 0.7
+                ? Math.max(0, 1 - Math.abs((time % 14700) - 8400) / 360) * 0.38 : 0,
             )
           : 0;
       const values = [rain, snow, haze, sunset];

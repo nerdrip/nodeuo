@@ -36,6 +36,9 @@ import { bus } from '../../core/event-bus.js';
 import { world } from '../../world/world.js';
 import { calculateVirtualWindow } from '../../shared/virtual-list.js';
 import { tooltips } from '../../managers/tooltip-manager.js';
+import { wearable } from '../../managers/field-outfits.js';
+import { assets } from '../../assets/asset-manager.js';
+import { staticEntry } from '../../shared/tiledata.js';
 
 // CUO ShopGump frame dimensions. Both panes are 283 wide but the right
 // (basket) pane is 248 tall vs the left's 307 — the difference accounts
@@ -278,6 +281,18 @@ class BaseShopGump extends Gump {
     };
     this.add(favorites);
     this._favoritesButton = favorites;
+    if (!this.isSell && this.items.some(it => wearable(staticEntry(assets.tiledata, it.itemId)?.layer))) {
+      const sample = new Button({ width: 56, height: 28, appearance: 'originals', flat: true,
+        label: 'Try on', action: ButtonAction.Activate });
+      sample.setPosition(252, 0);
+      sample.onClick = () => {
+        this._tryMode = !this._tryMode;
+        sample.selected = this._tryMode;
+        sample.setLabel(this._tryMode ? 'Done' : 'Try on');
+        if (this._tryMode) bus.emit('chat:system', { text: 'Choose a wearable item to preview. Click Done to resume shopping.' });
+      };
+      this.add(sample);
+    }
 
     const qtyLabel = new Label('Qty', { fontSize: 14, fontWeight: 700, stroke: 'contrast' });
     qtyLabel.setPosition(LEFT_W + GAP + 24, 4);
@@ -359,9 +374,13 @@ class BaseShopGump extends Gump {
       const it = items[index];
       const row = this._stockRowPool.pop() ?? new ShopRow(it, this._left.contentWidth, this._rowHeight);
       row.update(it,
-        (e) => this._addToBasket(it, e?.shiftKey || e?.shift ? 5 : 1),
+        (e) => {
+          if (!this._tryMode) return this._addToBasket(it, e?.shiftKey || e?.shift ? 5 : 1);
+          if (wearable(staticEntry(assets.tiledata, it.itemId)?.layer)) bus.emit('ui:fitting-room', { shop: it });
+          else bus.emit('chat:system', { text: 'Choose a wearable item to preview.' });
+        },
         () => this._toggleFavorite(it),
-        () => this._setBasketQuantity(it, it.amount ?? 1));
+        () => { if (!this._tryMode) this._setBasketQuantity(it, it.amount ?? 1); });
       row.setPosition(0, index * (this._rowHeight + 2));
       if (!row.parent) this._left.add(row);
       this._stockRows.push(row);

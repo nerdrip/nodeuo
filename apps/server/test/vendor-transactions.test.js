@@ -31,7 +31,7 @@ function shop(restored = true, vendorKind = 'provisioner') {
   let vendor;
   const commands = new Map();
   const api = {
-    world, items, game: createScriptGameApi({ world }),
+    world, events:world.events, items, game: createScriptGameApi({ world }),
     itemTypes: { resolve: resolveItemType },
     commands: { register: c => commands.set(c.name, c), unregister: c => commands.delete(c) },
     vendors: { register: binding => { vendor = binding; } },
@@ -45,6 +45,20 @@ function shop(restored = true, vendorKind = 'provisioner') {
 }
 
 describe('NPC trade after spawn and reload', () => {
+  it('sells individual sheets for tradable player charts', () => {
+    const { state, buyer, world, vendor, put, api } = shop(true, 'cartographer');
+    const row = vendor.listStock().find(entry => entry.itemId === 0x14eb);
+    put({ itemId: 0x0eed, amount: 100 });
+    vendor.onBuy(state, [{ serial: row.serial, amount: 2 }]);
+    const pack = api.game.inventory.findBackpack(buyer);
+    const paper = [...items.childrenOf(world, pack.serial)].filter(item => item.definitionId === 'cartographer-paper');
+    expect(paper).toHaveLength(2);
+    for (const sheet of paper) {
+      expect(sheet.amount).toBe(1);
+      expect(sheet.accountBound).toBeFalsy();
+    }
+    expect(items.totalGold(world, pack.serial)).toBe(100 - 2 * row.price);
+  });
   it.each([['mage', 'reagent-mandrake'], ['herbalist', 'MandrakeRoot']])(
     'accepts five real mandrakes bought from a %s for the Mad Scientist and leaves lookalikes alone',
     (kind, definitionId) => {
@@ -118,6 +132,8 @@ describe('NPC trade after spawn and reload', () => {
     const soldOut = stock('scroll of magic');
     const bandage = stock('bandage');
     const npc = world.mobiles.get(vendor.vendorSerial);
+    const trades=[];
+    world.events.on('vendor:trade',({gold,type})=>trades.push({gold,type}));
     npc._haggledBy = new Map([[buyer.serial, { pct: 0.1, expiresAt: Date.now() + 10_000 }]]);
     soldOut.currentStock = 0;
     const gold = put({ itemId: 0x0EED, amount: 40 });
@@ -126,6 +142,7 @@ describe('NPC trade after spawn and reload', () => {
     expect(npc._haggledBy.has(buyer.serial)).toBe(true);
     vendor.onBuy(state, [{ serial: soldOut.serial, amount: 1 }, { serial: bandage.serial, amount: 5 }]);
     expect(gold.amount).toBe(31);
+    expect(trades).toEqual([{type:'buy',gold:9}]);
     expect(npc._haggledBy.has(buyer.serial)).toBe(false);
     expect([...world.items.values()].find(i => i.definitionId === 'bandage'))
       .toMatchObject({ amount: 5, itemId: 0x0E21, script: 'bandage' });
@@ -155,6 +172,8 @@ describe('NPC trade after spawn and reload', () => {
 
   it('sells once for the quoted price and retains full containers and bound items', () => {
     const { state, vendor, stock, put, world } = shop();
+    const trades=[];
+    world.events.on('vendor:trade',({gold,type})=>trades.push({gold,type}));
     const { itemId } = stock('bandage');
     const price = vendor.listSellable().find(row => row.itemId === itemId).price;
     const bound = put({ itemId, accountBound: true });
@@ -162,6 +181,7 @@ describe('NPC trade after spawn and reload', () => {
     put({ parent: filled.serial, itemId: 1 });
     const goods = put({ itemId, amount: 4 });
     vendor.onSell(state, [bound, filled, goods, goods].map(({ serial }) => ({ serial, amount: 2 })));
+    expect(trades).toEqual([{type:'sell',gold:2*price}]);
     expect(world.items.has(bound.serial)).toBe(true);
     expect(world.items.has(filled.serial)).toBe(true);
     expect(goods.amount).toBe(2);

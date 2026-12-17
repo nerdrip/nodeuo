@@ -4,6 +4,7 @@ import { unnamedArt } from './diorama-relief.js';
 import { sampleFigure, swatch } from './diorama-life.js';
 import { bindEquipment } from './diorama-hand-model.js';
 import { localExhibit } from './diorama-exhibits.js';
+import { cutPassages, uncutLand } from './diorama-caverns.js';
 export { buildDiorama } from './diorama-mesh.js';
 
 export function samplePeople(scene, world, assets, origin, now, activePoseFor, maxOthers = 79, focus = 0) {
@@ -105,7 +106,8 @@ export function sampleNeighbourhood(
   const ox = p.x | 0,
     oz = p.y | 0,
     map = world.mapId;
-  const height = assets.landAt(ox, oz, map)?.z ?? p.z ?? 0;
+  const surface = assets.landAt(ox, oz, map)?.z ?? p.z ?? 0;
+  const height = surface - p.z >= 16 ? p.z : surface;
   const ground = [],
     objects = [],
     houses = [];
@@ -124,7 +126,8 @@ export function sampleNeighbourhood(
       if (reuse) {
         const i = x + ox - reuse.ox + half,
           j = z + oz - reuse.oz + half;
-        const old = i >= 0 && i < side && j >= 0 && j < side && reuse.ground[i * side + j];
+        let old = i >= 0 && i < side && j >= 0 && j < side && reuse.ground[i * side + j];
+        if (reuse.tunnels && old) old = uncutLand(old);
         if (old?.known) {
           landHits++;
           ground.push(
@@ -237,8 +240,11 @@ export function sampleNeighbourhood(
     if (entries == null) gaps++;
     for (const a of entries ?? []) add(a.id, cx * 8 + a.x, cz * 8 + a.y, a.z, a.hue);
   }
+  const tunnels = cutPassages(ground, objects, half, y(p.z));
   return {
     ...origin,
+    sampleZ: p.z,
+    ...tunnels,
     truncated,
     objects,
     people: includePeople ? samplePeople(scene, world, assets, origin) : [],
@@ -247,6 +253,7 @@ export function sampleNeighbourhood(
     gaps,
     missingLand,
     underground:
+      tunnels.insideTunnel ||
       world.lastRegionKind === 'dungeon' ||
       world.lastRegionKind === 'crypt' ||
       ground.some((t) => t.x === 0 && t.z === 0 && t.name === 'cave') ||

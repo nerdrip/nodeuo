@@ -28,7 +28,12 @@ dialog.architect-table{
 .architect-table :is(aside,section){padding:18px;min-width:0}
 .architect-table aside{border-left:1px solid var(--edge);background:#0b152060}
 .architect-table .at-top,.architect-table .at-readout{justify-content:space-between}
-.architect-table .at-top>div{display:flex;gap:5px}
+.architect-table .at-top>div{display:flex;flex-wrap:wrap;gap:5px}
+.architect-table canvas.at-orbit{cursor:grab}
+.architect-table canvas.at-orbit:active{cursor:grabbing}
+.architect-table input[name=price]{width:110px}
+.architect-table .at-kits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.architect-table .at-kits button{background:#15302f;color:var(--mint);font-size:13px}
 .architect-table canvas{display:block;width:100%;height:auto;margin:12px 0;border-radius:7px;border:1px solid var(--edge);touch-action:none;cursor:crosshair;outline-offset:1px}
 .architect-table .at-readout,.architect-table label{color:var(--gold);font-variant-numeric:tabular-nums}
 .architect-table .at-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}

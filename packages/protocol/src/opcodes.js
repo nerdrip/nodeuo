@@ -53,6 +53,7 @@ export const INCOMING_OPCODES = Object.freeze({
   0x3B: { opcode: 0x3B, size: VAR, ingame: true,  name: 'VendorBuyReply' },
   0x47: { opcode: 0x47, size: 11,  ingame: true,  name: 'NewTerrain' },
   0x48: { opcode: 0x48, size: 73,  ingame: true,  name: 'NewAnimData' },
+  0x56: { opcode: 0x56, size: 11,  ingame: true,  name: 'MapCommand' },
   0x58: { opcode: 0x58, size: 106, ingame: true,  name: 'NewRegion' },
   0x5D: { opcode: 0x5D, size: 73,  ingame: false, name: 'PlayCharacter' },
   0x61: { opcode: 0x61, size: 9,   ingame: true,  name: 'DeleteStatic' },

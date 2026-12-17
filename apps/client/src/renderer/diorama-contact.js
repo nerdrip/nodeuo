@@ -99,6 +99,22 @@ export function contactSide(serial, amount) {
   return (serial ^ Math.floor(amount)) & 1 ? 1 : -1;
 }
 
+// Hold the guard just long enough for the hand to cover the chest before
+// the impact lands. One timeline drives the camera, world rig and sparks.
+export const GUARD_MS = 445;
+export const GUARD_CONTACT_MS = 119;
+export function guardSide(actor) {
+  const left = actor?.gear?.[2];
+  return actor?.gear?.[1] && (!left || /lantern|book|torch/i.test(left.name)) ? 1 : -1;
+}
+export function guardYield(actor, phase) {
+  const u = (phase * GUARD_MS - GUARD_CONTACT_MS) / 230;
+  if (!(u > 0 && u < 1)) return 0;
+  const item = actor?.gear?.[guardSide(actor) > 0 ? 1 : 2];
+  const hardness = contactProfile(actor, true, item).hardness;
+  return contactResponse(u, 1, hardness);
+}
+
 // A compact attack and a smaller counter-motion. Hard surfaces settle
 // faster. Preserve the existing head animation and world-space root.
 export function contactResponse(u, amount, hardness) {

@@ -167,7 +167,8 @@ function dispatchChannel(message) {
         target.hp = Math.max(0, Number(p.hp) | 0);
         target.hpMax = Math.max(1, Number(p.hpMax) | 0);
         const info = { serial: target.serial, source: p.source >>> 0, amount: p.amount | 0,
-          current: target.hp, max: target.hpMax, damageType: p.damageType, at: p.at };
+          current: target.hp, max: target.hpMax, damageType: p.damageType, at: p.at,
+          critical: p.critical === true, resisted: p.resisted === true, bleed: p.bleed === true };
         bus.emit('mobile:hp', info);
         bus.emit('combat:damage', info);
         bus.emit('damage:apply', info);
@@ -774,8 +775,16 @@ export function handleNodeUOJsonMessage(net, message) {
     return true;
   }
   if (message.feature === 'world.annotations') {
+    if (payload.operation === 'read' && payload.chart) {
+      bus.emit('world:chart', payload.chart);
+      return true;
+    }
+    if (!Array.isArray(payload.annotations)) return true;
     const scopeKey = `${payload.scope ?? 'personal'}:${payload.scopeId ?? ''}`;
     world.worldAnnotationScopes ??= new Map();
+    for (const key of world.worldAnnotationScopes.keys()) {
+      if (key !== scopeKey && key.startsWith((payload.scope ?? 'personal') + ':')) world.worldAnnotationScopes.delete(key);
+    }
     world.worldAnnotationScopes.set(scopeKey, payload);
     world.worldAnnotations = {
       revision: Math.max(0, ...[...world.worldAnnotationScopes.values()]

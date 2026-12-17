@@ -2,6 +2,24 @@
 
 Open **Field** on the game toolbar or press **Alt+Shift+2** while the game has keyboard focus. Under **View**, select **Enhanced**. The same switch is in **Options → Graphics → Enhanced 2D**. Classic is the default. The kit, its HUD layouts, outfit manager and photo mode work independently of the rendering switch.
 
+## Pack, outfits and shop previews
+
+Open **Field → Outfits**, save the current outfit, then choose **Pack → Open bag**. Open a nested pouch or a bank box to load its contents. Search by name, bag, outfit, private note or serial. Narrow the scope to the backpack, equipped items or currently open containers. **Sets** shows pieces from saved outfits. Stars use the same favorite and lift protection as the Folio. Sorting affects this list only. Free placement inside each bag is preserved.
+
+Select an item to see its properties against the worn piece. **Compare** holds the first selection while you choose another. Only numeric properties supplied by the shard can be compared. External containers allow inspection. Equipping always checks your own backpack. **Try on** opens the local fitting room. In a shop that stocks wearables, click **Try on**, then a stock row. The sample never enters the basket or equipment queue. Close the preview and click **Done** to resume shopping.
+
+On NodeUO, **History** opens the selected keepsake directly. On a classic client connected to NodeUO, use `[legends <serial>` for a non-stackable item you wear or carry. The server verifies possession again before opening the history.
+
+## World Map and paper charts
+
+1. In **World Map**, right-click a location or choose **Mark center**. Name a landmark, ore vein, timber stand, harbor, danger or treasure and choose a color. **Notes** locates or removes saved markers.
+2. Select **Draw ink**, drag over the map, then choose **Finish ink** to resume panning. **Undo ink** removes the latest local stroke. Use **Start route**, click waypoints and choose **Save route**. These paths never trigger movement.
+3. On NodeUO, **Share path** sends the route or most recent stroke to your character, party or guild. Personal and guild notes survive a restart. Party notes last for the party session. Shared paths support up to 96 points. The server checks facet bounds, membership and edit rights.
+4. For a tradable chart, buy a blank map from a cartographer. For private practice type `[map` in chat, then close the blank sheet without adding pins. **Copy chart** writes your current facet's local markers, route and ink to an empty sheet in your backpack. Purchased paper takes priority. Each sheet holds up to 32 markers, 50 route points and 12 strokes. Review the counts and title before clicking **Inscribe**. This seals the chart. The practice sheet stays on your account.
+5. Double-click a completed chart in your pack. **Hide chart** removes its read-only overlay. Classic clients receive the regular map packet, up to 50 projected pins and a journal description of landmarks. Editable blank sheets use standard map commands. The chat forms `[map pin add 12 34 Gate`, `[map pin del 0` and `[map pin clear` remain available. Coordinates on a blank sheet range from 0 to 319.
+
+For a disposable browser check run `node tools/audit/enhanced-2d-browser.mjs --atlas`. Add `--originals` for the optional graphics pack. Screenshots are written under `artifacts/atlas-pack/`.
+
 ## Try it in game
 
 1. Walk through a busy market. Labels reserve space above speakers and around visible health bars. The selected character and your own name take priority. Lower-priority names that cannot fit within a short distance of the speaker temporarily disappear.

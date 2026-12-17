@@ -340,7 +340,7 @@ export function decodeNewMapMessage(pkt) {
   const x1 = r.readU16(); const y1 = r.readU16();
   const x2 = r.readU16(); const y2 = r.readU16();
   const width = r.readU16(); const height = r.readU16();
-  const facet = r.remaining > 0 ? r.readU8() : 0;
+  const facet = r.remaining >= 2 ? r.readU16() : r.remaining > 0 ? r.readU8() : 0;
   return { serial, gumpItemId, x1, y1, x2, y2, width, height, facet };
 }
 

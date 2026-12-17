@@ -17,6 +17,18 @@ function setup() {
 }
 
 describe('architect drafting table',()=>{
+  it('guards in-table undo and redo with the active draft revision',()=>{
+    const {plan}=setup();
+    const first=plan(null,'open').plan;
+    expect(first.materials.walls[0]).toContain(10);
+    expect(first.history.canUndo).toBe(false);
+    const a=plan(room);
+    expect(plan(null,'undo',first.revision).ok).toBe(false);
+    const undo=plan(null,'undo');
+    expect(undo).toMatchObject({ok:true,applied:true,plan:{rows:[],history:{canRedo:true}}});
+    expect(plan(null,'redo',a.plan.revision).ok).toBe(false);
+    expect(plan(null,'redo').plan.rows).toEqual(a.plan.rows);
+  });
   it('uses the real catalogue including supplementary support rows and one undo for an entire building',()=>{
     const {plan,h,registry}=setup();
     expect(registry.customPieceKind(1657)).toBe('door');

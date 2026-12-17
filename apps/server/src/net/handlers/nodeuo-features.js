@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { inscribeChart, validMapPath, validMapPoint } from '../../systems/player-charts.js';
 import {
   NodeUOHouseToolsMessage,
   NodeUONpcDialogMessage,
@@ -24,7 +25,7 @@ import { cleanupNodeUOWave7State, handleNodeUOWave7Feature } from './nodeuo-wave
 const partyMarkers = new Map();
 const partyPings = new Map();
 const housePresence = new Map();
-const worldAnnotations = new Map();
+const partyAnnotations = new WeakMap();
 const worldEvents = [];
 let nextWorldEventCursor = 0;
 const MAX_WORLD_EVENTS = 1024;
@@ -230,12 +231,21 @@ function publishAnnotations(state, resolved, records) {
 }
 
 function handleWorldAnnotations(state, operation, payload) {
+  const world = state.ctx?.world;
+  if (!world || !state.mobile?.serial) return { ok: false, error: 'Enter the world first.' };
+  if (operation === 'inscribe') return inscribeChart(state, payload.annotation);
   const resolved = annotationScope(state, String(payload.scope ?? 'personal').toLowerCase());
   if (resolved.error) return { ok: false, error: resolved.error };
-  const scopeKey = `${resolved.scope}:${resolved.id}`;
+  // Party records live only as long as that party. Personal and guild
+  // records belong to this world, including when a lab shares the process.
+  const worldAnnotations = resolved.party ? partyAnnotations : (world._atlasNotes ??= new Map());
+  const scopeKey = resolved.party ?? `${resolved.scope}:${resolved.id}`;
   const records = worldAnnotations.get(scopeKey) ?? new Map();
-  worldAnnotations.set(scopeKey, records);
-  while (worldAnnotations.size > 10_000) worldAnnotations.delete(worldAnnotations.keys().next().value);
+  const commit = () => {
+    if (records.size) worldAnnotations.set(scopeKey, records);
+    else worldAnnotations.delete(scopeKey);
+    if (!resolved.party) world.mutationJournal?.markMetaDirty?.();
+  };
   cleanAnnotations(records);
   if (!operation || operation === 'list') return { ok: true, ...publishAnnotations(state, resolved, records) };
   const source = payload.annotation ?? payload;
@@ -249,6 +259,7 @@ function handleWorldAnnotations(state, operation, payload) {
       return { ok: false, error: 'only the creator, group leader, or staff can remove this annotation' };
     }
     records.delete(id);
+    commit();
     return { ok: true, removed: id, ...publishAnnotations(state, resolved, records) };
   }
   if (!['upsert', 'publish', 'update'].includes(operation)) {
@@ -260,12 +271,18 @@ function handleWorldAnnotations(state, operation, payload) {
   const x = Number(source.x ?? existing?.x);
   const y = Number(source.y ?? existing?.y);
   const map = Number(source.map ?? source.facet ?? existing?.map ?? state.mobile?.map);
-  if (![x, y, map].every(Number.isFinite)) return { ok: false, error: 'valid annotation location required' };
+  if (!validMapPoint(map, x, y)) return { ok: false, error: 'Choose a location on the selected facet.' };
+  const kind = String(source.kind ?? existing?.kind ?? 'note').slice(0, 32);
+  const path = source.points ?? existing?.points;
+  if (kind === 'route' || kind === 'ink') {
+    if (!validMapPath(map, path)) return { ok: false, error: 'Choose 2–96 points on the same facet.' };
+  } else if (source.points != null) return { ok: false, error: 'Only paths can have points.' };
+  if (!existing && records.size >= 256) return { ok: false, error: 'Remove an old annotation before adding another.' };
   const now = Date.now();
   const ttlMs = Math.max(0, Math.min(30 * 24 * 60 * 60_000, Number(source.ttlMs) | 0));
-  records.set(id, {
+  const record = {
     id, scope: resolved.scope,
-    kind: String(source.kind ?? existing?.kind ?? 'note').slice(0, 32),
+    kind, ...((kind === 'route' || kind === 'ink') ? { points: path.map(p => ({ x: p.x, y: p.y })) } : {}),
     label: String(source.label ?? existing?.label ?? '').slice(0, 160),
     description: String(source.description ?? existing?.description ?? '').slice(0, 1000),
     x: Math.max(0, Math.min(0xffff, x | 0)), y: Math.max(0, Math.min(0xffff, y | 0)),
@@ -274,8 +291,12 @@ function handleWorldAnnotations(state, operation, payload) {
     color: Number(source.color ?? existing?.color) & 0xffffff,
     createdBy: existing?.createdBy ?? actor, createdAt: existing?.createdAt ?? now,
     updatedBy: actor, updatedAt: now, expiresAt: ttlMs ? now + ttlMs : null,
-  });
-  cleanAnnotations(records);
+  };
+  let bytes = Buffer.byteLength(JSON.stringify(record));
+  for (const [otherId, other] of records) if (otherId !== id) bytes += Buffer.byteLength(JSON.stringify(other));
+  if (bytes > 192 * 1024) return { ok: false, error: 'This atlas is full. Remove an old annotation.' };
+  records.set(id, record);
+  commit();
   return { ok: true, id, ...publishAnnotations(state, resolved, records) };
 }
 

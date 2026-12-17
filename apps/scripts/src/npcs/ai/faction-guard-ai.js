@@ -1,5 +1,6 @@
 import { mobileBySerial } from '../../_entities.js';
 import { onlineMobiles } from '../../_spatial.js';
+import { approach, direction, distance, eligible, face, step, visible } from './_pursuit.js';
 // Faction Guard AI — ServUO `Mobiles/AI/FactionGuard.cs` + faction
 // stronghold guards.
 //
@@ -41,15 +42,14 @@ export default function register(api) {
       const myFaction = mob.faction;
       if (!myFaction) return;                  // not tagged → idle
 
-      // Drop stale target.
+      // Recheck faction membership, line of sight and online status even
+      // during a swing cooldown. A cached serial grants no targeting rights.
+      const enemy = other => other?.client && other.faction && other.faction !== myFaction
+        && eligible(api, mob, other) && visible(api, mob, other);
       let target = state.currentTargetSerial
-        ? mobileBySerial({ world: ctx.world }, state.currentTargetSerial)
+        ? mobileBySerial(ctx.world, state.currentTargetSerial)
         : null;
-      if (target && (
-        (target.hp ?? 0) <= 0 ||
-        target.map !== mob.map ||
-        Math.max(Math.abs(target.x - mob.x), Math.abs(target.y - mob.y)) > ENGAGE_RANGE
-      )) {
+      if (!target || distance(target, mob) > ENGAGE_RANGE || !enemy(target)) {
         target = null;
         state.currentTargetSerial = 0;
       }
@@ -57,14 +57,10 @@ export default function register(api) {
       // Scan for a new target if needed.
       if (!target) {
         let best = null; let bestDist = ENGAGE_RANGE + 1;
-        for (const cand of onlineMobiles({ world: ctx.world })) {
-          if (cand === mob) continue;
-          if (cand.map !== mob.map) continue;
-          if ((cand.hp ?? 0) <= 0) continue;
-          if (cand.faction === myFaction) continue;
-          const d = Math.max(Math.abs(cand.x - mob.x), Math.abs(cand.y - mob.y));
-          if (d > ENGAGE_RANGE) continue;
-          if (d < bestDist) { bestDist = d; best = cand; }
+        if (api.ai.nearestOnline) best = api.ai.nearestOnline(mob, ENGAGE_RANGE, enemy)?.target;
+        else for (const cand of onlineMobiles(ctx.world)) {
+          const d = distance(cand, mob);
+          if (d < bestDist && enemy(cand)) { bestDist = d; best = cand; }
         }
         if (best) {
           target = best;
@@ -79,41 +75,41 @@ export default function register(api) {
       // No target — return home if we've wandered.
       if (!target) {
         const dh = Math.max(Math.abs(mob.x - state.home.x), Math.abs(mob.y - state.home.y));
-        if (dh > 0 && dh < HOME_RETURN_LEASH) {
-          // Step one tile toward home.
-          const dx = Math.sign(state.home.x - mob.x);
-          const dy = Math.sign(state.home.y - mob.y);
-          mob.x += dx; mob.y += dy;
+        if (dh === 1) {
+          if (step(api, mob, direction(state.home.x - mob.x, state.home.y - mob.y))) ctx.broadcastMove?.(mob);
+        } else if (dh > 1) {
+          approach(api, ctx, mob, state, state.home);
         }
         return;
       }
 
       // Engage. Mage variant: cast at SPELL_RANGE; melee: close to 2.
       const dist = Math.max(Math.abs(target.x - mob.x), Math.abs(target.y - mob.y));
+      const combat = api.combat ?? ctx.world._combat;
       if (mob._factionGuardMage && dist <= SPELL_RANGE) {
         if (ctx.now - state.lastSwingAt >= SWING_INTERVAL) {
           state.lastSwingAt = ctx.now;
           const dmg = 15 + Math.floor(Math.random() * 11);
-          try {
-            ctx.world._combat?.damage?.(ctx.world, target, dmg, mob);
-            ctx.broadcastEffect?.(mob, target, 0x379F, 8, 12, 0x481);
-          } catch { /* */ }
+          face(ctx, mob, target);
+          combat?.animate?.(ctx.world, mob, 16);
+          combat?.damage?.(ctx.world, target, dmg, { attacker: mob, damageType: 'energy' });
+          ctx.broadcastEffect?.(mob, target, 0x379F, 8, 12, 0x481);
         }
         return;
       }
       // Melee — step toward target.
-      if (dist > MELEE_RANGE) {
-        mob.x += Math.sign(target.x - mob.x);
-        mob.y += Math.sign(target.y - mob.y);
+      if (dist > MELEE_RANGE || Math.abs(target.z - mob.z) > 8) {
+        if (distance(state.home, mob) < HOME_RETURN_LEASH) approach(api, ctx, mob, state, target);
+        else approach(api, ctx, mob, state, state.home);
         return;
       }
       if (ctx.now - state.lastSwingAt >= SWING_INTERVAL) {
         state.lastSwingAt = ctx.now;
         const dmg = 18 + Math.floor(Math.random() * 9);
-        try {
-          ctx.world._combat?.damage?.(ctx.world, target, dmg, mob);
-          if (typeof ctx.broadcastAnimate === 'function') ctx.broadcastAnimate(mob, 9);
-        } catch { /* */ }
+        face(ctx, mob, target);
+        if (combat?.animate) combat.animate(ctx.world, mob, 9);
+        else ctx.broadcastAnimate?.(mob, 9);
+        if (!combat?.rollHit || combat.rollHit(ctx.world, mob, target)) combat?.damage?.(ctx.world, target, dmg, mob);
       }
     },
   });

@@ -5,6 +5,13 @@ import { sampleNeighbourhood, sameScenery } from './diorama-model.js';
 import { aheadLoader } from './diorama-residency.js';
 
 export function needsOrigin(origin, player, map, range = 4) {
+  // A teleport can change floors without leaving the same map cell.
+  if (origin && Math.abs(player.z - origin.sampleZ) >= 16) return true;
+  if (origin?.tunnels && origin.map === map) {
+    const x = player.x - origin.ox + origin.half, z = player.y - origin.oz + origin.half;
+    const tile = origin.ground[x * (2 * origin.half + 2) + z];
+    if (!!tile?.tunnel !== origin.insideTunnel) return true;
+  }
   return (
     !origin ||
     origin.map !== map ||

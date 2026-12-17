@@ -62,7 +62,7 @@ function wear(item) {
 }
 
 let closePrevious;
-export function openFittingRoom(queue, onDispose) {
+export function openFittingRoom(queue, onDispose, options = {}) {
   closePrevious?.();
   const player = world.player;
   if (!player) return;
@@ -117,6 +117,14 @@ export function openFittingRoom(queue, onDispose) {
   let layer =
     [22, 13, 5, 17, 19, 6, ...player.equipment.keys()].find((k) => wearable(k) && player.equipment.has(k)) ||
     22;
+  let sample = null;
+  if (options?.shop && wearable(layerOf(options.shop))) {
+    layer = layerOf(options.shop);
+    sample = { ...options.shop, name: options.shop.description || options.shop.name, layer };
+  } else if (options?.carried && wearable(layerOf(options.carried))) {
+    layer = layerOf(options.carried);
+    choices.set(layer, options.carried.serial);
+  }
   let compare = false,
     bare = false,
     meshKey,
@@ -328,6 +336,7 @@ export function openFittingRoom(queue, onDispose) {
     status('Saved the currently worn outfit.');
   };
   $('[data-reset]').onclick = () => {
+    sample = null;
     choices.clear();
     dyes.clear();
     bare = false;
@@ -339,7 +348,7 @@ export function openFittingRoom(queue, onDispose) {
     cancelArm();
     refresh();
   };
-  const draft = () => fittingDraft(world, choices, dyes, layerOf);
+  const draft = () => fittingDraft(world, choices, dyes, layerOf, sample);
   const apply = $('[data-apply]');
   apply.onclick = () => {
     if (queue.active) {
@@ -347,7 +356,7 @@ export function openFittingRoom(queue, onDispose) {
       return;
     }
     const { set } = draft();
-    if (!set.slots.length || compare) return;
+    if (sample || !set.slots.length || compare) return;
     const stamp = JSON.stringify(set);
     if (armed !== stamp) {
       armed = stamp;
@@ -412,7 +421,8 @@ export function openFittingRoom(queue, onDispose) {
     add(
       box,
       'small',
-      slots.get(layer) + '  /  ' + (current?.serial !== previous?.serial ? 'TRYING ON' : 'WORN'),
+      slots.get(layer) + '  /  ' + (sample && current?.serial === sample.serial ? 'SHOP SAMPLE' :
+        current?.serial !== previous?.serial ? 'TRYING ON' : 'WORN'),
     );
     add(box, 'h2', label(current));
     if (!current) return;
@@ -477,12 +487,12 @@ export function openFittingRoom(queue, onDispose) {
     }
     hue.disabled = $('[data-clear]').disabled = !current;
     $('[data-original]').textContent = compare ? 'Show preview' : 'Show worn';
-    apply.disabled = !queue.active && (!set.slots.length || compare);
+    apply.disabled = !!sample || (!queue.active && (!set.slots.length || compare));
     apply.textContent = queue.active
       ? 'Stop change'
       : armed
         ? 'Confirm equip'
-        : 'Equip (' + set.slots.length + ')';
+        : sample ? 'Preview only' : 'Equip (' + set.slots.length + ')';
     details();
     items();
     try {
@@ -537,6 +547,7 @@ export function openFittingRoom(queue, onDispose) {
   try {
     sets();
     dialog.showModal();
+    if (sample) status('Shop sample · ' + (sample.price >>> 0) + ' gp. Close to return to the shop.');
     refresh();
     stage.focus();
   } catch (error) {

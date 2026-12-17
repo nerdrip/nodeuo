@@ -1,0 +1,46 @@
+.uo-atlas-ledger {
+  color-scheme: dark;
+  color: #eee3c5;
+  background: linear-gradient(130deg,#142c30,#09161b 70%);
+  border: 1px solid #cba761;
+  box-shadow: inset 0 0 0 4px #0e1c21, inset 0 0 0 5px #736142, 0 18px 50px #000b;
+  width: min(390px, 92vw);
+  max-height: 85vh;
+  padding: 18px;
+  border-radius: 9px;
+  font: 14px/1.45 "Segoe UI",sans-serif;
+  pointer-events: auto;
+}
+.uo-atlas-ledger::backdrop {background:#020a105c}
+.uo-atlas-ledger :is(form, label, article) {display: grid; gap: 5px}
+.uo-atlas-ledger form {gap: 12px}
+.uo-atlas-ledger header {
+  display: grid;
+  padding: 12px;
+  background: linear-gradient(90deg, #081519, #11262918),url('/custom/ui/valley-at-dawn.webp') center 53%/cover;
+  border-bottom: 1px solid #b19158;
+}
+.uo-atlas-ledger header strong {color:#f3d9a8;font: 600 22px Georgia,serif;text-shadow:0 2px 6px black}
+.uo-atlas-ledger small {color:#acd8ce;font-weight:600;letter-spacing:.07em}
+.uo-atlas-ledger :is(button,input,select) {
+  font: 600 14px "Segoe UI",sans-serif;
+  color:#f9e3b2;
+  background:#0b1b20;
+  border:1px solid #716042;
+  border-radius:4px;
+  width:100%;
+  box-sizing:border-box;
+  min-height:36px;
+  padding:6px 10px;
+}
+.uo-atlas-ledger :is(button,select,input[type=color]) {cursor:pointer}
+.uo-atlas-ledger :is(button:hover,button[type=submit]) {background:#1b4941;color:#c0fbe7;border-color:#629a89}
+.uo-atlas-ledger button:disabled {opacity:.55;cursor:default}
+.uo-atlas-ledger :is(footer,section,article) {display:flex;align-items:end;gap:8px}
+.uo-atlas-ledger section label:first-child {flex:1}
+.uo-atlas-ledger input[type=color] {min-width:76px}
+.uo-atlas-ledger article {padding-bottom:8px;border-bottom:1px solid #364446;align-items:center}
+.uo-atlas-ledger article div {flex:1;overflow-wrap:anywhere;display:grid}
+.uo-atlas-ledger article button {width:auto}
+.uo-atlas-ledger output {color:#ffbfa2}
+.uo-atlas-ledger output:empty {display:none}

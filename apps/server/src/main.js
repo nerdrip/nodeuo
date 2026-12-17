@@ -6,6 +6,7 @@ import path from 'node:path';
 import url from 'node:url';
 import { config, validateConfig } from './config.js';
 import { resolveSaveDir } from './save-dir.js';
+import { createHerald } from './systems/realm-press.js';
 import { createLivingWorld } from './systems/living-world.js';
 import { createAstralArchive } from './systems/astral-archive.js';
 import { createArcaneStage } from './systems/arcane-stage.js';
@@ -716,9 +717,11 @@ const gameSystems = createGameSystemRuntime({
   }),
 });
 engineSystems.gameSystems = gameSystems;
+engineSystems.herald = createHerald(world);
 engineSystems.livingWorld = createLivingWorld({ world, dayNight, houses });
 every('living-caravans', 1_000, () => engineSystems.livingWorld.travel());
 engineSystems.astralArchive = createAstralArchive(world);
+if (isLaboratory) every('minoc-raid', 2_000, () => sharedCtx.laboratory?.minoc?.tick());
 every('living-world', 30_000, () => engineSystems.livingWorld.tick());
 const wards = new HouseWards({ world, houses, dayNight, guildRegistry });
 engineSystems.arcaneStage = createArcaneStage({ world, houses, dayNight, guildRegistry, wards });

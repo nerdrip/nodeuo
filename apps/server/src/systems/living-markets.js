@@ -45,6 +45,8 @@ const HOURS = [
   [22, 'At home', 'Resting before the morning bell.', 1, -3],
 ];
 const DELIVERY_SIZE = 5;
+const IRON_ROUTE = ['Minoc', 'Britain', 'Green Acres'];
+const RELIEF_TARGET = 20;
 const busy = new WeakSet();
 const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const living = m => m && !m.dead && !m.ghost && m.hp > 0;
@@ -75,8 +77,44 @@ export function quote(stock) {
     restockPct: !stock ? 0 : stock < TAX_THRESHOLD ? Math.max(25, stock * 2) : stock > 80 ? 125 : 100,
   };
 }
-function stockView(world, town, index, stock = supply(world, town, index)) {
+// A blockade limits incoming supplies without deleting goods players have
+// already delivered. Time and relief both work while the sector is asleep.
+function shortage(world, now) {
+  const crisis = world._livingWorld?.ironCrisis;
+  return crisis?.until > now ? crisis : null;
+}
+export function minocStatus(world, now) {
+  const crisis = shortage(world, now);
+  return { active: !!crisis, until: crisis?.until ?? 0, surchargePct: crisis?.remaining ?? 0,
+    remaining: crisis?.remaining ?? 0, target: RELIEF_TARGET, towns: [...IRON_ROUTE] };
+}
+function setMinocShortage(world, active, now) {
+  if (active && !shortage(world, now)) {
+    book(world).ironCrisis = { until: now + 30 * 60_000, remaining: RELIEF_TARGET };
+    for (const town of IRON_ROUTE) {
+      write(world, town, 'The Minoc iron road is blocked. Bring iron to a smith with [townlife or escort freight to Minoc.', now);
+    }
+  } else if (!active && world._livingWorld?.ironCrisis) {
+    delete world._livingWorld.ironCrisis;
+    for (const town of IRON_ROUTE) write(world, town, 'The iron road has reopened. The smiths have lifted the emergency levy.', now);
+  }
+  return minocStatus(world, now);
+}
+export function relieveMinoc(world, town, index, units, now) {
+  if (index !== 0 || !IRON_ROUTE.includes(town) || !Number.isSafeInteger(units) || units < 1) return;
+  const crisis = shortage(world, now);
+  if (!crisis) return;
+  crisis.remaining = Math.max(0, crisis.remaining - units);
+  if (!crisis.remaining) setMinocShortage(world, false, now);
+  else write(world, town, 'Iron relief received. Another ' + crisis.remaining + ' ingots will reopen the road.', now);
+}
+function stockView(world, town, index, stock = supply(world, town, index), now = Date.now()) {
   const conditions = quote(stock);
+  if (index === 0 && IRON_ROUTE.includes(town)) {
+    const pressure = shortage(world, now)?.remaining ?? 0;
+    conditions.pricePct = Math.min(30, conditions.pricePct + pressure);
+    conditions.restockPct *= 1 - pressure / (2 * RELIEF_TARGET);
+  }
   if (world._festivals?.works?.[town]?.beacon?.complete) conditions.restockPct *= 1.25;
   return { town, resource: GOODS[index].name, stock, capacity: CAPACITY, ...conditions };
 }
@@ -101,6 +139,8 @@ function change(world, town, index, units, now) {
   const old = row.stock;
   row.stock = Math.max(0, Math.min(CAPACITY, old + units));
   if (old === row.stock) return row;
+  // Time spent at equilibrium must not heal the next shortage instantly.
+  if (old === BASE) row.updated = now;
   row.revision++;
   if (row.quietUntil <= now && (old > SHORT) !== (row.stock > SHORT)) {
     const news = row.stock <= SHORT
@@ -117,9 +157,12 @@ function idleStock(world, town, index, now) {
   const row = world._livingWorld?.markets?.[marketKey(town, index)];
   if (!row) return;
   // Elapsed windows instead of a catch-up loop on a restarted shard.
-  const windows = Math.floor((now - row.updated) / WINDOW);
+  // Even the largest imbalance resolves within this many windows. Collapse
+  // a long restart into one mutation and discard elapsed time at equilibrium.
+  const elapsed = Math.floor((now - row.updated) / WINDOW);
+  const windows = Math.min(elapsed, Math.ceil(CAPACITY / 3));
   if (windows <= 0 || row.stock === BASE) return;
-  row.updated += windows * WINDOW;
+  row.updated += elapsed * WINDOW;
   const direction = Math.sign(BASE - row.stock);
   const perWindow = direction > 0 && world._farming?.markets?.[town]?.until > now ? 6 : 3;
   change(world, town, index, direction * Math.min(Math.abs(BASE - row.stock), perWindow * windows), now);
@@ -254,7 +297,7 @@ export function createMarkets({ world, dayNight }) {
     if (!town) return null;
     const hour = Number.isFinite(simulatedHour) && simulatedHour >= 0 && simulatedHour < 24
       ? simulatedHour : hourAt(now);
-    const row = stockView(world, town, TRADES.get(npc.vendorKind), simulatedStock);
+    const row = stockView(world, town, TRADES.get(npc.vendorKind), simulatedStock, now);
     const plan = citizens.adapt(reasons(world, npc, row, hour, now, dayNight), npc, town, now, hour, row);
     return { serial: npc.serial, name: npc.name, kind: npc.vendorKind, hour, ...row,
       ...residentResponse(world,npc,residentPlan(world, npc, plan, hour, now),now), ...(brief ? {} : { resident: citizens.portrait(npc, town, now) }) };
@@ -263,6 +306,7 @@ export function createMarkets({ world, dayNight }) {
   function tick(now = Date.now()) {
     const registry = world._livingWorld;
     if (!registry) return;
+    if (registry.ironCrisis && !shortage(world, now)) setMinocShortage(world, false, now);
     citizens.tick(now);
     // At most one story per port per pulse, forwarded once. No relays
     // between the rehearsal area and the Seven Ports.
@@ -300,12 +344,22 @@ export function createMarkets({ world, dayNight }) {
     const town = townOf(npc);
     if (!town) return;
     const i = TRADES.get(npc.vendorKind);
+    const minocSale = !given && town === 'Minoc' && i === 0 && supply(world, town, i) > SHORT;
     const row = change(world, town, i, given ? amount : -Math.min(15, amount), now);
     if (row.stock !== BASE && row.updated < now - WINDOW) row.updated = now;
     if (given) customer(world, npc, actor, 'supplies', now);
     if (actor?.isPlayer) citizens.exchange(npc, actor, amount, gold, given, now);
     else world.markEntityProperties?.(npc, 'mobile');
     if (!given && i === 4 && row.stock <= SHORT) citizens.begin(town, 'fever', now);
+    // Only a real sale crossing the critical threshold opens this order.
+    // Administrative stock edits, idle catch-up and repeated tiny purchases
+    // cannot keep extending a blockade. The lab runs its own siege script.
+    if (minocSale && row.stock <= SHORT
+      && actor?.isPlayer && process.env.UO_LAB_CHILD !== '1' && process.env.UO_MINOC_SUPPLY !== '0'
+      && !(row.nextOrderAt > now) && !shortage(world, now)) {
+      row.nextOrderAt = now + 90 * 60_000;
+      setMinocShortage(world, true, now);
+    }
   }
 
   function injured(event) {
@@ -324,6 +378,8 @@ export function createMarkets({ world, dayNight }) {
 
   return {
     inspect, tick, injured,
+    setMinocShortage(active, now = Date.now()) { return setMinocShortage(world, active === true, now); },
+    minocStatus(now = Date.now()) { return minocStatus(world, now); },
     witness(actor, now) {
       const town = townOf(actor);
       if (!town || !actor.isPlayer || actor.hidden || (actor.flags & 0x80) || world.mobiles.get(actor.serial) !== actor) return;
@@ -368,7 +424,7 @@ export function createMarkets({ world, dayNight }) {
         GOODS.some((_, i) => world._livingWorld?.markets?.[marketKey(t, i)]));
       return {
         hour: hourAt(now),
-        markets: [...PORTS, ...extras].flatMap(town => GOODS.map((_, i) => stockView(world, town, i))),
+        markets: [...PORTS, ...extras].flatMap(town => GOODS.map((_, i) => stockView(world, town, i, undefined, now))),
         news: structuredClone(world._livingWorld?.news ?? []),
         shipments: structuredClone(world._livingWorld?.shipments ?? []),
         road: roadReport(world), freight: roadReport(world, true),
@@ -400,17 +456,17 @@ export function createMarkets({ world, dayNight }) {
       return world._livingWorld?.news?.find(r => r.town === town && r.at > now - WINDOW * 5)?.text;
     },
     purchase(npc, actor, amount, now, gold) { marketEvent(npc, actor, amount, false, now, gold); },
-    restock(npc) {
+    restock(npc, now = Date.now()) {
       const town = townOf(npc);
       if (!town || !eligible(npc)) return 1;
       const phase=districtState(world,npc)?.phase;
-      return stockView(world, town, TRADES.get(npc.vendorKind)).restockPct / 100 *
+      return stockView(world, town, TRADES.get(npc.vendorKind), undefined, now).restockPct / 100 *
         (phase==='occupied'?.65:phase==='festival'?1.25:1);
     },
     quote(npc, actor, rows, now = Date.now()) {
       const town = townOf(npc);
       if (!town || !eligible(npc)) return rows;
-      const tariff = quote(supply(world, town, TRADES.get(npc.vendorKind))).pricePct;
+      const tariff = stockView(world, town, TRADES.get(npc.vendorKind), undefined, now).pricePct;
       const pct = localLevy(world,npc,tariff,relationship(npc,actor,now),now);
       return !pct ? rows : rows.map(r => ({ ...r, price: r.price + Math.ceil(r.price * pct / 100) }));
     },
@@ -436,7 +492,7 @@ export function createMarkets({ world, dayNight }) {
       return { town, hour: hourAt(now), profile, merchants, road: roadReport(world), freight: roadReport(world, true),
         order: citizens.order(actor, npc, now),
         chronicle: structuredClone(world._livingWorld?.chronicles?.[town] ?? []),
-        markets: town ? GOODS.map((_, i) => stockView(world, town, i)) : [],
+        markets: town ? GOODS.map((_, i) => stockView(world, town, i, undefined, now)) : [],
         news: structuredClone((world._livingWorld?.news ?? []).filter(r => !town || r.town === town).slice(0, 4)) };
     },
     deliver(actor, request, now = Date.now()) {
@@ -457,6 +513,7 @@ export function createMarkets({ world, dayNight }) {
           if (!item.amount) destroyItem(world, item.serial);
           else world.markEntityProperties?.(item, 'item');
           marketEvent(npc, actor, DELIVERY_SIZE, true, now);
+          relieveMinoc(world, town, index, DELIVERY_SIZE, now);
           notifyInventory(actor, item, !item.amount);
           return 'Delivered ' + DELIVERY_SIZE + ' ' + GOODS[index].name + '. ' + npc.name + ' will remember.';
         };

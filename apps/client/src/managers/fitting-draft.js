@@ -5,11 +5,13 @@ import { uoDisplayText } from '../shared/uo-markup.js';
 export const isHairLayer = (layer) => layer === LAYER_HAIR || layer === LAYER_BEARD;
 
 // A draft is a visual overlay. Do not copy simulated hues to a shard request.
-export function fittingDraft(world, choices, dyes, layerOf) {
+export function fittingDraft(world, choices, dyes, layerOf, shopPreview = null) {
   const p = world.player;
   const pack = p?.equipment?.get(21)?.serial;
   const equipment = new Map(p?.equipment);
   const slots = [];
+  // Shop samples can dress only the preview. Never offer their serials to the outfit queue.
+  if (shopPreview && wearable(layerOf(shopPreview))) equipment.set(layerOf(shopPreview), shopPreview);
   for (const [layer, serial] of choices) {
     if (!pack || !wearable(layer) || equipment.get(layer)?.serial === serial) continue;
     const item = world.items.get(serial);

@@ -653,7 +653,7 @@ export const VENDOR_KINDS = {
     name: 'Dorin the Cartographer',
     body: 0x0190, hue: 0x0481,
     stock: [
-      { itemId: 0x14EB, name: 'blank map',       price: 14 },
+      { itemId: 0x14EB, name: 'blank map', definitionId: 'cartographer-paper', stackable: false, price: 14 },
       { itemId: 0x14EC, name: 'sextant',         price: 80 },
       { itemId: 0x14EC, hue: 0x150, name: 'navigation chart', price: 220 },
     ],
@@ -1646,6 +1646,7 @@ export default function (api) {
         // adapt over time.
         bumpCustomerHistory(mob, buyer.serial, 'buys', 1, { protocol, world });
         if (!isStaff && totalCost > 0) {
+          api.events?.emit?.('vendor:trade', { vendor: mob, gold: totalCost, type: 'buy' });
           api.systems?.livingWorld?.purchase?.(mob, buyer, created.reduce((sum, row) => sum + row.amount, 0), Date.now(), totalCost);
         }
         if (!isStaff && totalCost >= 100 && localTown(api,mob)
@@ -1723,6 +1724,7 @@ export default function (api) {
           }
         }
         sellerState.sendSystemMessage?.(`You receive ${gold} gold.`);
+        api.events?.emit?.('vendor:trade', { vendor: mob, gold, type: 'sell' });
         bumpCustomerHistory(mob, seller.serial, 'sells', 1);
         appendTransaction(mob, {
           type: 'sell', customerSerial: seller.serial, customerName: seller.name,

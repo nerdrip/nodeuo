@@ -12,6 +12,7 @@
 // State: { home, targetSerial, nextSwingAt, nextStepAt, kind }.
 
 import { sendToClientsNear } from '../../_spatial.js';
+import { formation } from './_warband.js';
 import { approach, closeAttack, distance, face, focus, isHumanoid, retreat } from './_pursuit.js';
 
 /** @param {import('@uo/server/src/scripts.js').ScriptAPI} api */
@@ -48,7 +49,7 @@ export default function register(api) {
       const archery = cfg.archery ?? FALLBACK.archery;
       const [minR, maxR] = archery.range ?? [4, 9];
       const target = focus(api, ctx, mob, state, cfg, 12);
-      if (!target) return;
+      if (formation(api, ctx, mob, state, target, 'shoot')?.moved || !target) return;
       if (now < (state.focusAt ?? -Infinity) + 500) {
         face(ctx, mob, target);
         return;

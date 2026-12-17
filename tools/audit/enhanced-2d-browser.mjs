@@ -12,7 +12,9 @@ import { checkWorkspace, checkSchool, checkTrails, checkLiveCast } from './field
 const repo = path.resolve(import.meta.dirname, '../..');
 const root = path.join(repo, 'apps/client');
 const pack = process.argv.includes('--originals') ? 'originals' : 'classic';
-const out = path.join(repo, 'artifacts/enhanced-2d', pack);
+const atlas = process.argv.includes('--atlas');
+const siege = process.argv.includes('--minoc');
+const out = path.join(repo, siege ? 'artifacts/fall-of-minoc' : atlas ? 'artifacts/atlas-pack' : 'artifacts/enhanced-2d', pack);
 const lab = new LabSupervisor({
   scriptsDir: path.join(repo, 'apps/scripts/src'),
   saveDir: path.join(repo, 'artifacts', randomUUID()),
@@ -420,10 +422,7 @@ async function checkPhoto() {
   assert(await page.evaluate(() => window.__uo.gc.ui.visible));
 }
 
-try {
-  await mkdir(out, { recursive: true });
-  await login();
-  await lab.request('climate', { hour: 13, weather: 254, intensity: 0 });
+async function checkEnhanced() {
   await checkKit();
   report.windows = await checkWorkspace(page, shot);
   await checkAim();
@@ -451,6 +450,20 @@ try {
     profile.set('video.enhanced2D', false);
   });
   await page.waitForFunction(() => !window.__uo.gc.scene._field.lights.count);
+}
+
+try {
+  await mkdir(out, { recursive: true });
+  await login();
+  await lab.request('climate', { hour: 13, weather: 254, intensity: 0 });
+  if (siege) {
+    const { minocExercise } = await import('./minoc-exercise.mjs');
+    await minocExercise({ page, shot, visit, lab, out, report, camera: process.argv.includes('--camera') });
+  } else if (atlas) {
+    const { atlasAndPack } = await import('./atlas-pack.mjs');
+    await visit('minoc', 2479, 439, 0);
+    await atlasAndPack({ page, shot, report });
+  } else await checkEnhanced();
   assert.deepEqual(errors, []);
   await rm(path.join(out, 'failure.png'), { force: true });
   console.log('Enhanced 2D verified', out);

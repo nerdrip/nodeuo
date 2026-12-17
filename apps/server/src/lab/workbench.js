@@ -472,6 +472,8 @@ export function openWorkbench(ctx, state, options = {}) {
     put(178,366,410,'[gmland hunt read   /   [gmland hunt stop',53);
   } else if (tab === 'trials') {
     heading('Explore and rehearse');
+    button(178, 422, 201, 'The Fall of Minoc', () => run('gmland', 'minoc'), 173);
+    button(385, 422, 201, 'Britannian Herald', () => run('herald'), 174);
     pair(15, 'Northern Lights', () => run('gmland', 'aurora'));
     pair(14, 'Lantern Watch', () => run('gmland', 'watch'));
     pair(11, 'The Pale Meridian', () => run('gmland', 'tide'));

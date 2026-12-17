@@ -6,6 +6,8 @@ import { expireRaces, observeRegatta, regattaAct, regattaView } from './frontier
 import { growTowns, settlementAct, settlementView } from './frontier-town.js';
 import { livesAct, livesView } from './frontier-lives.js';
 import { tendReserve, wildlifeAct, wildlifeView } from './frontier-ecology.js';
+import { wildReport } from './wild-frontier.js';
+import { minocStatus } from './living-markets.js';
 
 const sections = {
   caravan: ['Road', caravanView, caravanAct],
@@ -15,7 +17,26 @@ const sections = {
   regatta: ['Race', regattaView, regattaAct],
 };
 
-function atlas({ lab }) {
+function atlas({ lab, world }, actor, req, now) {
+  if (req.page === 'reports') {
+    const { camps, reserves } = wildReport(world, now);
+    const economy = minocStatus(world, now);
+    const yew = {
+      prowling: 'Wolves skirt the southern woods. Spare the deer.',
+      grazing: 'Fewer predators. Great harts return to the forest.',
+      balanced: 'Tracks of game and predators are in balance.',
+    };
+    const start = req.second ? 5 : 0;
+    return screen('Field reports', 'Trammel    /    the iron road, Yew and the deep halls', [
+      economy.active ? 'Iron  +' + economy.surchargePct + '%   /   Send ' + economy.remaining + ' ingots to a smith via [townlife.'
+        : 'Iron   /   Roads open. Local shortages can still affect prices.',
+      'Yew   /   ' + yew[reserves[0].phase],
+      'Dungeon                     State            Fallen       Captains',
+      ...camps.slice(start, start + 5).map(c => [c.name, c.phase, c.fallen, c.captains,
+        c.intruders ? c.rival : c.wake ? 'lich sighted' : null].filter(v => v != null).join('    ·    ')),
+    ], [link(req.second ? 'Previous camps' : 'More camps', 'frontier', { page: 'reports', second: !req.second }),
+      link('Field guide', 'frontier'), link('Freight ledger', 'caravan')]);
+  }
   return screen(
     'The Seven Ports',
     lab ? 'Green Acres    /    practice charter' : 'Trammel    /    field guide',
@@ -32,6 +53,7 @@ function atlas({ lab }) {
     [
       link('Freight ledger', 'caravan', { page: 'log' }),
       link('Race records', 'regatta', { page: 'records' }),
+      link('Field reports', 'frontier', { page: 'reports' }),
     ],
   );
 }

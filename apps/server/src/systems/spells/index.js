@@ -371,7 +371,21 @@ function castSpellCore(ctx) {
     // so spell-school taggers (e.g. spellweaving record) still see it.
     c._castTimer = null;
     try {
-      def.effect(ctx);
+      // Exclude the cast bar, resolved-event listeners and skill awards. The
+      // timer is only needed while a profiling consumer is attached.
+      const events = ctx.world?.events;
+      if (events?.listenerCount?.('spell:profiled')) {
+        const start = performance.now();
+        let failed = true;
+        try {
+          def.effect(ctx);
+          failed = false;
+        } finally {
+          events.emit('spell:profiled', {
+            spellId: ctx.spellId, name: def.name, elapsed: performance.now() - start, failed,
+          });
+        }
+      } else def.effect(ctx);
       ctx.world?.events?.emit?.('spell:resolved', { player:c, spellId:ctx.spellId });
       if (!isStaff && !isScroll && def.skillId && def.trainingDifficulty != null) {
         ctx.deps?.awardSkill?.(c, def.skillId, def.trainingDifficulty);

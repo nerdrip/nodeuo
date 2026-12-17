@@ -58,8 +58,14 @@ function validate(input) {
     input.walls.some((p) => !Number.isInteger(p) || p < 0 || p >= 289 || p % 17 < 5 || p % 17 > 11)
   )
     throw Error('Use the central 7 columns for walls.');
+  const pulse = input.pulse;
+  if (pulse != null && (!Number.isInteger(pulse.turn) || pulse.turn < 1 || pulse.turn > 120 ||
+      ![0, 1].includes(pulse.side) || !['heal', 'drain', 'rally'].includes(pulse.effect) ||
+      !Number.isInteger(pulse.percent) || pulse.percent < 1 || pulse.percent > 100))
+    throw Error('Choose a valid team, time and pulse strength.');
   return {
     seed: input.seed,
+    ...(pulse != null ? { pulse: { turn: pulse.turn, side: pulse.side, effect: pulse.effect, percent: pulse.percent } } : {}),
     groups: input.groups.map(({ kind, side, count }) => ({ kind, side, count })),
     walls: [...new Set(input.walls)].sort((a, b) => a - b),
   };
@@ -217,6 +223,17 @@ async function execute(input, root) {
   const started = performance.now();
   for (let turn = 1; turn <= 120; turn++) {
     time = turn * 500;
+    const pulse = input.pulse;
+    if (pulse?.turn === turn) {
+      for (const a of actors) {
+        if (a.team !== pulse.side + 1 || a.hp <= 0) continue;
+        const field = pulse.effect === 'heal' ? 'hp' : 'mana';
+        const maximum = field === 'hp' ? a.hpMax : a.manaMax;
+        const initial = a[field], amount = Math.ceil(maximum * pulse.percent / 100);
+        a[field] = Math.max(0, Math.min(maximum, initial + (pulse.effect === 'drain' ? -amount : amount)));
+        event(pulse.effect, a, a, a[field] - initial);
+      }
+    }
     for (const a of actors) {
       if (a.hp <= 0) continue;
       let target = world.mobiles.get(a.state.targetSerial);

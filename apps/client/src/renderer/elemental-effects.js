@@ -10,6 +10,8 @@ import { depthKey, LAYER_STATIC } from './iso.js';
 export function elementOf(graphic, hue = 0) {
   hue &= 0xffff;
   if ((graphic === 0x36cb && hue === 0x47) || (graphic === 0x36d4 && hue === 0x80)) return 'ice';
+  if (graphic===0x376a && hue===0x4fe) return 'renewal';
+  if (graphic===0x375a && hue===0x44) return 'blood';
   if (hue) return null;
   if (graphic === 0x3728) return 'warp';
   if ([0x36d4, 0x36bd, 0x36e4, 0x3709].includes(graphic)) return 'fire';
@@ -97,7 +99,8 @@ export class ElementalEffects {
       // Supplying x/y rebuilds the light's spatial index. Leave a stationary
       // flame indexed throughout the steady portion of its lifetime.
       const radius = kind === 'fire' ? 1.75 + 2.6 * fade : 0.65 + 2.85 * fade;
-      const color = kind === 'ice' ? 0x7bcfff : kind === 'warp' ? 0x5cf1c8 : 0xff9f3c;
+      const color = kind === 'ice' ? 0x7bcfff : kind === 'warp' ? 0x5cf1c8
+        : kind === 'renewal' ? 0x9fe5b2 : kind === 'blood' ? 0xd2495a : 0xff9f3c;
       const prev = eff._lightPos;
       if (!eff._ember) {
         eff._lightPos = { x, y, z, radius };
@@ -113,7 +116,17 @@ export class ElementalEffects {
       lightPoints.remove(eff._ember);
       eff._ember = eff._lightPos = null;
     }
-    if (kind === 'fire') {
+    if (kind === 'renewal' || kind === 'blood') {
+      if(profile.get('video.enhanced2D')!==true)return;
+      const color=kind==='renewal'?0xbdffdf:0xff6171;
+      for(let j=0;j<(rich?7:4);j++){
+        const a=t*3+j*2.39;
+        const f=(t+j*.36)%1;
+        const x=Math.cos(a)*(19-9*f);
+        const y=-48*f+Math.sin(a)*7;
+        g.ellipse(x,y,1,3).fill({color,alpha:Math.sin(f*Math.PI)*.82});
+      }
+    } else if (kind === 'fire') {
       for (let i = 0; i < (rich ? 9 : 4); i++) {
         const f = (t * 2 + i * 0.71) % 1,
           ox = Math.cos(i * 13 + t * 3) * (7 + 9 * f);

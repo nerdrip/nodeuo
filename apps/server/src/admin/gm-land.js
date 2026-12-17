@@ -2,11 +2,13 @@
 // raw packets cross the world boundary, including through the inspector.
 import { describeResident } from './npc-lens.js';
 import { mountEncounterStudio } from './encounter-studio.js';
+import { mountTimeMachine } from './time-machine.js';
 export function mountLab({ root, signal, api, esc, confirmAccess }) {
   let lab,
     view,
     run,
     lastTrial,
+    timeline,
     pending = false,
     scheduled;
   const $ = (s) => root.querySelector(s);
@@ -89,6 +91,7 @@ export function mountLab({ root, signal, api, esc, confirmAccess }) {
         ${select('checkpoint', 'Saved scenes')}${action('restore', 'Restore', 'gl-warn')}${action('archive', 'Archive')}</div>
       <div class="gl-buttons">${action('town', 'New town', 'gl-warn')}${action('field', 'Empty meadow', 'gl-warn')}${action('refresh-scripts', 'Copy current scripts')}</div>
       <p>Checkpoints contain world saves and test accounts. The script workspace stays independent, so a replay can use revised scripts. The operator password rotates after restart.</p>
+      <div id="gl-time" class="wi-replay"></div>
     </div>
     <div id="gl-live" class="gl-shell" hidden>
       <datalist id="gl-kinds"></datalist>
@@ -352,6 +355,7 @@ export function mountLab({ root, signal, api, esc, confirmAccess }) {
       const panel = lab.local ? localPanel(canManage) : connection;
       html('content', panel + (canManage ? invite + shortcuts + (lab.local ? '' : managementTools()) : ''));
       if (canManage && !lab.local) {
+        timeline = mountTimeMachine(el('time'), { api, esc, signal });
         mountEncounterStudio(el('simulation'), { api, esc, signal, player: () => num('player') });
         el('player').addEventListener('change', selectPlayer, { signal });
       }
@@ -389,6 +393,7 @@ export function mountLab({ root, signal, api, esc, confirmAccess }) {
     el('first').hidden = online || !!lab.busy;
     el('live').hidden = el('top').hidden = !online;
     el('check').hidden = !lab.world || lab.busy;
+    timeline?.(lab);
     const pins = lab.zones
       .map(
         (z) =>

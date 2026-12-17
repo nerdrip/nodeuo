@@ -144,7 +144,7 @@ export default function register(api) {
       rect: { x1: 5650, y1: 530, x2: 5870, y2: 990 },
       maxCount: 8,
       respawnMs: [60_000, 180_000],
-      kinds: ['orc', 'orc', 'orc-mage', 'orc-lord', 'ratman', 'ratman-mage'],
+      kinds: ['orc', 'orc', 'orc-mage', 'orc-lord', 'ratman', 'wrong-ratman-mage'],
     },
     // Covetous — undead + slimes
     {

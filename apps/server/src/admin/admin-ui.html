@@ -7,6 +7,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/admin-assets/admin.css" />
 <link rel="stylesheet" href="/admin-assets/performance-lab.css" />
+<link rel="stylesheet" href="/admin-assets/world-inspector.css" />
 <link rel="stylesheet" href="/admin-assets/director.css" />
 <link rel="stylesheet" href="/admin-assets/gm-land.css" />
 <link rel="stylesheet" href="/admin-assets/atelier.css" />
@@ -161,6 +162,7 @@
   <button data-tab="platform" data-min-rank="3" style="color:#9de5c6">Platform</button>
   <button data-tab="operations" style="color:#6fe7ff">Operations</button>
   <button data-tab="performance" data-min-rank="4">Performance</button>
+  <button data-tab="inspector" data-min-rank="4">World inspector</button>
   <button data-tab="logs">Logs</button>
   <button data-tab="docs" style="color:#72d5e8">Docs</button>
 </nav>
@@ -1979,6 +1981,11 @@ registerTab('director', async () => {
   signal.addEventListener('abort',()=>{directorDirty=null;},{once:true});
 });
 registerTab('docs', () => { location.assign('/docs'); });
+registerTab('inspector', async () => {
+  const signal = AdminCore.viewSignal();
+  const { mountInspector } = await import('/admin-assets/world-inspector.js');
+  if (!signal.aborted) return mountInspector({ root: document.getElementById('main'), signal, api, esc });
+});
 registerTab('performance', async () => {
   const signal = AdminCore.viewSignal();
   const { mountPerformanceLab } = await import('/admin-assets/performance-lab.js');

@@ -9,7 +9,6 @@ import {
   OutfitQueue,
   saveOutfit,
   outfitPreview,
-  packCategory,
   wearable,
   carriedBy,
 } from '../managers/field-outfits.js';
@@ -19,6 +18,9 @@ import { staticEntry } from '../shared/tiledata.js';
 import { EQUIPMENT_RACKS } from './controls/paperdoll-symbols.js';
 import { effectText, effectTime } from './gumps/buff-gump.js';
 import { installFieldStyle } from './field-style.js';
+import { catalog } from '../managers/pack-catalog.js';
+import { net } from '../net/net-client.js';
+import { buildUnicodeSpeech } from '../net/outgoing.js';
 import { markOf } from './voyage.js';
 
 const slots = new Map(EQUIPMENT_RACKS.flat());
@@ -107,6 +109,8 @@ export class FieldKit {
     this.tab = 'View';
     this.category = 'All';
     this.search = '';
+    this.scope = 'all';
+    this.order = 'name';
     this.selected = 0;
     this.page = 0;
     this.nextUpdate = 0;
@@ -115,6 +119,8 @@ export class FieldKit {
     };
     this.subs = [
       'container:contents',
+      'gump:opened',
+      'gump:disposed',
       'container:item-update',
       'mobile:equip',
       'entity:removed',
@@ -385,7 +391,7 @@ export class FieldKit {
     const input = el(searchRow, 'input');
     input.type = 'search';
     input.value = this.search;
-    input.placeholder = 'Search pack, notes or serial';
+    input.placeholder = 'Item, set, bag, note or serial';
     input.setAttribute('aria-label', 'Search pack');
     input.oninput = () => {
       this.search = input.value;
@@ -393,37 +399,39 @@ export class FieldKit {
       this.listItems();
     };
     btn(searchRow, 'Open bag', () => bus.emit('macro:open-backpack'));
+    const tools = row(area);
+    const choose = (key, title, values) => {
+      const picker = el(tools, 'select');
+      picker.setAttribute('aria-label', title);
+      for (const [value, label] of Object.entries(values)) el(picker, 'option', label).value = value;
+      picker.value = this[key];
+      picker.onchange = () => {
+        this[key] = picker.value;
+        this.page = 0;
+        this.listItems();
+      };
+    };
+    choose('scope', 'Search in', { all: 'Pack, worn & open bags', pack: 'Backpack', worn: 'Equipped', open: 'Open bags' });
+    choose('order', 'Order by', { name: 'By name', stacks: 'Largest stacks', source: 'By container', slot: 'By slot' });
+    tools.title = 'Only this list is sorted. Your bags keep their original positions.';
     this.filters = row(area);
+    this.filters.classList.add('field-filters');
     this.list = el(area, 'div', '', 'field-table');
     this.pages = row(area);
     this.detail = el(area, 'div', '', 'field-detail');
     this.listItems();
   }
   listItems() {
-    const pack = packSerial();
-    const marks = profile.get('ui.itemMarks') || {};
-    const query = this.search.trim().toLowerCase();
-    const rows = [];
-    for (const item of world.descendantsOf(pack)) {
-      const mark = marks[markOf(item)] || {};
-      const name = itemLabel(item);
-      const layer = item.layer || staticEntry(assets.tiledata, item.itemId)?.layer || 0;
-      const group = packCategory(layer, name);
-      if (
-        query &&
-        ![name, mark.note, item.serial, '0x' + item.serial.toString(16)]
-          .join(' ')
-          .toLowerCase()
-          .includes(query)
-      )
-        continue;
-      if (this.category !== 'All' && group !== this.category && !(this.category === '★' && mark.favorite))
-        continue;
-      rows.push({ name, layer, item, group, favorite: !!mark.favorite });
-    }
-    rows.sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name));
+    const opened = new Set((this.field.scene?._ui?.gumps ?? []).filter(g => g.type === 'container')
+      .map(g => g.containerSerial >>> 0).filter(Boolean));
+    const rows = catalog(world, {
+      opened, scope: this.scope, order: this.order, label: itemLabel,
+      layerOf: item => item.layer || staticEntry(assets.tiledata, item.itemId)?.layer || 0,
+      category: this.category, search: this.search, marks: profile.get('ui.itemMarks') || {},
+      sets: profile.get('ui.fieldOutfits'),
+    });
     this.filters.replaceChildren();
-    for (const name of ['All', 'Hands', 'Wear', 'Magic', 'Supplies', 'Goods', '★']) {
+    for (const name of ['All', 'Hands', 'Wear', 'Magic', 'Supplies', 'Goods', 'Sets', '★']) {
       const b = btn(
         this.filters,
         name,
@@ -460,7 +468,10 @@ export class FieldKit {
       );
       b.className = 'field-item';
       thumbnail(b, r.item, r.group);
-      el(b, 'strong', (r.favorite ? '★  ' : '') + r.name);
+      const title = el(b, 'strong');
+      el(title, 'span', (r.favorite ? '★  ' : '') + r.name);
+      el(title, 'small', [r.source, ...r.outfits].join(' · '), r.outfits.length ? 'good' : '');
+      if (r.outfits.length) b.dataset.outfit = 'true';
       el(b, 'small', slots.get(r.layer) || r.group);
       el(b, 'span', '× ' + (r.item.amount || 1));
     }
@@ -484,12 +495,24 @@ export class FieldKit {
     this.other = 0;
     if (!entry) return;
     const { layer, item } = entry;
-    const compare = wearable(layer) ? world.player.equipment.get(layer) : null;
+    const equipped = !entry.worn && wearable(layer) ? world.player.equipment.get(layer) : null;
+    const baseline = this.baseline && this.baseline.serial !== item.serial && world.items.get(this.baseline.serial);
+    const compare = baseline && markOf(baseline) === this.baseline.key ? baseline : equipped;
     const header = row(this.detail);
     el(header, 'strong', entry.name);
-    if (wearable(layer)) {
-      const equip = btn(header, compare ? 'Swap' : 'Equip', () => {
-        if (compare && equip.textContent === 'Swap') {
+    const key = markOf(item);
+    btn(header, entry.favorite ? '★ Saved' : '☆ Save', () => {
+      const marks = { ...profile.get('ui.itemMarks') };
+      if (entry.favorite && !marks[key]?.note) delete marks[key];
+      else marks[key] = { ...marks[key], favorite: !entry.favorite };
+      if (Object.keys(marks).length > 512) return this.message('Up to 512 marked items.');
+      profile.set('ui.itemMarks', marks);
+      this.listItems();
+    }, entry.favorite);
+    if (entry.carried && wearable(layer)) {
+      btn(header, 'Try on', () => bus.emit('ui:fitting-room', { carried: item })).disabled = !!this.queue.active;
+      const equip = btn(header, equipped ? 'Swap' : 'Equip', () => {
+        if (equipped && equip.textContent === 'Swap') {
           equip.textContent = 'Confirm swap';
           this.message('The equipped piece will go into your backpack first.');
           return;
@@ -502,7 +525,13 @@ export class FieldKit {
       });
       equip.disabled = !!this.queue.active;
     }
-    btn(header, 'Use', () => {
+    if ((entry.carried || entry.worn) && net.nodeUONegotiated && (item.amount ?? 1) === 1) {
+      btn(header, 'History', () => {
+        net.send(buildUnicodeSpeech('[legends ' + (item.serial >>> 0), { type: 0, hue: 0x03b2 }));
+        this.close();
+      });
+    }
+    if (entry.carried) btn(header, 'Use', () => {
       if (carriedBy(world, item.serial, packSerial())) {
         useItemQueue.enqueue(item.serial);
         this.close();
@@ -517,6 +546,11 @@ export class FieldKit {
     const source = describe(item);
     const state = row(this.detail);
     el(state, 'small', 'Hue ' + (item.hue || 0) + '  ·  0x' + item.serial.toString(16));
+    btn(state, this.baseline ? 'End comparison' : 'Compare', () => {
+      this.baseline = this.baseline ? null : { serial: item.serial, key };
+      this.message(this.baseline ? 'Select another item to compare it with ' + entry.name + '.' : '');
+      this.compare();
+    }, !!this.baseline);
     const inspect = btn(state, tooltips.pinnedSerials().includes(item.serial) ? 'Unpin' : 'Inspect', () => {
       if (tooltips.pinnedSerials().includes(item.serial)) {
         tooltips.unpin(item.serial);
@@ -528,13 +562,13 @@ export class FieldKit {
       el(
         this.detail,
         'p',
-        wearable(layer) ? 'Nothing worn in this slot.' : 'Inspect to pin the shard’s property list.',
+        entry.worn ? 'Currently equipped.' : wearable(layer) ? 'Nothing worn in this slot.' : 'Inspect to pin the shard’s property list.',
       );
       return;
     }
     this.other = compare.serial;
     const worn = describe(compare);
-    el(this.detail, 'p', 'Compared with ' + itemLabel(compare) + ' · ' + slots.get(layer));
+    el(this.detail, 'p', 'Compared with ' + itemLabel(compare) + (slots.has(layer) ? ' · ' + slots.get(layer) : ''));
     const keys = new Set([...source.stats.keys(), ...worn.stats.keys()]);
     if (!keys.size) el(this.detail, 'small', 'No numeric properties received for comparison.');
     for (const key of keys) {
@@ -556,6 +590,7 @@ export class FieldKit {
     const area = this.section;
     const stored = profile.get('ui.fieldOutfits');
     const sets = (Array.isArray(stored) ? stored : []).filter((s) => s?.owner === world.player?.serial);
+    const others = (Array.isArray(stored) ? stored : []).filter((s) => s?.owner !== world.player?.serial);
     const name = this.entryName?.value || '';
     area.replaceChildren();
     el(
@@ -574,7 +609,7 @@ export class FieldKit {
       if (!set.name || !set.slots.length) return this.message('Enter a name and equip at least one piece.');
       if (sets.length >= 8) return this.message('Up to eight outfits per character.');
       if (sets.some((s) => s.name === set.name)) return this.message('Use a different outfit name.');
-      profile.set('ui.fieldOutfits', [...sets, set]);
+      profile.set('ui.fieldOutfits', [...others, ...sets, set]);
       input.value = '';
       this.showOutfits();
     }).disabled = !!this.queue.active;
@@ -594,7 +629,7 @@ export class FieldKit {
         }
         profile.set(
           'ui.fieldOutfits',
-          sets.filter((entry) => entry !== set),
+          [...others, ...sets.filter((entry) => entry !== set)],
         );
         this.showOutfits();
       });

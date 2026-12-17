@@ -9,10 +9,10 @@
 // them. Behaviors can mutate `mob.x/y/direction` and broadcast through
 // `ctx.broadcastMove(mob)` / `ctx.broadcastSpeech(mob, text)`.
 
-import { nearbyClients, visitMovementViewers } from './visibility.js';
+import { inWorldLayer, nearbyClients, visitMovementViewers } from './visibility.js';
 import { initialState, canTarget, canSee, bardOverride, reportFocus } from './ai-perception.js';
 import { resolveStep } from './movement.js';
-import { PathfindingGovernor } from './pathfind.js';
+import { PathfindingGovernor, findPath } from './pathfind.js';
 import { playerBand, playerCells } from './ai-proximity.js';
 import { dispatchTileWalkEvents } from './item-scripts.js';
 import { runtimeGovernor } from '../systems/runtime-governor.js';
@@ -196,6 +196,7 @@ export class AIScheduler {
     const mob = this.world.mobiles.get(serial);
     if (!binding || !mob) return false;
     binding.nextEligibleAt = 0;
+    binding.sleepDepth = 0;
     binding.lod = 'active';
     mob._aiActiveUntil = Math.max(mob._aiActiveUntil ?? 0, Date.now() + Math.max(500, lingerMs | 0));
     const sourceSerial = typeof source === 'number' ? source >>> 0 : source?.serial >>> 0;
@@ -300,6 +301,7 @@ export class AIScheduler {
     let count = 0;
     for (const serial of this.world.sectors.mobileSerialsNear(center.map, center.x, center.y, range)) {
       if (serial === (center.serial >>> 0)) continue;
+      if (!inWorldLayer(center, this.world.mobiles.get(serial))) continue;
       if (this.wake(serial, null, 1_500)) count++;
     }
     return count;
@@ -383,7 +385,12 @@ export class AIScheduler {
 
   previewRoute(mob, target, opts = {}) {
     const targetId = (target.serial || 0) >>> 0;
-    const directions = this.findPath(mob, target.x, target.y, { maxNodes: 2048, ...opts });
+    // Staff previews cannot consume live movement tokens or fill the
+    // shared route cache. Cap each independent search at 512 nodes.
+    const directions = opts.diagnostic
+      ? findPath({ facet: mob.map, sx: mob.x, sy: mob.y, sz: mob.z, gx: target.x, gy: target.y,
+        maxNodes: Math.max(1, Math.min(512, opts.maxNodes ?? 512)) })
+      : this.findPath(mob, target.x, target.y, { maxNodes: 2048, ...opts });
     if (!directions) return { targetSerial: targetId, reachable: false, reason: 'no path within node budget', points: [] };
     let x = mob.x | 0, y = mob.y | 0;
     const points = [{ x, y, z: mob.z | 0 }];
@@ -559,16 +566,22 @@ export class AIScheduler {
           } else {
             for (const serial of sectors.mobileSerialsNear(mob.map, mob.x, mob.y, 48)) {
               const player = this.world.mobiles.get(serial);
-              if (!player?.client || player.map !== mob.map) continue;
+              if (!player?.client || player.map !== mob.map || !inWorldLayer(player, mob)) continue;
               nearest = Math.min(nearest, Math.max(Math.abs(player.x - mob.x), Math.abs(player.y - mob.y)));
             }
           }
           if (Number.isFinite(nearest)) {
+            binding.sleepDepth = 0;
             binding.lod = nearest <= 24 ? 'active' : 'background';
             mob._aiActiveUntil = now + 1000;
           } else {
             binding.lod = 'hibernating';
-            mob._aiActiveUntil = now + 4000;
+            // Only indexed shards guarantee wake-ups on login and movement.
+            // Back off 4/8/16/32 seconds there. Stagger the longer probes
+            // so that whole regions do not rescan on the same pulse.
+            const depth = indexedPlayers ? (binding.sleepDepth ?? 0) : 0;
+            binding.sleepDepth = Math.min(3, depth + 1);
+            mob._aiActiveUntil = now + (4000 << depth) + (depth ? (serial & 7) * 125 : 0);
             binding.nextEligibleAt = mob._aiActiveUntil;
             const diag = this.diagnostics.get(serial) ?? { tickCount: 0, skippedCount: 0 };
             diag.status = 'hibernating';
@@ -578,8 +591,8 @@ export class AIScheduler {
             continue;
           }
         } else if (forceActive) {
-          // A target acquired in a sleeping sector must not wait up to
-          // four seconds for a cached proximity check before reacting.
+          // A target acquired in a sleeping sector bypasses the cached check.
+          binding.sleepDepth = 0;
           if (binding.lod !== 'active') binding.nextEligibleAt = now;
           binding.lod = 'active';
           mob._aiActiveUntil = now + 1000;
@@ -607,6 +620,7 @@ export class AIScheduler {
         diag.status = binding.lod === 'background' ? 'background' : 'active';
         diag.lastTickAt = now;
         diag.lastTickMs = Math.round(elapsed * 1000) / 1000;
+        diag.totalTickMs = (diag.totalTickMs ?? 0) + elapsed;
         diag.tickCount++;
         if (this.tracing) {
           const target=binding.state?.targetSerial??mob.combatant??0;
@@ -631,6 +645,7 @@ export class AIScheduler {
         diag.status = 'error';
         diag.lastTickAt = now;
         diag.lastTickMs = Math.round(elapsed * 1000) / 1000;
+        diag.totalTickMs = (diag.totalTickMs ?? 0) + elapsed;
         diag.tickCount++;
         diag.lastError = String(e?.stack ?? e?.message ?? e).slice(0, 2000);
         this.diagnostics.set(serial, diag);

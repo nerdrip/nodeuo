@@ -1,6 +1,7 @@
 // Spell schools use the same pursuit, facing, recovery and casting rules.
 // A school can provide its own book, preferred distance and self-care hook.
 import { sendToClientsNear } from '../../_spatial.js';
+import { formation } from './_warband.js';
 import { approach, closeAttack, distance, face, focus, isHumanoid, retreat } from './_pursuit.js';
 
 // A healthy foe merits a cheap opener. As its health drops, spend more
@@ -99,13 +100,14 @@ export function registerCasterBehavior(api, opts) {
       const cfg = api.monsters?.get(state.kind ?? mob.kind) ?? {};
       const now = ctx.now;
       const target = focus(api, ctx, mob, state, cfg, 10);
-      if (!target) return;
+      const squad = formation(api, ctx, mob, state, target, 'cast');
+      if (!target || squad?.moved) return;
       if (now < (state.focusAt ?? -Infinity) + 500) {
         face(ctx, mob, target);
         return;
       }
       const ready = now >= (state.nextCastAt ?? 0);
-      if (ready && preCast?.(mob, target, ctx, state)) {
+      if (ready && preCast?.(mob, target, ctx, state, squad?.patient)) {
         state.nextCastAt = now + (opts.recoveryMs ?? castIntervalMs);
         return;
       }

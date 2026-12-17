@@ -2,6 +2,7 @@ import { findStandingZ, resolveStandingZ, resolveStep } from './world/movement.j
 import { landProvider } from './world/land-provider.js';
 import { applySpawnDirectives } from './systems/xml-spawner.js';
 import { runtimeGovernor } from './systems/runtime-governor.js';
+import { frontierSpawn } from './systems/wild-frontier.js';
 
 // Spawn regions span many 8-tile movement sectors. Using separate 64-tile
 // cells bounds the index cost and reduces a normal wake-up to 3 × 3 cells.
@@ -554,10 +555,13 @@ export class Spawner {
       // its factory cannot spawn or the target tile is blocked.
       if (delay <= 0) deferred.push(deadline);
       else g.nextSpawnAt = now + delay;
-      const entry = this._pickKindEntry(g.kinds);
+      let entry = this._pickKindEntry(g.kinds);
+      const plan = this.world._livingWorld?.wilds && frontierSpawn(this.world, g, entry, now);
+      if (plan && plan.kind !== entry.kind) entry = { kind: plan.kind };
       const kind = entry?.kind;
       if (!kind) continue;
-      const pos = this._pickPos(g.rect, g.map, entry.z, g.walkable);
+      const pos = (plan?.rect && this._pickPos(plan.rect, g.map, entry.z, true))
+        || this._pickPos(g.rect, g.map, entry.z, g.walkable);
       if (!pos) continue;
       if (entry.displayName) pos.name = entry.displayName;
       if (entry.spawnAs) pos.spawnAs = entry.spawnAs;
@@ -577,6 +581,7 @@ export class Spawner {
       mob._xmlSpawnerEntry = entry.raw ?? entry.kind;
       g.spawnedSerials.add(mob.serial);
       this._mobileToGroup.set(mob.serial >>> 0, g.id);
+      plan?.commit?.();
       try { applySpawnDirectives(mob, { world: this.world, group: g, entry }); }
       catch (e) { console.error(`[spawner ${g.id}] xml directives threw:`, e); }
       try { g.onSpawn?.(this.world, mob, g); }

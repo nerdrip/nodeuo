@@ -1,4 +1,4 @@
-import { contactProfile, contactSide } from './diorama-contact.js';
+import { contactProfile, contactSide, guardSide, guardYield, GUARD_CONTACT_MS, GUARD_MS } from './diorama-contact.js';
 
 // All effects are submitted through a single bounded depth-tested pass.
 // The hot centre is a circular sprite, the halo and embers occupy actual
@@ -101,13 +101,14 @@ export function paintContact(emit, [x, y, z], t, fade, m, amount, guard) {
   const yaw = ((4 - (m?.dir ?? 4)) * Math.PI) / 4 + (m?.turn ?? 0);
   const dx = Math.sin(yaw),
     dz = Math.cos(yaw);
-  const surface = contactProfile(m, guard);
+  const side = guard ? guardSide(m) : contactSide(m?.serial, amount);
+  const surface = contactProfile(m, guard, guard ? m?.gear?.[side > 0 ? 1 : 2] : undefined);
   const { tip, grain, speed, gravity, hardness, trail } = surface;
   const energy = guard ? 0.74 : Math.min(1.43, 0.44 + Math.sqrt(Math.max(0, amount ?? 0)) * 0.124);
-  const side = guard ? -1 : contactSide(m?.serial, amount);
-  const reach = guard ? 0.486 : 0.174 + 0.032 * hardness;
-  const offset = side * (guard ? 0.164 : 0.108);
-  const h = guard ? 0.251 : 0.083;
+  const recoil = guard ? guardYield(m, (GUARD_CONTACT_MS + (GUARD_MS - GUARD_CONTACT_MS) * t) / GUARD_MS) : 0;
+  const reach = guard ? 0.486 - 0.16 * recoil : 0.174 + 0.032 * hardness;
+  const offset = side * (guard ? 0.164 + 0.105 * recoil : 0.108);
+  const h = guard ? 0.251 - 0.063 * recoil : 0.083;
   const at = (d, u, v) => [
     x + dx * (reach + d) + dz * (u + offset),
     y + h + v,

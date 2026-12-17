@@ -135,6 +135,11 @@ describe('server entrypoint smoke tests', () => {
     expect(classic.messages.join(' ')).toContain('Danger|Zone;A at 12,34');
     expect(classic.messages.some((m) => m.startsWith('@@OPEN_'))).toBe(false);
 
+    player.ghost = true;
+    const rejected = run(api, 'map', player, ['pin', 'clear']);
+    expect(rejected.state._editingMap).toBe(0);
+    expect(blankMap._mapPins).toHaveLength(1);
+    player.ghost = false;
     run(api, 'map', player, ['pin', 'clear']);
     expect(blankMap._mapPins).toEqual([]);
   });

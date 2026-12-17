@@ -96,7 +96,7 @@ export class FieldMode {
   pick(kind, x, y) {
     return this.targets.pick(kind, x, y, targetManager.active);
   }
-  async fit() {
+  async fit(options) {
     const scene = this.scene;
     const blocked = () =>
       scene._field !== this ||
@@ -114,7 +114,7 @@ export class FieldMode {
       this.kit.close();
       this.closeFit = openFittingRoom(this.kit.queue, () => {
         this.closeFit = null;
-      });
+      }, options);
     } catch (error) {
       console.warn('[Wardrobe]', error);
       this.show();

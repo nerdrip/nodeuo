@@ -989,8 +989,14 @@ void main(){
  float spec=pow(max(0.,dot(normalize(view+sun),n)),24.);
  vec3 lamp=vec3(0.);
  vec3 wakeLight=vec3(0.);
- bool glassy=night>.12&&range<19.&&cavern==0&&sheltered<.3&&immersed==1&&
-     ((kind==2&&ground.a<.99)||(wet>.04&&walking&&(kind==3||kind==4||kind==11)));
+ // In covered rooms, reflect a lit wick on polished wood or stone. Cave
+ // seams retain moisture independently of the weather above the mine.
+ bool grotto=cavern==1&&air.x!=3.&&kind==21;
+ float glaze=grotto?.19+.41*damp:kind==3?.17+.13*grit:kind==11?.35:.12;
+ bool interiorGlint=economy==0&&walking&&range<11.&&
+     (grotto||(sheltered>.5&&(kind==3||kind==4||kind==8||kind==11)));
+ bool glassy=immersed==1&&(interiorGlint||(night>.12&&range<19.&&cavern==0&&sheltered<.3&&
+     ((kind==2&&ground.a<.99)||(wet>.04&&walking&&(kind==3||kind==4||kind==11)))));
  vec2 across=vec2(0.);
  float horizonLength=0.;
  if(glassy){
@@ -1027,7 +1033,8 @@ void main(){
      if(hearth)flicker*=1.24+.124*sin(4.93*time+lamps[i].x)+.054*sin(13.71*time+lamps[i].z);
      vec3 torch=(hearth?vec3(1.,.376,.086):mix(vec3(1.,.49,.136),vec3(.15,.80,1.),lamps[i].w))*transmission*flicker*fade*fade/(1.+.23*d2);
       lamp+=torch*(.16+.84*facing);
-      if(glassy && delta.y>.04 && lampPower[i]>0. && lamps[i].w<.1 && transmission>.08){
+      if(glassy && delta.y>.04 && (interiorGlint||lampPower[i]>0.) &&
+         (lamps[i].w<.1||(interiorGlint&&hearth)) && transmission>.08){
         // A reflected lamp lies on the vertical plane through the eye
         // and the flame. Wind perturbs the reflected path with the same
         // normal that displaces the bank and sky in the water pass.
@@ -1036,12 +1043,13 @@ void main(){
           float drift=dot(delta.xz,across);
           float alongError=delta.y*horizonLength-along*view.y;
           float wave=dot(n.xz,across);
-          float radius=.106+.033*along;
+          float radius=(interiorGlint?.183:.106)+.033*along;
           float acrossError=(drift+wave*(kind==2?2.16:.75))/radius;
           float spread=kind==2?.61+.93*abs(wave):.37;
           float longitudinal=alongError/(.48+spread*delta.y);
           float line=exp2(-acrossError*acrossError*.75-longitudinal*longitudinal*1.73);
           float shimmer=kind==2?.38+1.57*smoothstep(-.046,.147,n.z-.72*n.x):wet*(.19+.52*rise);
+          if(interiorGlint)shimmer=glaze*(.41+.76*rise)*(hearth?1.22:1.);
           wakeLight+=vec3(1.,.61,.207)*line*shimmer*transmission*flicker*fade;
         }
       }
@@ -1112,7 +1120,7 @@ void main(){
  }
  if(kind==2)result+=vec3(.51,.54,.59)*spec*vis*(1.-night);
  if(glassy){
-   result+=wakeLight*smoothstep(.12,.74,night)*(1.-smoothstep(14.,19.,range));
+   result+=wakeLight*(interiorGlint?1.-smoothstep(8.,11.,range):smoothstep(.12,.74,night)*(1.-smoothstep(14.,19.,range)));
    if(signalRay.z>0. && kind==2){
      vec3 to=p-lamps[0].xyz;
      float reach=dot(to.xz,signalRay.xy);

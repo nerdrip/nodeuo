@@ -12,6 +12,7 @@
 // State: { home, targetSerial, nextSwingAt, nextStepAt, kind }.
 
 import { nearbyMobiles } from '../../_spatial.js';
+import { formation } from './_warband.js';
 import { approach, direction, distance, face, focus, inReach, step } from './_pursuit.js';
 
 const dx = [0, 1, 1, 1, 0, -1, -1, -1];
@@ -81,7 +82,8 @@ function callPack(api, leader, target, kind, packRange) {
   for (const other of nearbyMobiles(api, leader, leader, packRange)) {
     if (
       other.kind !== kind ||
-      other.controlled ||
+      other.controlled || other.controlMaster || other.summonedBy || other.ownerSerial ||
+      (other.team || 0) !== (leader.team || 0) ||
       other.client ||
       other.ghost ||
       other.hp <= 0 ||
@@ -92,6 +94,7 @@ function callPack(api, leader, target, kind, packRange) {
     const binding = api.ai.bindings?.get(other.serial);
     if (binding?.behavior !== 'predator' || binding.state?.targetSerial) continue;
     if (api.ai.canTarget && !api.ai.canTarget(other, target)) continue;
+    if (api.ai.canSee && (!api.ai.canSee(leader, other) || !api.ai.canSee(other, target))) continue;
     // Wake the real binding. The scheduler did not read the old _aiState
     // side channel, and stale calls could resurrect a dead target.
     api.ai.wake?.(other, target);
@@ -126,7 +129,7 @@ export default function register(api) {
       const now = ctx.now;
       const prior = state.targetSerial;
       const target = focus(api, ctx, mob, state, cfg, 10, false, findPrey);
-      if (!target) return;
+      if (formation(api, ctx, mob, state, target, 'close')?.moved || !target) return;
       if (prior !== target.serial) callPack(api, mob, target, mob.kind ?? state.kind, pred.packRange ?? 8);
       if (!inReach(mob, target)) {
         if (!flank(api, ctx, mob, state, target)) approach(api, ctx, mob, state, target, 350);

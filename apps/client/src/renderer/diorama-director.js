@@ -1,4 +1,4 @@
-import { contactSide, contactProfile } from './diorama-contact.js';
+import { contactSide, contactProfile, GUARD_MS } from './diorama-contact.js';
 import { townActivity } from './diorama-town.js';
 import { mountingPose } from './diorama-saddle.js';
 import { landingSlope } from './diorama-fall.js';
@@ -116,7 +116,7 @@ export function actorDirector(world, bus) {
   }
   function cue(state, now) {
     if (!state?.cue) return null;
-    const t = (now - state.cue.start) / 445;
+    const t = (now - state.cue.start) / GUARD_MS;
     return t >= 0 && t < 1 ? { kind: state.cue.kind, t } : null;
   }
   function update(people, model, now, still, options) {

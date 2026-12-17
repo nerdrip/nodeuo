@@ -6,6 +6,7 @@
 // The container's children are sorted on (Y + Z) to match ClassicUO's
 // back-to-front draw order.
 
+import { caveBed, caveCeiling, cutCaveLand } from './cave-cut.js';
 import { Graphics, Text } from 'pixi.js';
 import { aheadChunks, checkStream, scorePending, streamSample, strideLead } from './stream-health.js';
 import { prepareMultiTextures, warmArrival } from './chunk-texture-batch.js';
@@ -583,6 +584,8 @@ export class TileRenderer {
   }
 
   _resetForFacetChange() {
+    caveBed(this);
+    world.underMountain = false;
     this._healthSamples = [];
     this._lastStride = null;
     this._streamLead = null;
@@ -1818,7 +1821,11 @@ export class TileRenderer {
       const roofBoundsScratch = this._roofBoundsScratch ?? (this._roofBoundsScratch = createTallStructureScratch());
       roofStructureBounds = tallStructureBoundsForPlayer(roofScope, playerX, playerY, playerZ, roofBoundsScratch);
       const maxDrawZ = this._computeMaxDrawZ(playerX, playerY, playerZ);
-      const covered = maxDrawZ !== Infinity || !!roofStructureBounds;
+      const cave = caveCeiling(assets.landAt?.(roofPassX, roofPassY),
+        this.visuals.get((playerCy << 16) | (playerCx & 0xffff)), roofPassX, roofPassY, roofPassZ);
+      world.underMountain = cave != null;
+      caveBed(this, roofPassX, roofPassY, cave == null ? null : roofPassZ, roofPassChunkRev);
+      const covered = cave != null || maxDrawZ !== Infinity || !!roofStructureBounds;
       const indoors = roofHideOn && covered;
       const fadeTall = (t, hide, foliage = false) => {
         const base = _cotAlphaFor(t.x, t.y, playerX, playerY, cotRadius, cotType);
@@ -1829,6 +1836,7 @@ export class TileRenderer {
       this._updateRoofDebugOverlay(roofStructureBounds, playerX, playerY, playerZ);
       for (const vis of this.visuals.values()) {
         if (!vis.ready) continue;
+        cutCaveLand(vis, cave);
         const tallFar = Math.abs(vis.cx - playerCx) > TALL_CHUNK_PAD
                      || Math.abs(vis.cy - playerCy) > TALL_CHUNK_PAD;
         if (tallFar) {
@@ -2143,6 +2151,8 @@ export class TileRenderer {
   }
 
   destroy() {
+    caveBed(this);
+    world.underMountain = false;
     this._invalidatePrefetch();
     this._roofTransitions.pending.clear();
     this._clearChunkPopulateQueue();

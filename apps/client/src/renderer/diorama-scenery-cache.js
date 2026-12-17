@@ -30,7 +30,8 @@ function sameTerrain(a, b) {
       q = b.ground[i];
     if (
       p !== q &&
-      (p.id !== q.id || p.y !== q.y || p.known !== q.known || p.flags !== q.flags || p.name !== q.name)
+      (p.id !== q.id || p.y !== q.y || p.known !== q.known || p.flags !== q.flags || p.name !== q.name
+        || p.tunnel !== q.tunnel || p.passage !== q.passage || p.crown !== q.crown)
     )
       return false;
   }

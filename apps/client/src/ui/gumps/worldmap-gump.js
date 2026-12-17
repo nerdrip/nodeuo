@@ -14,11 +14,12 @@ import { packCanvasColor, packedLandRadarColor } from '../../shared/radar-color.
 import { acquireUiSprite, releaseUiSprite } from '../../renderer/sprite-pool.js';
 import { bus } from '../../core/event-bus.js';
 import { net } from '../../net/net-client.js';
-import { listNodeUOWorldAnnotations, updateNodeUOWorldAnnotation } from '../../net/nodeuo-services.js';
+import { atlasLedger } from './atlas-ledger.js';
+import { listNodeUOWorldAnnotations } from '../../net/nodeuo-services.js';
 
 const VIEWPORT_W = 600;
 const VIEWPORT_H = 400;
-const FOOTER_H = 104;
+const FOOTER_H = 132;
 const MAP_X = 10, MAP_Y = 28;
 const HELP = 'Drag to pan   ·   Wheel to zoom   ·   Right-click to pin   ·   Routes are visual guides only';
 const WM_PROFILE_KEYS = Object.freeze({
@@ -136,9 +137,9 @@ export class WorldmapGump extends Gump {
     this._routeLabel = this.add(new Label('', { fontSize: 11, hue: JADE }));
     this._plotMode = false;
     this._route = this._savedRouteForFacet(this._mapFacet);
-    const action = (x, width, label, onClick) => {
+    const action = (x, width, label, onClick, row = 0) => {
       const button = this.add(new Button({ width, height: 24, label, flat: true }));
-      button.setPosition(x, MAP_Y + VIEWPORT_H + 26);
+      button.setPosition(x, MAP_Y + VIEWPORT_H + 26 + row * 28);
       button.onClick = onClick;
       return button;
     };
@@ -146,14 +147,30 @@ export class WorldmapGump extends Gump {
     this._plotBtn = action(116, 100, 'Start route', () => this._togglePlot());
     this._clearRouteBtn = action(222, 91, 'Clear route', () => this._clearRoute());
     const canSync = !!net.supportsNodeUO?.('world.annotations');
-    this._annotationBtn = action(319, 134, canSync ? 'Add / sync pin' : 'Add local pin', () => {
-      void this._openMarkerEditor(Math.round(this._cx), Math.round(this._cy), canSync);
-    });
+    this._annotationBtn = action(319, 134, 'Mark center', () => this.ledger('pin'));
+    this._inkBtn = action(11, 99, 'Draw ink', () => this.toggleInk(), 1);
+    this._undoInk = action(116, 100, 'Undo ink', () => {
+      const lines = this.inkLines();
+      if (lines.length) profile.set('worldmap.ink.' + this._mapFacet, lines.slice(0, -1));
+      this.redrawNotes();
+    }, 1);
+    action(222, 91, 'Notes', () => this.ledger('notes'), 1);
+    if (canSync) {
+      action(319, 134, 'Share path', () => this.ledger('share'), 1);
+      this._paperBtn = action(459, 150, 'Copy chart', () => {
+        if (this._chart) {
+          this._chart = null;
+          this._paperBtn.setLabel('Copy chart');
+          this.help(HELP);
+          this.redrawNotes();
+        } else this.ledger('paper');
+      }, 1);
+    }
     this._zoomOut = action(485, 29, '−', () => this.onMouseWheel(-1));
     this._zoomIn = action(580, 29, '+', () => this.onMouseWheel(1));
     this._zoomLabel = this.add(new Label('', { font: 'Georgia', fontSize: 14, hue: IVORY }));
     this._helpLabel = this.add(new Label(HELP, { fontSize: 11, hue: 0xc5c6b7 }));
-    fitHudLabel(this._helpLabel, 14, 481, 590, 16, 'left');
+    fitHudLabel(this._helpLabel, 14, 509, 590, 16, 'left');
 
     /** centre of the visible window in *tile* coords */
     this._cx = world.player?.x ?? 1500;
@@ -248,6 +265,7 @@ export class WorldmapGump extends Gump {
   }
 
   dispose() {
+    this._closeLedger?.();
     this.onMouseUp(false);
     this._surface.onMouseLeave();
     this._unwatch();
@@ -292,16 +310,22 @@ export class WorldmapGump extends Gump {
       const x = Math.round(this._cx + (lx - MAP_X - VIEWPORT_W / 2) / this._zoom);
       const y = Math.round(this._cy + (ly - MAP_Y - VIEWPORT_H / 2) / this._zoom);
       if (this._plotMode) {
+        if (this._route.length >= 96) return this.help('A route holds 96 waypoints. Clear the route to start over.');
         this._route.push({ x, y });
         this._persistRoute();
         this._updatePlayerOverlay(true);
       } else {
-        void this._openMarkerEditor(x, y);
+        this.ledger('pin', x, y);
       }
       return;
     }
     this.onMouseUp();
     this._dragging = true;
+    if (this._ink) {
+      this._autoPan = false;
+      this._stroke = [];
+      this.strokePoint(lx, ly);
+    }
     this._lastDrag.x = lx;
     this._lastDrag.y = ly;
     // UIManager deliberately does not dispatch mousemove to held controls.
@@ -333,6 +357,15 @@ export class WorldmapGump extends Gump {
       if (flush) this.onMouseMove(this._panX, this._panY);
     }
     this._dragging = false;
+    if (this._stroke) {
+      if (flush && this._stroke.length >= 2) {
+        const lines = this.inkLines();
+        if (lines.length < 24) profile.set('worldmap.ink.' + this._mapFacet, [...lines, this._stroke]);
+        else this.help('This facet has 24 strokes. Undo a stroke to continue.');
+      }
+      this._stroke = null;
+      if (flush) this.redrawNotes();
+    }
     if (!this._panMove) return;
     window.removeEventListener('mousemove', this._panMove);
     window.removeEventListener('mouseup', this._panStop);
@@ -384,6 +417,7 @@ export class WorldmapGump extends Gump {
 
   /** Audit rev.9 P2 #6 — toggle Plot Route mode. */
   _togglePlot() {
+    if (this._ink) this.toggleInk();
     this._plotMode = !this._plotMode;
     if (!this._plotMode) {
       this._persistRoute();
@@ -394,7 +428,7 @@ export class WorldmapGump extends Gump {
     this._helpLabel.setText(this._plotMode
       ? 'Click the map to add waypoints   ·   Save route to finish   ·   Clear route removes every point'
       : HELP);
-    fitHudLabel(this._helpLabel, 14, 481, 590, 16, 'left');
+    fitHudLabel(this._helpLabel, 14, 509, 590, 16, 'left');
     this._updatePlayerOverlay(true);
   }
 
@@ -442,46 +476,58 @@ export class WorldmapGump extends Gump {
     this._updatePlayerOverlay(true);
   }
 
-  /** Audit rev.4 P2 — minimal marker add/edit dialog. Saves the new
-   *  marker to `profile.worldmap.markers`; the overlay tick picks
-   *  the array up on the next frame. */
-  async _openMarkerEditor(tx, ty, allowSync = false) {
-    const cur = Array.isArray(profile.get('worldmap.markers'))
-      ? profile.get('worldmap.markers') : [];
+  ledger(mode, x, y) {
+    this._closeLedger?.();
+    this._closeLedger = atlasLedger(this, mode, x, y);
+  }
 
-    const label = window.prompt(`Marker label for (${tx}, ${ty}):`, '');
-    if (label == null) return;
-    const trimmed = label.trim();
-    if (!trimmed) return;
+  openChart(chart) {
+    if (!Array.isArray(chart.route) || !Array.isArray(chart.pins) || !Array.isArray(chart.strokes)) return;
+    this._chart = chart;
+    this._paperBtn?.setLabel('Hide chart');
+    this.help('Chart  ·  ' + String(chart.label).slice(0, 48) + '   /   Read only');
+    this.redrawNotes();
+  }
 
-    const hexInput = window.prompt('Color (hex, e.g. ffd06a):', 'ffd06a');
-    const color = parseInt((hexInput || 'ffd06a').replace(/[^0-9a-fA-F]/g, ''), 16) || 0xffd06a;
-    if (allowSync && net.supportsNodeUO?.('world.annotations')) {
-      const selected = window.prompt('Scope: personal, party, guild or local', 'personal');
-      if (selected == null) return;
-      const scope = selected.trim().toLowerCase();
-      if (['personal', 'party', 'guild'].includes(scope)) {
-        try {
-          await updateNodeUOWorldAnnotation(net, 'upsert', {
-            x: tx, y: ty, map: this._mapFacet, label: trimmed, color,
-          }, scope);
-          bus.emit('chat:system', { text: `Synchronized ${scope} map pin.` });
-          return;
-        } catch (error) {
-          bus.emit('chat:system', { text: `Could not synchronize map pin: ${error.message}` });
-          return;
-        }
-      }
-      if (scope !== 'local') return;
-    }
-    const next = [...cur, { x: tx, y: ty, label: trimmed, color, facet: this._mapFacet }];
-    profile.set('worldmap.markers', next);
+  help(text) {
+    this._helpLabel.setText(text);
+    fitHudLabel(this._helpLabel, 14, 509, 590, 16, 'left');
+  }
+
+  redrawNotes() {
+    this._lastOverlayPaintAt = -Infinity;
     this._updatePlayerOverlay(true);
+  }
+
+  inkLines() {
+    const lines = profile.get('worldmap.ink.' + this._mapFacet);
+    return Array.isArray(lines) ? lines.filter(line => Array.isArray(line) && line.length <= 96 &&
+      line.every(p => Number.isInteger(p?.x) && Number.isInteger(p?.y))).slice(-24) : [];
+  }
+
+  toggleInk() {
+    if (this._plotMode) this._togglePlot();
+    this._ink = !this._ink;
+    this._inkBtn.selected = this._ink;
+    this._inkBtn.setLabel(this._ink ? 'Finish ink' : 'Draw ink');
+    this.help(this._ink ? 'Drag to sketch   ·   Finish ink to pan   ·   Share path sends the latest stroke' : HELP);
+  }
+
+  strokePoint(lx, ly) {
+    if (!this._inWindow(lx, ly)) return;
+    const x = Math.round(this._cx + (lx - MAP_X - VIEWPORT_W / 2) / this._zoom);
+    const y = Math.round(this._cy + (ly - MAP_Y - VIEWPORT_H / 2) / this._zoom);
+    const tail = this._stroke.at(-1);
+    if (tail && Math.hypot(x - tail.x, y - tail.y) * this._zoom < 4) return;
+    if (this._stroke.length >= 96) this._stroke = this._stroke.filter((_, i) => !(i & 1));
+    this._stroke.push({ x, y });
+    this.redrawNotes();
   }
 
   /** Drag distances are logical pixels in the map viewport. */
   onMouseMove(lx, ly) {
     if (!this._dragging) return;
+    if (this._stroke) return this.strokePoint(lx, ly);
     const ddx = lx - this._lastDrag.x;
     const ddy = ly - this._lastDrag.y;
     if (ddx === 0 && ddy === 0) return;
@@ -797,6 +843,9 @@ export class WorldmapGump extends Gump {
     if (showMarkers && Array.isArray(world.worldAnnotations?.annotations)) {
       for (const annotation of world.worldAnnotations.annotations.slice(0, 768)) {
         if ((annotation.map | 0) !== (this._mapFacet | 0)) continue;
+        if (Array.isArray(annotation.points) && annotation.points.length <= 96) {
+          this._drawRoute(annotation.points, annotation.color || JADE, annotation.kind === 'ink');
+        }
         const x = this._screenX(annotation.x), y = this._screenY(annotation.y);
         if (!this._inWindow(x, y)) continue;
         const color = annotation.color || (annotation.scope === 'guild' ? 0x55e890
@@ -845,6 +894,21 @@ export class WorldmapGump extends Gump {
       }
     }
 
+    const lines = this.inkLines();
+    this._undoInk.enabled = !!lines.length;
+    for (const line of lines) this._drawRoute(line, 0xffd77f, true);
+    if (this._stroke) this._drawRoute(this._stroke, IVORY, true);
+    const chart = this._chart;
+    if (chart?.map === this._mapFacet) {
+      this._drawRoute(chart.route, 0xf6c270);
+      for (const line of chart.strokes) this._drawRoute(line, JADE, true);
+      for (const p of chart.pins) {
+        const x = this._screenX(p.x), y = this._screenY(p.y);
+        if (!this._inWindow(x, y)) continue;
+        this._overlay.circle(x, y, 5).fill(p.color || BRASS).stroke({ width: 1.5, color: INK });
+        this._pinHints.push({ x, y, label: p.label });
+      }
+    }
     if (this._pointerX != null) this._showPin(this._pointerX, this._pointerY);
 
     // Keep saved routes visible when editing ends.
@@ -948,7 +1012,7 @@ export class WorldmapGump extends Gump {
     return drawn;
   }
 
-  _drawRoute(route, hue = 0xffe080) {
+  _drawRoute(route, hue = 0xffe080, ink = false) {
     if (!route || route.length < 1) return;
     if (route.length > 1) {
       // A dark casing keeps the route visible on pale ground and roofs.
@@ -956,6 +1020,7 @@ export class WorldmapGump extends Gump {
       this._overlay.poly(line, false).stroke({ width: 4, color: INK, alpha: .8 })
         .poly(line, false).stroke({ width: 2, color: hue });
     }
+    if (ink) return;
     for (const point of route) {
       const x = this._screenX(point.x);
       const y = this._screenY(point.y);

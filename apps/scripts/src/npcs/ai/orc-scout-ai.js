@@ -6,6 +6,7 @@
 
 import { nearbyMobiles } from '../../_spatial.js';
 import { approach, face, focus, inReach, retreat } from './_pursuit.js';
+import { formation } from './_warband.js';
 
 function packAllies(api, world, mob, packKind, range) {
   const out = [];
@@ -15,7 +16,8 @@ function packAllies(api, world, mob, packKind, range) {
       m === mob ||
       m.ghost ||
       m.hp <= 0 ||
-      m.controlled ||
+      m.controlled || m.controlMaster || m.summonedBy || m.ownerSerial ||
+      (m.team || 0) !== (mob.team || 0) ||
       m.client ||
       (mob.nodeUOWorldLayer ?? 'base') !== (m.nodeUOWorldLayer ?? 'base')
     )
@@ -51,12 +53,14 @@ export default function register(api) {
       const cfg = cfgFor(state.kind);
       const now = ctx.now;
       const target = focus(api, ctx, mob, state, cfg, 10, true);
+      const pack = formation(api, ctx, mob, state, target, 'close');
+      if (pack?.moved) return;
       if (!target) {
         state.isolated = false;
         return;
       }
-      const allies = packAllies(api, ctx.world, mob, state.kind ?? mob.kind, cfg.pack?.range ?? 6);
-      if (allies.length + 1 >= (cfg.pack?.minMembers ?? 2)) {
+      const allies = pack?.size ?? 1 + packAllies(api, ctx.world, mob, state.kind ?? mob.kind, cfg.pack?.range ?? 6).length;
+      if (allies >= (cfg.pack?.minMembers ?? 2)) {
         state.retreatUntil = 0;
         state.isolated = false;
       } else if (!state.isolated) {

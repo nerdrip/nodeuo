@@ -346,7 +346,7 @@ export function applyArmor(damage, armor) {
  * @param {() => number} [rng]  injected for deterministic tests; defaults to Math.random.
  * @param {{dmgMin?: number, dmgMax?: number}} [creature] live NPC template for a natural attack.
  */
-export function rollDamage(attacker, defender, rng = Math.random, creature = attacker) {
+export function rollDamage(attacker, defender, rng = Math.random, creature = attacker, impact = null) {
   // Use effective Str so Weaken / Strength buffs alter the swing range
   // (Bug-hunt #6 P2 #2).
   const weaponLo = Number(attacker?._weapon?.minDamage);
@@ -392,6 +392,7 @@ export function rollDamage(attacker, defender, rng = Math.random, creature = att
   }
   if ((attacker?.lightningStrikeUntil ?? 0) > nowMs) {
     scaled = Math.floor(scaled * 1.5);
+    if (impact) impact.critical = true;
     attacker.lightningStrikeUntil = 0;
   }
   // Honor invocation — consume the one-swing embrace on the first damage
@@ -474,7 +475,10 @@ export function rollDamage(attacker, defender, rng = Math.random, creature = att
     scaled = Math.floor(scaled * 2);
   }
   if (hasEffect(attacker, 'ki-attack'))           scaled = Math.floor(scaled * 1.25);
-  if (hasEffect(attacker, 'lightning-strike'))    scaled = Math.floor(scaled * 1.5);
+  if (hasEffect(attacker, 'lightning-strike')) {
+    if (impact) impact.critical = true;
+    scaled = Math.floor(scaled * 1.5);
+  }
 
   let armour = armorRating(defender);
   if (hasEffect(attacker, 'consecrate-weapon')) armour = 0;
@@ -495,7 +499,11 @@ export function rollDamage(attacker, defender, rng = Math.random, creature = att
   // the flat AR cap. Pure-physical weapons (no breakdown) keep the
   // legacy linear armor path so balance for vanilla content is unchanged.
   const breakdown = attacker?._weapon?.damageBreakdown;
-  if (breakdown) dmg = applyTypedResist(dmg, defender, breakdown);
+  if (breakdown) {
+    const initial = dmg;
+    dmg = applyTypedResist(initial, defender, breakdown);
+    if (impact && dmg < initial) impact.resisted = true;
+  }
   if (hasEffect(attacker, 'immolating-weapon')) dmg += 6;
   // Audit #38 P2 #10 — Corpse Skin now applies resist mods via the
   // standard `_resistOverlay` (see `necro/corpse-skin.js`). The

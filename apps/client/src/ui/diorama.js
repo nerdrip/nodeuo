@@ -398,9 +398,11 @@ export async function openDiorama(scene, eyes = false) {
     bus.emit('chat:system', { text: '3D unavailable. Returned to 2D. ' + (e.message || String(e)) });
   }
   function daylight() {
-    night = clamp(((world.lightLevel ?? 0) - 1) / 20, 0, 1);
+    const now = performance.now();
+    const level = scene._light?.advanceLightLevel?.(now) ?? world.lightLevel ?? 0;
+    night = clamp((level - 1) / 20, 0, 1);
     still = !options.motion || reducedMotion.matches || profile.get('ui.reducedMotion') === true;
-    climate = skyConditions(world, night, model?.underground);
+    climate = skyConditions(world, night, model?.underground, Date.now(), scene._weather?.snapshot?.(now));
     const signature = JSON.stringify(climate);
     if (signature !== lastSky) {
       changed = true;
@@ -920,7 +922,7 @@ export async function openDiorama(scene, eyes = false) {
           playerEye: pos,
           playerFigure,
           travellers,
-          fxFlash: fx?.skyFlash ?? 0,
+          fxFlash: Math.max(fx?.skyFlash ?? 0, model.underground ? 0 : (scene._weather?.lightningAt?.(now) ?? 0)),
           step,
           gesture: gesture ?? (first && !eye.dead && !bodyVisible ? idleHands : null),
           horse: first && eye.mounted && !bodyVisible ? lastHorse : null,

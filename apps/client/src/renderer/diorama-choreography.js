@@ -1,5 +1,6 @@
 import { canRenderWearables } from '../shared/bodies.js';
 import { gestureKind } from './diorama-figures.js';
+import { GUARD_MS } from './diorama-contact.js';
 import { schoolFor, schoolTint } from './diorama-schools.js';
 
 // A cast animation is a wind-up. The server may not send a target cursor
@@ -47,7 +48,7 @@ export function choreography(world) {
           : kind === 'archery'
             ? 720
             : kind === 'block' || kind === 'dodge'
-              ? 445
+              ? GUARD_MS
               : 345;
     if (actors.size >= 96 && !actors.has(serial)) {
       for (const id of actors.keys())

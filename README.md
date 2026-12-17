@@ -157,6 +157,18 @@ ordinary map installation.
 The [GM Land guide](docs/admin/gm-land.md), [playground walkthrough](docs/nodeuo-playground.md)
 and [Atelier guide](docs/atelier.md) include more scenarios in Polish.
 
+### The Fall of Minoc
+
+Open `[gmland minoc` in GM Land to start a cooperative mine rescue.
+Fight the raiders, recover a shipment or supply the smiths, then read
+the result in `[herald`. Start with the [scenario guide](docs/game-systems/fall-of-minoc.md).
+The [frontier guide](docs/living-frontier.md) covers the market, wildlife
+and dungeon camps on a regular shard.
+
+Try the [spell and building workshops](docs/game-systems/arcane-workshop.md),
+inspect [NPC activity and save differences](docs/admin/inspector.md)
+or [rehearse a save upgrade](docs/operations/shard-readiness.md).
+
 ## Play in first person
 
 Press **F8** to move from the map to your character's eye level and back.

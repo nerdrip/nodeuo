@@ -1,7 +1,7 @@
 // Player freight shares the Vesper–Minoc post road and the live market
 // balances. At most one outbound convoy per end. Only a paid manifest can
 // remove stock and its terminal transition immediately retires the order.
-import { adjustMarket, reportMarket } from './living-markets.js';
+import { adjustMarket, relieveMinoc, reportMarket } from './living-markets.js';
 import { northRoad } from './living-courier.js';
 import { remember, honour } from './living-legends.js';
 import {
@@ -278,7 +278,10 @@ function finish(env, c, now, failed) {
     '   /   ' +
     payment +
     ' gp';
-  if (sold > 0) adjustMarket(w, c.to, c.good, sold, now);
+  if (sold > 0) {
+    adjustMarket(w, c.to, c.good, sold, now);
+    relieveMinoc(w, c.to, c.good, sold, now);
+  }
   if (sold < c.units) adjustMarket(w, c.from, c.good, c.units - sold, now);
   bookWages(w, c.owner, payment, note, now);
   if (!failed && c.guide && c.covered >= (road(lab).length - 1) * 0.6) {

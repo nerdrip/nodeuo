@@ -107,10 +107,10 @@ function stamPerSecond(mob) { return (_stamFn ?? stamPerSecondDefault)(mob); }
 // Runtime damage must pass through the same shields, observer broadcasts
 // and death pipeline as an ordinary hit. Keep a direct fallback for worlds
 // without a combat module (e.g. isolated script and preview environments).
-function pulseDamage(world, mob, amount, damageType, changed) {
+function pulseDamage(world, mob, amount, damageType, changed, details = null) {
   const before = mob.hp;
   if (world._combat?.damage) {
-    const damage = world._combat.damage(world, mob, amount, damageType);
+    const damage = world._combat.damage(world, mob, amount, damageType, details);
     if (damage > 0) changed.hp = false; // combat already published final HP
   } else {
     mob.hp = Math.max(0, before - amount);
@@ -310,7 +310,7 @@ function tickMobiles(world, mobiles, elapsedMs, batch = null) {
     // Date.now() > 2^31 → don't use `| 0` (truncates to int32 → negative).
     if ((mob._bleedUntil ?? 0) > now && (mob.hp | 0) > 0) {
       const bleed = Math.max(1, (mob._bleedDmg | 0) || 3);
-      pulseDamage(world, mob, bleed, 'physical', changed);
+      pulseDamage(world, mob, bleed, 'physical', changed, { damageType: 'physical', impact: { bleed: true } });
       if (mob.ghost || mob.hp <= 0) continue;
     } else if (mob._bleedUntil) {
       mob._bleedUntil = 0;

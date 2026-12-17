@@ -21,7 +21,9 @@ function findBlankMap(api, sender) {
   const pack = findBackpack(api, sender);
   if (!pack) return null;
   for (const it of childrenOf(api, pack)) {
-    if (it && (it.itemId | 0) === MAP_ITEM_ID) return it;
+    if (it?.itemId === MAP_ITEM_ID && !it._atlas && (it.playerMap ||
+        it.definitionId === 'cartographer-paper' || (!it.script && !it.tagId && !it.definitionId &&
+          !it.hue && /^(?:a )?blank map$/i.test(it.name)))) return it;
   }
   return null;
 }
@@ -30,6 +32,7 @@ function spawnBlankMap(api, sender) {
   return api.game?.mobile?.giveItem?.(sender, {
     itemId: MAP_ITEM_ID,
     name: 'a blank map',
+    accountBound: true, stackable: false,
   }, { randomGrid: true });
 }
 
@@ -62,6 +65,11 @@ export default function register(api) {
     run(ctx, args) {
       const sender = ctx.sender;
       if (!sender) return;
+      if (sender.ghost || sender.dead || sender.isDead || (sender.hp ?? 1) <= 0) {
+        ctx.state._editingMap = 0;
+        ctx.state.sendSystemMessage?.('You cannot edit a map while dead.');
+        return;
+      }
       const sub = String(args?.[0] ?? '').toLowerCase();
 
       // Bare `[map` or `[map pins` opens the editor.
@@ -72,6 +80,9 @@ export default function register(api) {
           ctx.state.sendSystemMessage?.('Failed to spawn a blank map.');
           return;
         }
+        item.playerMap = true;
+        ctx.state._editingMap = item.serial;
+        api.world.mutationJournal?.queue(item.serial, undefined, 'item');
         emitGump(ctx, item);
         return;
       }
@@ -83,7 +94,9 @@ export default function register(api) {
           ctx.state.sendSystemMessage?.('No blank map in your pack.');
           return;
         }
+        item.playerMap = true;
         item._mapPins ??= [];
+        const dirty = () => api.world.mutationJournal?.queue(item.serial, undefined, 'item');
         if (op === 'add') {
           if (item._mapPins.length >= MAX_PINS) {
             ctx.state.sendSystemMessage?.('Map is full.');
@@ -99,21 +112,24 @@ export default function register(api) {
             return;
           }
           item._mapPins.push({ x, y, label });
+          dirty();
           ctx.state.sendSystemMessage?.(`Map pin added at ${x},${y}.`);
           return;
         }
         if (op === 'del') {
-          const idx = parseInt(args[2], 10);
-          if (!Number.isFinite(idx) || idx < 0 || idx >= item._mapPins.length) {
+          const idx = Number(args[2]);
+          if (!Number.isInteger(idx) || idx < 0 || idx >= item._mapPins.length) {
             ctx.state.sendSystemMessage?.('Bad pin index.');
             return;
           }
           item._mapPins.splice(idx, 1);
+          dirty();
           ctx.state.sendSystemMessage?.('Map pin removed.');
           return;
         }
         if (op === 'clear') {
           item._mapPins = [];
+          dirty();
           ctx.state.sendSystemMessage?.('All map pins cleared.');
           return;
         }

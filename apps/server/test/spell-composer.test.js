@@ -87,6 +87,32 @@ function noviceDraft(overrides = {}) {
 }
 
 describe('visual spell graph composer', () => {
+  it('quotes the same publication terms without saving, charging, awarding XP or bypassing the carried Codex', () => {
+    const {service}=serviceFixture();
+    const {state,mobile,codex}=playerState();
+    const draft=noviceDraft({schoolName:' Lantern   Guild ',mana:0,castTimeMs:0,cooldownMs:0});
+    const analyse=()=>service.acceptDraft(state,1,{...draft,codexAction:'analyse'});
+    expect(analyse().ok).toBe(false);
+    service.open(state,{sourceSerial:codex.serial});
+    const xp=mobile.spellcraft.xp;
+    const terms=analyse();
+    expect(terms).toMatchObject({operation:'codex-analysis',ok:true});
+    expect(terms.errors).toHaveLength(2);
+    expect(service.drafts.size).toBe(0);
+    expect(mobile.spellcraft.xp).toBe(xp);
+    expect(state.ctx.world.items.size).toBe(1);
+    expect(service.publishDraft(state,1,draft).ok).toBe(false);
+    const legal={...draft,mana:terms.requiredMana,cooldownMs:terms.requiredRecovery};
+    const first=service.publishDraft(state,1,legal).draft;
+    expect(first.schoolName).toBe('Lantern Guild');
+    expect(first.scribingRequirements).toEqual(terms.materials);
+    const second=service.publishDraft(state,1,{...legal,id:first.id,schoolName:'Lantern Company'}).draft;
+    expect(second.spellId).not.toEqual(first.spellId);
+    expect(service.getPublished(first.spellId).schoolName).toBe('Lantern Guild');
+    expect(validateSpellDraft({...legal,schoolName:'<script>'}).ok).toBe(false);
+    codex.parent=0;
+    expect(analyse().ok).toBe(false);
+  });
   it('accepts only whitelisted graph data and strips executable fields', () => {
     const result = validateSpellDraft(validDraft());
     expect(result.ok).toBe(true);
