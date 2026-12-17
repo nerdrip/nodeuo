@@ -27,7 +27,19 @@ function compactPage(manager, page, entries, time) {
   const original = manager._atlasPages.get(page.key).source;
   const packed = packAtlasBlocks(original, entries.map(([, tex]) => tex.frame));
   if (!packed) return null;
-  const { width, height, data, frames } = packed;
+  const { source } = registerCompactAtlas(manager, page, key, original, packed, time);
+  return entries.map(([, tex], i) => {
+    const f = packed.frames[i];
+    const replacement = new Texture({ source, frame: new Rectangle(f.x, f.y, f.width, f.height) });
+    // DOM previews read the full, unmodified companion PNG.
+    replacement._uoAtlasOriginalFrame = tex.frame.clone();
+    replacement._uoAtlasPageUrl = tex._uoAtlasPageUrl;
+    replacement._uoAtlasPageKind = page.kind;
+    return manager._registerSubTexture(replacement, key);
+  });
+}
+
+export function registerCompactAtlas(manager, page, key, original, { width, height, data }, time = Date.now()) {
   const source = new CompressedSource({
     width, height, format: original.format, resource: [data],
     alphaMode: original.alphaMode, scaleMode: original.scaleMode,
@@ -41,15 +53,7 @@ function compactPage(manager, page, entries, time) {
     decodedBytes: width * height * 4, loads: 0, transferredBytes: 0, loadMs: 0,
     loadedAt: time, lastUsedAt: time, touches: 0,
   });
-  return entries.map(([, tex], i) => {
-    const f = frames[i];
-    const replacement = new Texture({ source, frame: new Rectangle(f.x, f.y, f.width, f.height) });
-    // DOM previews read the full, unmodified companion PNG.
-    replacement._uoAtlasOriginalFrame = tex.frame.clone();
-    replacement._uoAtlasPageUrl = tex._uoAtlasPageUrl;
-    replacement._uoAtlasPageKind = page.kind;
-    return manager._registerSubTexture(replacement, key);
-  });
+  return atlas;
 }
 
 // A scene's visible set can exceed the low-memory target on its own.
@@ -73,13 +77,17 @@ export function trimClassicAtlases(manager, now = performance.now(), inactive = 
     texmap: manager._texmapTextures, mobiles: manager._mobileTextures,
   };
   const bytes = manager._atlasBytesTotal();
+  const overCount = manager._atlasPages.size > manager.runtimeProfile.atlasPages;
   const candidates = [];
   for (const key of manager._atlasPages.keys()) {
     const page = manager._atlasPageTelemetry.get(key);
     if (!page || !caches[page.kind] || manager._atlasPageLoads.has(key) || manager._atlasPageUnloads.has(key)) continue;
     const refs = manager._atlasPageUseCounts.get(key) ?? 0;
     const unused = !refs;
-    if (!unused && !inactive && bytes <= target) continue;
+    // A town can leave many small outfits below the byte target. Let the
+    // page limit retire idle strips as well, without evicting live frames.
+    const excessStrip = overCount && page.compact && page.kind === 'mobiles';
+    if (!unused && !inactive && !excessStrip && bytes <= target) continue;
     const cutoff = time - (inactive ? 500 : idleWindow(page, refs));
     if (Math.max(page.loadedAt, page.lastUsedAt) > cutoff) continue;
     candidates.push({ page, cutoff, priority: unused ? 0 : page.compact ? 3 : refs <= 16 ? 1 : 2 });

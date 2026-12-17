@@ -147,7 +147,7 @@ function spriteReader(canvas, caption) {
         const texture = row?.texture,
           src = texture?.source?.resource;
         if (!texture?.frame) throw Error('Missing local sprite');
-        const { x, y, width: w, height: h } = texture.frame;
+        const { x, y, width: w, height: h } = texture._uoAtlasOriginalFrame ?? texture.frame;
         const scale = Math.min(270 / w, 180 / h, 2.4);
         ctx.imageSmoothingEnabled = false;
         const paint = (source) => {

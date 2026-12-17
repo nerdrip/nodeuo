@@ -9,6 +9,7 @@ import { staticArtEntry, staticArtId } from '../shared/tiledata.js';
 import { fetchJsonVerified } from './asset-fetch.js';
 import { FacetAssets } from './facet-assets.js';
 import { trimClassicAtlases } from './classic-atlas-cache.js';
+import { mobileStrip, prepareMobileStrip } from './classic-mobile-atlas.js';
 import { applyAssetOverrideManifest, loadCustomMobileFrame, loadGraphicOverride } from './asset-overrides.js';
 import { canPrepareGfxV2Image, graphicsVersion, disposeGfxV2Texture, trimOriginalTextures } from './gfxv2.js';
 import { leafRoofPlacement } from './originals-roof-placements.js';
@@ -1676,7 +1677,7 @@ class AssetManager extends FacetAssets {
     }
     // Page must already be in `_atlasPages` — the sync path can't await.
     // Touch the page LRU directly; async `_loadAtlasPage()` covers misses.
-    const page = this._getAtlasPageSync('mobiles', info.meta.page);
+    const page = mobileStrip(this, info.realBody, info.meta) ?? this._getAtlasPageSync('mobiles', info.meta.page);
     if (!page) {
       stats.pageMisses++;
       this._recordMobileFrameSample(t0);
@@ -1688,14 +1689,20 @@ class AssetManager extends FacetAssets {
   }
 
   _cacheMobileAtlasFrame(info, key, page) {
+    if (this.graphicsVersion === 'classic' && page._uoAtlasTop == null) {
+      page = prepareMobileStrip(this, info, page);
+    }
     const tex = new Texture({
       source: page.source,
-      frame: new Rectangle(info.meta.u, info.meta.v, info.meta.w, info.meta.h),
+      frame: new Rectangle(info.meta.u, info.meta.v - (page._uoAtlasTop ?? 0), info.meta.w, info.meta.h),
     });
+    if (page._uoAtlasTop != null) {
+      tex._uoAtlasOriginalFrame = new Rectangle(info.meta.u, info.meta.v, info.meta.w, info.meta.h);
+    }
     // A KTX2 subtexture has no CPU pixels. Keep the local atlas URL for the
     // optional side-by-side reference in the bestiary, as for static art.
     tex._uoAtlasPageUrl = page._uoReferenceUrl ?? page._uoAtlasPageUrl;
-    this._registerSubTexture(tex, this._atlasPageKey('mobiles', info.meta.page));
+    this._registerSubTexture(tex, page._uoAtlasPageKey ?? this._atlasPageKey('mobiles', info.meta.page));
     const wrapped = {
       texture: tex,
       cx: info.meta.cx, cy: info.meta.cy,
@@ -1792,7 +1799,7 @@ class AssetManager extends FacetAssets {
       const meta = dirFrames[frame];
       if (!meta) continue;
       if (!meta.customFile && !this._originalsFromClassic) {
-        if (typeof meta.page === 'number') pages.add(meta.page);
+        if (typeof meta.page === 'number' && !mobileStrip(this, realBody, meta)) pages.add(meta.page);
         continue;
       }
       const info = { realBody, action: resolvedAction, direction, frame, meta, frameCount: dirFrames.length };
@@ -1826,7 +1833,7 @@ class AssetManager extends FacetAssets {
     }
     // Ensure the page is loaded, then defer to the sync path which
     // handles caching + texture construction.
-    await this._loadAtlasPage('mobiles', info.meta.page);
+    if (!mobileStrip(this, info.realBody, info.meta)) await this._loadAtlasPage('mobiles', info.meta.page);
     if (revision !== this.mobileRevision || pack !== this.graphicsVersion) return null;
     return this.mobileFrameTextureSync(body, action, direction, frame, equipment);
   }

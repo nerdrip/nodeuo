@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 // Use a real server teleport and the normal adaptive settings. Measure
 // visible terrain separately from idle ring requests and loaded art.
-export async function fieldStream({ page, report, shot, walk = false, journey = false }) {
+export async function fieldStream({ page, report, shot, walk = false, journey = false, wardrobe = false }) {
   report.stream = [];
   report.index = await page.evaluate(() => performance.getEntriesByType('resource')
     .filter(r => /^\/custom\/nodeuo-originals\/(?:index|runtime\/catalog)\.json$/.test(new URL(r.name).pathname) && r.decodedBodySize)
@@ -44,7 +44,7 @@ export async function fieldStream({ page, report, shot, walk = false, journey = 
         const mib = bytes => +(bytes / 1048576).toFixed(1);
         const atlas = assets.atlasPageStats;
         const pages = new Map();
-        let payload = 0;
+        let payload = 0, mobilePayload = 0;
         for (const [key, page] of assets._atlasPages) {
           const info = assets._atlasPageTelemetry.get(key);
           const levels = page.source?.resource;
@@ -52,6 +52,7 @@ export async function fieldStream({ page, report, shot, walk = false, journey = 
           const bytes = Array.isArray(levels) && levels.length && levels.every(v => v?.byteLength > 0)
             ? levels.reduce((sum, level) => sum + level.byteLength, 0) : assets._atlasPageBytes.get(key);
           payload += bytes;
+          if (info.kind === 'mobiles') mobilePayload += bytes;
           pages.set(key, {
             key, mib: mib(assets._atlasPageBytes.get(key)), format: page.source?.format,
             payloadMiB: mib(bytes),
@@ -75,6 +76,9 @@ export async function fieldStream({ page, report, shot, walk = false, journey = 
         const atlasPinnedMiB = atlasDetail.reduce((sum, p) => sum + (p.live || p.refs > p.cached ? p.mib : 0), 0);
         return {
           atlasDetail, atlasPinnedMiB, atlasPayloadMiB: mib(payload),
+          mobilePayloadMiB: mib(mobilePayload),
+          mobileLoads: [...assets._atlasPageTelemetry.values()]
+            .reduce((n, p) => n + (p.kind === 'mobiles' ? p.loads : 0), 0),
           compactPages: atlas.compactPages ?? 0, atlasTargetMiB: mib(atlas.travelTarget ?? atlas.byteLimit),
           atlasLoads: atlas.loads ?? assets._atlasPageTelemetry.size,
           pinnedMiB: mib(pinnedBytes), atlasMiB: mib(atlas.estimatedBytes),
@@ -183,35 +187,49 @@ export async function fieldStream({ page, report, shot, walk = false, journey = 
       firstLapAtlasPayloadMiB: stops[firstLap.length - 1].atlasPayloadMiB,
       lastAtlasPayloadMiB: stops.at(-1).atlasPayloadMiB,
       maxSampledAtlasPayloadMiB: Math.max(...stops.map(t => t.atlasPayloadMiB)),
+      lastMobilePayloadMiB: stops.at(-1).mobilePayloadMiB,
+      maxSampledMobilePayloadMiB: Math.max(...stops.map(t => t.mobilePayloadMiB)),
+      mobileLoads: stops.at(-1).mobileLoads,
+      returnMobileLoads: stops.at(-1).mobileLoads - stops[firstLap.length - 1].mobileLoads,
     };
     console.log('journey', JSON.stringify(report.journey));
   }
   if (walk) await walkMine(page, report);
+  if (wardrobe && report.pack === 'classic') {
+    const { mobileWardrobe } = await import('./mobile-wardrobe.mjs');
+    await mobileWardrobe(page, report);
+  }
   if (journey && report.pack === 'classic') {
     // Compare real renderer output only after the measured route. Loading
     // the original page for comparison would otherwise skew return loads.
     report.atlasPixels = await page.evaluate(async () => {
       const { assets } = await import('/src/assets/asset-manager.js');
-      const { acquireSprite, releaseSprite } = await import('/src/renderer/sprite-pool.js');
-      const { renderer } = window.__uo.gc.app;
+      const { SpritePool } = await import('/src/renderer/sprite-pool.js');
+      const { gc } = window.__uo;
+      const { renderer } = gc.app;
+      const pool = new SpritePool(0);
       const read = texture => {
-        const sprite = acquireSprite(texture);
+        const stage = new gc.world.constructor();
+        const sprite = stage.addChild(pool.acquire(texture));
         try {
-          return renderer.extract.pixels({ target: sprite, resolution: 1 }).pixels.slice();
+          return renderer.extract.pixels({ target: stage, resolution: 1 }).pixels.slice();
         } finally {
-          releaseSprite(sprite);
+          pool.release(sprite);
+          stage.destroy();
         }
       };
       const samples = new Map();
-      collect: for (const cache of [assets._landTextures, assets._texmapTextures, assets._staticTextures]) {
-        for (const tex of cache.values()) {
+      for (const cache of [assets._mobileTextures, assets._landTextures, assets._texmapTextures, assets._staticTextures]) {
+        for (const entry of cache.values()) {
+          const tex = entry.texture ?? entry;
           if (!tex._uoAtlasOriginalFrame || samples.has(tex._uoAtlasPageKey)) continue;
           const { kind, page } = assets._atlasPageTelemetry.get(tex._uoAtlasPageKey);
-          samples.set(tex._uoAtlasPageKey, {
-            kind, page, frame: tex._uoAtlasOriginalFrame.clone(), pixels: read(tex),
-          });
-          if (samples.size >= 6) break collect;
+          const pixels = read(tex);
+          if (!pixels.some((v, i) => i % 4 === 3 && v)) continue;
+          samples.set(tex._uoAtlasPageKey, { kind, page, frame: tex._uoAtlasOriginalFrame.clone(), pixels });
+          if (samples.size >= 16) break;
         }
+        if (samples.size >= 16) break;
       }
       let bytes = 0;
       for (const [key, { kind, page, frame, pixels }] of samples) {

@@ -18,15 +18,20 @@ function place(tiles, columns) {
   return bottom;
 }
 
-/** Repack one compressed mip level without decoding or changing the format. */
-export function packAtlasBlocks(source, frames) {
+export function canCopyAtlasBlocks(source) {
   if (!formats.has(source?.format) || source.destroyed || source.resolution !== 1
       || source.autoGenerateMipmaps || (source.mipLevelCount ?? 1) !== 1
       || (source.arrayLayerCount ?? 1) !== 1 || !Array.isArray(source.resource)
-      || source.resource.length !== 1 || !Array.isArray(frames) || !frames.length || frames.length > 64) return null;
+      || source.resource.length !== 1) return false;
   const { pixelWidth, pixelHeight, resource: [input] } = source;
-  if (![pixelWidth, pixelHeight].every(n => Number.isInteger(n) && n > 0 && n % 4 === 0)
-      || !(input instanceof Uint8Array) || input.length !== pixelWidth * pixelHeight) return null;
+  return [pixelWidth, pixelHeight].every(n => Number.isInteger(n) && n > 0 && n % 4 === 0)
+    && input instanceof Uint8Array && input.length === pixelWidth * pixelHeight;
+}
+
+/** Repack one compressed mip level without decoding or changing the format. */
+export function packAtlasBlocks(source, frames) {
+  if (!canCopyAtlasBlocks(source) || !Array.isArray(frames) || !frames.length || frames.length > 64) return null;
+  const { pixelWidth, pixelHeight, resource: [input] } = source;
 
   const tiles = [];
   let widest = 0;

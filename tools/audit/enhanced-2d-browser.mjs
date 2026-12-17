@@ -462,7 +462,8 @@ try {
   await lab.request('climate', { hour: 13, weather: 254, intensity: 0 });
   if (stream) {
     const { fieldStream } = await import('./field-stream.mjs');
-    await fieldStream({ page, report, shot, walk: process.argv.includes('--walk'), journey });
+    await fieldStream({ page, report, shot, walk: process.argv.includes('--walk'), journey,
+      wardrobe: process.argv.includes('--wardrobe') });
   } else if (siege) {
     const { minocExercise } = await import('./minoc-exercise.mjs');
     await minocExercise({ page, shot, visit, lab, out, report, camera: process.argv.includes('--camera') });
