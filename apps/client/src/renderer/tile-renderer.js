@@ -1,16 +1,14 @@
 // Land + statics renderer with real UO art.
 //
-// Each chunk (8×8 tiles) is mounted as one Pixi Container that holds:
+// Each chunk (8×8 tiles) contributes to a shared, depth-sorted Pixi layer:
 //   - 64 land sprites (Pixi Sprite, 44×44 from land-atlas)
 //   - the chunk's static sprites (variable count per chunk)
-// The container's children are sorted on (Y + Z) to match ClassicUO's
-// back-to-front draw order.
 
 import { caveBed, caveCeiling, cutCaveLand } from './cave-cut.js';
 import { Graphics, Text } from 'pixi.js';
 import { aheadChunks, checkStream, scorePending, streamSample, strideLead } from './stream-health.js';
 import { prepareMultiTextures, warmArrival } from './chunk-texture-batch.js';
-import { scheduleDataPrefetch } from './terrain-prefetch.js';
+import { scheduleDataPrefetch, scheduleVisibleLookahead } from './terrain-prefetch.js';
 import { CHUNK_SIZE } from '../world/map.js';
 import { TILE_W, TILE_H, TILE_HALF_W, TILE_HALF_H, worldToScreenX, worldToScreenY, screenToWorld,
          depthKey, LAYER_ITEM } from './iso.js';
@@ -59,7 +57,7 @@ import {
   ROOF_DEBUG_LABEL_STYLE,
   STATIC_ANIM_TICK_MS,
   WorldItemSprite,
-  registerFixtureLight, releaseRenderObject,
+  detachChunkSprites, registerFixtureLight, releaseRenderObject,
   _chunkIntersectsViewport,
   _chunkTransitionsTick,
   _cotAlphaFor,
@@ -552,6 +550,7 @@ export class TileRenderer {
     this._facetGeneration++;
     this._clearChunkPopulateQueue();
     this._invalidatePrefetch();
+    detachChunkSprites(this.parent, this.visuals.values());
     for (const vis of this.visuals.values()) vis.destroy();
     this.visuals.clear();
     if (this._chunkIdleSince) this._chunkIdleSince.clear();
@@ -592,6 +591,7 @@ export class TileRenderer {
     this._facetGeneration++;
     this._clearChunkPopulateQueue();
     this._invalidatePrefetch();
+    detachChunkSprites(this.parent, this.visuals.values());
     for (const vis of this.visuals.values()) vis.destroy();
     this.visuals.clear();
     if (this._chunkIdleSince) this._chunkIdleSince.clear();
@@ -1912,6 +1912,7 @@ export class TileRenderer {
 
     if (this._chunkPopulateQueue.length) {
       scorePending(this._chunkPopulateQueue, visibleStamp, centerX, centerY, lead?.dx ?? 0, lead?.dy ?? 0);
+      scheduleVisibleLookahead(this, centerX, centerY);
     }
 
     // Idle prefetch: warm map and static data one ring past the viewport.
@@ -2085,16 +2086,19 @@ export class TileRenderer {
     const cxC = Math.floor(centerX / CHUNK_SIZE);
     const cyC = Math.floor(centerY / CHUNK_SIZE);
     const keepRadius = Math.ceil(tileRadius / CHUNK_SIZE) + this.loadPad;
+    const distant = [];
     for (const [key, vis] of this.visuals) {
       const dx = Math.abs(vis.cx - cxC);
       const dy = Math.abs(vis.cy - cyC);
       if (dx <= keepRadius && dy <= keepRadius) continue;
       this._populating.delete(vis);
-      vis.destroy();
+      distant.push(vis);
       this.visuals.delete(key);
       if (this._chunkIdleSince) this._chunkIdleSince.delete(key);
       this._chunkRevision = (this._chunkRevision + 1) >>> 0;
     }
+    detachChunkSprites(this.parent, distant);
+    for (const vis of distant) vis.destroy();
     this._chunkPopulateActive = this._populating.size;
     this._chunkPopulateQueue = this._chunkPopulateQueue.filter(chunk => !chunk._destroyed);
   }
@@ -2117,6 +2121,7 @@ export class TileRenderer {
     this._clearChunkPopulateQueue();
     for (const u of this._unsubs ?? []) u();
     if (this._unsubs) this._unsubs.length = 0;
+    detachChunkSprites(this.parent, this.visuals.values());
     for (const vis of this.visuals.values()) vis.destroy();
     this.visuals.clear();
     for (const it of this.items.values()) it.destroy();

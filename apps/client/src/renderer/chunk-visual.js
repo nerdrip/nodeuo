@@ -1,5 +1,6 @@
 import { Container, Sprite, Graphics, TextStyle } from 'pixi.js';
 import { ChunkTextureBatch } from './chunk-texture-batch.js';
+import { clientPerformanceGovernor } from '../shared/runtime-governor.js';
 import { surfaceBeds } from './surface-beds.js';
 import { bus } from '../core/event-bus.js';
 import { camera } from './camera.js';
@@ -155,11 +156,6 @@ export function _chunkTransitionsTick(frameNow = performance.now()) {
       const p = Math.max(0, Math.min(1, (elapsed - row.delay) / (entry.duration ?? CHUNK_REVEAL_MS)));
       const eased = p * p * (3 - 2 * p);
       row.sprite.alpha = row.finalAlpha * eased;
-      // Streaming must never alter authored land colours.  Earlier builds
-      // faded from a warm tint which made random freshly loaded tiles look
-      // brighter than their neighbours.  Alpha alone is enough to reveal a
-      // chunk without changing the palette.
-      if (Number.isFinite(row.finalTint) && 'tint' in row.sprite) row.sprite.tint = row.finalTint;
       if (p < 1) complete = false;
     }
     if (complete) {
@@ -324,6 +320,30 @@ export function _zIndexOf(displayObject) {
   return Number.isFinite(z) ? z : 0;
 }
 
+// A jump can retire thousands of objects interleaved by depth with live
+// items. Partition the flat layer once, keeping the survivors in order.
+// Pixi detaches the suffix (including render groups, layers and events).
+// ChunkVisual.destroy still owns cleanup and return to the correct pool.
+export function detachChunkSprites(parent, chunks) {
+  const children = parent?.children;
+  if (!children || children.length < 512 || !parent.removeChildren) return;
+  const outgoing = new Set();
+  for (const chunk of chunks) {
+    for (const sprite of chunk._sprites ?? []) {
+      if (sprite.parent === parent) outgoing.add(sprite);
+    }
+  }
+  if (outgoing.size < 128) return;
+  let keep = 0;
+  const tail = [];
+  for (const child of children) {
+    if (outgoing.has(child)) tail.push(child);
+    else children[keep++] = child;
+  }
+  for (let i = 0; i < tail.length; i++) children[keep + i] = tail[i];
+  if (tail.length) parent.removeChildren(keep);
+}
+
 export class ChunkVisual {
   /** @param {import('pixi.js').Container} parent  flat tile layer (sortableChildren=true) */
   constructor(cx, cy, parent) {
@@ -356,9 +376,9 @@ export class ChunkVisual {
     this._tallStructureScratch = createTallStructureScratch();
     /** Foliage statics (trees, bushes) — fade when player walks behind. */
     this._foliage = [];
-    // Neutral placeholder under the chunk while its land atlas resolves.
-    // This is a real isometric diamond, never a rectangular UI shimmer.
-    this._mountChunkShimmer();
+    // Queued chunks may leave the viewport before their data arrives.
+    // Create the placeholder only once the real heights are available.
+    this._shimmer = null;
   }
 
   /** Build a tile-accurate shimmer for the unresolved 8×8 block. A single
@@ -366,7 +386,8 @@ export class ChunkVisual {
    *  it was drawn at z=0 and filled the empty space between 64 projected
    *  tiles. Eight interleaved Graphics groups instead follow the actual land
    *  Z and produce a visible diagonal loading wave. */
-  _mountChunkShimmer() {
+  _mountChunkShimmer(terrain) {
+    if (!this._active || clientPerformanceGovernor.level === 'critical' || _reducedMotionRequested()) return;
     const gfx = new Container();
     const phases = Array.from({ length: 8 }, () => {
       const phase = new Graphics();
@@ -380,11 +401,7 @@ export class ChunkVisual {
     gfx.visible = false;
     this.parent.addChild(gfx);
     const entry = { gfx, phases, startedAt: performance.now() };
-    if (!_reducedMotionRequested()) {
-      activeChunkShimmers.add(entry);
-    } else {
-      for (const phase of phases) phase.alpha = 0.22;
-    }
+    activeChunkShimmers.add(entry);
     this._shimmer = {
       gfx,
       phases,
@@ -394,13 +411,6 @@ export class ChunkVisual {
         try { gfx.destroy({ children: true }); } catch { /* already detached */ }
       },
     };
-    this._refreshChunkShimmerGeometry();
-  }
-
-  _refreshChunkShimmerGeometry() {
-    const shimmer = this._shimmer;
-    if (!shimmer) return false;
-    for (const phase of shimmer.phases) phase.clear();
     const x0 = this.cx * CHUNK_SIZE;
     const y0 = this.cy * CHUNK_SIZE;
     let painted = 0;
@@ -408,20 +418,19 @@ export class ChunkVisual {
       for (let dx = 0; dx < CHUNK_SIZE; dx++) {
         const wx = x0 + dx;
         const wy = y0 + dy;
-        const tile = assets.landAt(wx, wy);
+        const tile = terrain.landAt(wx, wy);
         if (!tile) continue;
         const sx = worldToScreenX(wx, wy);
         const sy = worldToScreenY(wx, wy, tile.z | 0);
         // One-pixel breathing room makes the wave read as individual land
         // tiles instead of reconstructing the old solid chunk polygon.
-        shimmer.phases[Math.min(7, Math.floor((dx + dy) / 2))]
+        phases[Math.min(7, Math.floor((dx + dy) / 2))]
           .poly([sx, sy - 21, sx + 21, sy, sx, sy + 21, sx - 21, sy], true)
           .fill({ color: 0x756c5d, alpha: 1 });
         painted++;
       }
     }
-    shimmer.gfx.visible = painted > 0;
-    return painted > 0;
+    gfx.visible = painted > 0;
   }
 
   _disposeChunkShimmer(force = false) {
@@ -434,7 +443,8 @@ export class ChunkVisual {
   }
 
   _startLandReveal(sprites) {
-    if (!this._active || !sprites.length || _reducedMotionRequested()) {
+    if (!this._shimmer || !this._active || !sprites.length ||
+        clientPerformanceGovernor.level === 'critical' || _reducedMotionRequested()) {
       this._disposeChunkShimmer();
       return;
     }
@@ -443,7 +453,6 @@ export class ChunkVisual {
       sprites: sprites.map((sprite) => ({
         sprite,
         finalAlpha: Number.isFinite(sprite.alpha) ? sprite.alpha : 1,
-        finalTint: Number.isFinite(sprite.tint) ? sprite.tint : 0xFFFFFF,
         // A full diagonal sweep (rather than four repeating bands) makes the
         // streamed block visibly assemble from its NW edge. The last tile is
         // settled in ~550 ms: clear enough to read, still below gameplay lag.
@@ -458,10 +467,7 @@ export class ChunkVisual {
         this._disposeChunkShimmer(true);
       },
     };
-    for (const row of entry.sprites) {
-      row.sprite.alpha = 0;
-      if ('tint' in row.sprite) row.sprite.tint = row.finalTint;
-    }
+    for (const row of entry.sprites) row.sprite.alpha = 0;
     this._landReveal = entry;
     activeChunkReveals.add(entry);
   }
@@ -495,7 +501,6 @@ export class ChunkVisual {
     if (!this._active && this._landReveal) {
       for (const row of this._landReveal.sprites) {
         row.sprite.alpha = row.finalAlpha;
-        if ('tint' in row.sprite) row.sprite.tint = row.finalTint;
       }
       this._cancelLandReveal();
       this._disposeChunkShimmer(true);
@@ -532,9 +537,6 @@ export class ChunkVisual {
     const staticsPromise = assets.fetchStatics(this.cx, this.cy).catch(() => []);
     const block = await blockPromises[0];
     if (!block || this._destroyed) { this._disposeChunkShimmer(); return; }
-    // Now that the main block exists, repaint the placeholder at the actual
-    // per-tile elevation instead of z=0 while neighbour/atlas work continues.
-    this._refreshChunkShimmerGeometry();
     await Promise.all(blockPromises.slice(1));
     if (this._destroyed) { this._disposeChunkShimmer(); return; }
 
@@ -547,6 +549,7 @@ export class ChunkVisual {
     const landPromises = [];
     const textures = new ChunkTextureBatch(assets);
     textures.sampleGround(x0, y0, CHUNK_SIZE);
+    this._mountChunkShimmer(textures);
     this._surfaceBeds = surfaceBeds(textures, assets.tiledata);
     this.textureBatch = textures.stats;
     for (let dy = 0; dy < CHUNK_SIZE; dy++) {

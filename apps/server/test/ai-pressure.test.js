@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { World } from '../src/world/world.js';
 import { AIScheduler } from '../src/world/ai.js';
-import { playerBand, playerCells } from '../src/world/ai-proximity.js';
+import { playerBand, playerCells, PlayerLists } from '../src/world/ai-proximity.js';
 import registerGuards from '../../scripts/src/npcs/ai/faction-guard-ai.js';
 
 afterEach(() => vi.restoreAllMocks());
@@ -95,6 +95,53 @@ describe('AI pulse under player interest', () => {
     ai._tickAll();
     expect(tick).toHaveBeenCalledOnce();
     expect(binding.sleepDepth).toBe(0);
+  });
+
+  it('checks direct script writes at both ends of passive batches and resolves same-serial replacements', () => {
+    const { ai, world, spawn, players } = setup(1);
+    const date = vi.spyOn(Date, 'now').mockReturnValue(10000);
+    const visits = [];
+    ai.registerBehavior({ name: 'watch', tick: (_ctx, mob) => visits.push(mob) });
+    const actors = Array.from({ length: 135 }, () => spawn(1200, 1200));
+    for (const m of actors) ai.attach(m, 'watch');
+    ai._tickAll();
+    expect(visits).toHaveLength(0);
+    actors[31].combatant = players[0].serial;
+    ai.bindings.get(actors[32].serial).state.targetSerial = players[0].serial;
+    actors[63]._fleeingUntil = 12000;
+    actors[64]._aiForceActive = true;
+    actors[95]._peacefulUntil = 12000;
+    actors[96].mounted = true;
+    const replacement = { ...actors[127], combatant: players[0].serial };
+    world.mobiles.set(replacement.serial, replacement);
+    world.removeMobile(actors[128].serial);
+    actors[134].combatant = players[0].serial;
+    date.mockReturnValue(10500);
+    ai._tickAll();
+    expect(visits).toEqual([actors[31], actors[32], actors[63], actors[64], replacement, actors[134]]);
+    expect(visits[4]).toBe(replacement);
+    expect(ai.diagnostics.get(actors[95].serial).status).toBe('peaceful');
+    expect(ai.diagnostics.get(actors[96].serial).status).toBe('mounted');
+    expect(ai.bindings.has(actors[128].serial)).toBe(false);
+    expect(ai.runtimeSnapshot().sleepSkips).toBe(126);
+  });
+
+  it('reuses bounded scratch arrays without retaining players or stale cells as population shrinks', () => {
+    const { world, players } = setup(8);
+    const lists = new PlayerLists();
+    const first = playerCells(world, lists);
+    expect(playerBand(first, players[0])).toBe(24);
+    lists.release(first);
+    expect(lists.free.length).toBeGreaterThan(0);
+    for (const row of lists.free) expect(row.every(m => m === null)).toBe(true);
+    for (const m of players.slice(1)) world.markMobileOffline(m);
+    Object.assign(players[0], { x: 900, y: 900 });
+    const next = playerCells(world, lists);
+    expect(playerBand(next, players[1])).toBe(Infinity);
+    for (const row of next.values()) expect([...row]).toEqual([players[0]]);
+    const snapshots = new Map(Array.from({ length: 200 }, (_, i) => [i, [players[0]]]));
+    lists.release(snapshots);
+    expect(lists.free.length).toBeLessThanOrEqual(128);
   });
 
   it('serves explicit wake-ups and combat before the cold sweep, including repeated wakes and rebinds', () => {
@@ -217,6 +264,48 @@ describe('AI pulse under player interest', () => {
     players[3].ghost = true;
     expect(ai.nearestOnline(mob).target).toBe(players[4]);
     expect(ai.nearestOnline(mob, 18, () => false)).toBeNull();
+  });
+
+  it('reuses only sector membership across pulses and rechecks faction, health, layer and position', () => {
+    const { ai, world, players, spawn } = setup(3);
+    const date = vi.spyOn(Date, 'now');
+    const snapshots = vi.spyOn(world.sectors, 'candidateSerialsNear');
+    const observer = spawn(63, 63);
+    const targets = [];
+    ai.registerBehavior({
+      name: 'watch',
+      tick: () => targets.push(ai.nearestOnline(observer, 12, null, 'blue')?.target),
+    });
+    ai.attach(observer, 'watch');
+    const pulse = () => {
+      date.mockReturnValue(10000 + targets.length * 500);
+      ai._tickAll();
+      return targets.at(-1);
+    };
+    players[0].faction = 'blue';
+    players[1].faction = players[2].faction = 'red';
+    players[1].hp = 0;
+    expect(pulse()).toBe(players[2]);
+    players[1].hp = 100;
+    expect(pulse()).toBe(players[1]);
+    players[1].nodeUOWorldLayer = 'private';
+    expect(pulse()).toBe(players[2]);
+    players[2].faction = 'blue';
+    expect(pulse()).toBeUndefined();
+    players[1].nodeUOWorldLayer = 'base';
+    players[1].x = 70;
+    players[2].faction = 'red';
+    world.sectors.moveMobile(players[1]);
+    expect(pulse()).toBe(players[2]);
+    expect(snapshots).toHaveBeenCalledOnce();
+    world.markMobileOffline(players[2]);
+    expect(pulse()).toBe(players[1]);
+    expect(snapshots).toHaveBeenCalledTimes(2);
+    world.sectors.clear();
+    players[0].faction = 'red';
+    world.sectors.addMobile(players[0]);
+    expect(pulse()).toBe(players[0]);
+    expect(snapshots).toHaveBeenCalledTimes(3);
   });
 
   it('invalidates both proximity and cached candidates when a player teleports during a pulse', () => {

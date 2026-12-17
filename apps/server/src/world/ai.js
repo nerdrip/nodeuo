@@ -13,7 +13,7 @@ import { inWorldLayer, nearbyClients, visitMovementViewers } from './visibility.
 import { initialState, canTarget, canSee, bardOverride, reportFocus } from './ai-perception.js';
 import { resolveStep } from './movement.js';
 import { PathfindingGovernor, findPath } from './pathfind.js';
-import { playerBand, playerCells } from './ai-proximity.js';
+import { playerBand, playerCells, PlayerLists } from './ai-proximity.js';
 import { AIReady } from './ai-ready.js';
 import { dispatchTileWalkEvents } from './item-scripts.js';
 import { runtimeGovernor } from '../systems/runtime-governor.js';
@@ -49,11 +49,22 @@ function needsAttention(binding, mob, now) {
     || (mob._fleeingUntil ?? 0) > now;
 }
 
-function stillSleeping(binding, mob, now) {
-  return binding.lod === 'hibernating' && binding.nextEligibleAt > now &&
-    mob && !mob.mounted && mob._aiActiveUntil > now &&
-    !(mob._provokedUntil > now) && !(mob._peacefulUntil > now) &&
-    !needsAttention(binding, mob, now);
+// Run a short contiguous scan outside the dispatch loop. Scripts retain
+// live state objects and can assign combat targets without calling wake().
+// Always resolve the current actor, even across a same-serial world reload.
+function sleepingRun(slots, first, count, mobiles, now, pulse) {
+  const end = Math.min(slots.length, first + count);
+  let i = first;
+  for (; i < end; i++) {
+    const entry = slots[i];
+    if (!entry || entry.pulse === pulse) break;
+    const binding = entry.binding;
+    if (binding.lod !== 'hibernating' || !(binding.nextEligibleAt > now)) break;
+    const mob = mobiles.get(entry.serial);
+    if (!mob || mob.mounted || !(mob._aiActiveUntil > now) || mob._provokedUntil > now
+      || mob._peacefulUntil > now || needsAttention(binding, mob, now)) break;
+  }
+  return i - first;
 }
 
 export class AIScheduler {
@@ -90,6 +101,7 @@ export class AIScheduler {
     // pulse. Packs no longer repeat the same sector traversal merely to pick
     // their nearest online target; per-NPC hostility filters still run.
     this._perceptionCache = new Map();
+    this._playerLists = new PlayerLists();
     this._proximity = null;
     /** @type {NodeJS.Timeout | null} */
     this._timer = null;
@@ -158,6 +170,7 @@ export class AIScheduler {
       behavior: behaviorName,
       state: initialState(b, state),
       nextEligibleAt: 0,
+      sleepDepth: 0,
       lod: 'active',
     };
     const slot = this._bindingSlots.get(serial) ?? this._bindingOrder.length;
@@ -265,7 +278,7 @@ export class AIScheduler {
     return target;
   }
 
-  nearestOnline(mob, range = 18, predicate = null) {
+  nearestOnline(mob, range = 18, predicate = null, hostileToFaction = null) {
     if (!mob) return null;
     const radius = Math.max(1, Math.min(64, Number(range) | 0));
     const cellSize = Math.max(8, radius);
@@ -279,7 +292,8 @@ export class AIScheduler {
       : `${map}:${cellX}:${cellY}:${radius}`;
     let candidates = this._perceptionCache.get(cacheKey);
     if (!candidates) {
-      candidates = [];
+      candidates = this._playerLists.free.pop() ?? [];
+      let n = 0;
       const sectors = this.world.sectors;
       if (sectors?.mobileSerialsNear) {
         const centerX = cellX * cellSize + (cellSize >> 1);
@@ -288,30 +302,34 @@ export class AIScheduler {
         // This is a synchronous snapshot. Iterating live sector generators
         // would allocate a result for each sector and each player.
         const serials = this.world._onlineMobilesAuthoritative && sectors.onlineMobileSerialsNear
-          ? sectors.candidateSerialsNear?.('client', mob.map, centerX, centerY, queryRadius)
-            ?? sectors.onlineMobileSerialsNear(mob.map, centerX, centerY, queryRadius)
+          ? this._playerLists.nearby(sectors, cacheKey, mob.map, centerX, centerY, queryRadius)
           : sectors.mobileSerialsNear(mob.map, centerX, centerY, queryRadius);
         for (const serial of serials) {
           const candidate = this.world.mobiles.get(serial);
           if (candidate?.client && candidate.map === mob.map && !candidate.ghost && (candidate.hp ?? 0) > 0) {
-            candidates.push(candidate);
+            candidates[n++] = candidate;
           }
         }
       } else {
         for (const candidate of this.world.mobiles.values()) {
           if (candidate?.client && candidate.map === mob.map && !candidate.ghost && (candidate.hp ?? 0) > 0) {
-            candidates.push(candidate);
+            candidates[n++] = candidate;
           }
         }
       }
+      candidates.length = n;
       this._perceptionCache.set(cacheKey, candidates);
       this.schedulerDiagnostics.perceptionMisses++;
     } else this.schedulerDiagnostics.perceptionHits++;
     let best = null;
     let bestDistance = radius + 1;
-    for (const candidate of candidates) {
+    const now = Date.now();
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      if (hostileToFaction && (!candidate.faction || candidate.faction === hostileToFaction)) continue;
       const distance = Math.max(Math.abs(candidate.x - mob.x), Math.abs(candidate.y - mob.y));
-      if (distance >= bestDistance || !candidate.client || !canTarget(mob, candidate)
+      if (distance >= bestDistance || !candidate.client || this.world.mobiles.get(candidate.serial) !== candidate
+        || !canTarget(mob, candidate, now)
         || (predicate && !predicate(candidate))) continue;
       best = candidate;
       bestDistance = distance;
@@ -481,6 +499,7 @@ export class AIScheduler {
     simulationReplay.beginTick('ai', now);
     this.pathfinding.beginPulse();
     this._proximity = null;
+    this._playerLists.release(this._perceptionCache);
     this._perceptionCache.clear();
     const ctx = {
       world: this.world,
@@ -540,32 +559,34 @@ export class AIScheduler {
       const priority = queued && !reserve && ready.next(pulse);
       if (!priority && !reserve) queued = false;
       if (!priority && scanned >= slotCount) break;
-      const entry = priority || slots[(start + scanned) % slotCount];
+      const index = start + scanned < slotCount ? start + scanned : start + scanned - slotCount;
+      const entry = priority || slots[index];
       if (!entry || entry.pulse === pulse) {
         if (!priority) scanned++;
         continue;
       }
-      const { serial, binding } = entry;
-      const mob = this.world.mobiles.get(serial);
-      // Some scripts assign combat targets directly between pulses. Check
-      // these wake signals even while proximity tests are asleep. Poll the
-      // clock once per 32 passive slots, always before running a behavior.
-      const passive = hibernateEnabled && stillSleeping(binding, mob, now);
-      if (visited && (!passive || !(visited & 31)) && performance.now() - pulseStarted >= this.tickBudgetMs) {
+      if (visited && performance.now() - pulseStarted >= this.tickBudgetMs) {
         this.schedulerDiagnostics.budgetYields++;
         break;
       }
+      const { serial, binding } = entry;
+      if (!priority && hibernateEnabled && binding.lod === 'hibernating' && binding.nextEligibleAt > now) {
+        // Poll the budget every 32 slots, also at the reserved slice boundary.
+        const n = sleepingRun(slots, index, Math.min(32 - (scanned & 31), slotCount - scanned), this.world.mobiles, now, pulse);
+        if (n) {
+          visited += n;
+          scanned += n;
+          sleeping += n;
+          continue;
+        }
+      }
+      const mob = this.world.mobiles.get(serial);
       if (priority) {
         ready.served(entry);
         priorityVisits++;
       }
       else scanned++;
       visited++;
-      if (passive) {
-        if (priority) ready.remove(entry);
-        sleeping++;
-        continue;
-      }
       entry.pulse = pulse;
       ready.remove(entry);
       if (!mob) {
@@ -614,7 +635,7 @@ export class AIScheduler {
         if (!forceActive && (mob._aiActiveUntil ?? 0) <= now) {
           let nearest = Infinity;
           if (indexedPlayers) {
-            this._proximity ??= playerCells(this.world);
+            this._proximity ??= playerCells(this.world, this._playerLists);
             nearest = playerBand(this._proximity, mob);
           } else if (this.world._onlineMobilesAuthoritative && sectors.nearestOnlineDistance) {
             nearest = sectors.nearestOnlineDistance(this.world, mob.map, mob.x, mob.y, 48);
@@ -638,10 +659,13 @@ export class AIScheduler {
             binding.sleepDepth = Math.min(3, depth + 1);
             mob._aiActiveUntil = now + (4000 << depth) + (depth ? (serial & 7) * 125 : 0);
             binding.nextEligibleAt = mob._aiActiveUntil;
-            const diag = this.diagnostics.get(serial) ?? { tickCount: 0, skippedCount: 0 };
-            diag.status = 'hibernating';
-            diag.skippedCount++;
-            this.diagnostics.set(serial, diag);
+            const diag = this.diagnostics.get(serial);
+            if (diag) {
+              diag.status = 'hibernating';
+              diag.skippedCount++;
+            } else {
+              this.diagnostics.set(serial, { tickCount: 0, skippedCount: 1, status: 'hibernating' });
+            }
             this.schedulerDiagnostics.hibernating++;
             continue;
           }
@@ -734,6 +758,7 @@ export class AIScheduler {
       this._deferredSweeps++;
       this.schedulerDiagnostics.deferredSweeps++;
     } else this._deferredSweeps = 0;
+    this._playerLists.release(this._proximity);
     this._proximity = null;
     this._compactBindingOrder();
     const pulseMs = performance.now() - pulseStarted;

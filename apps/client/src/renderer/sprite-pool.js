@@ -97,16 +97,15 @@ function installTrackedTexture(sp) {
   retainTexture(textureDescriptor.get.call(sp));
 }
 
-class SpritePool {
-  constructor(
-    cap = DEFAULT_CAP,
-    reuseDelayMs = 80,
-    now = () => performance.now(),
-    frame = currentRenderPoolFrame,
-    reuseDelayFrames = reuseDelayMs > 0 ? 2 : 0,
-  ) {
-    /** @type {{sprite: Sprite, reusableAt: number, reusableAfterFrame: number}[]} */
-    this._free = [];
+// Both clocks advance monotonically within a pool. If its oldest release is
+// still quarantined, every later release is too. Keep each geometry's pending
+// entries in release order and move them once to a stack for hot reuse.
+// In particular, a paused world render must not scan thousands of entries
+// for every new sprite while the separate UI clock keeps advancing.
+class RenderPool {
+  constructor(cap, reuseDelayMs, now, frame, reuseDelayFrames = reuseDelayMs > 0 ? 2 : 0) {
+    this._queues = new Map();
+    this._freeCount = 0;
     this._cap = cap;
     this._reuseDelayMs = Math.max(0, Number(reuseDelayMs) || 0);
     this._now = typeof now === 'function' ? now : () => performance.now();
@@ -117,19 +116,84 @@ class SpritePool {
     this._allocCount = 0;
   }
 
+  _put(value, shape = 0) {
+    if (this._freeCount >= this._cap) {
+      try { value.destroy(); } catch { /* ignore */ }
+      return;
+    }
+    let queue = this._queues.get(shape);
+    if (!queue) {
+      queue = { first: null, last: null, ready: null };
+      this._queues.set(shape, queue);
+    }
+    const entry = {
+      value, next: null,
+      reusableAt: this._now() + this._reuseDelayMs,
+      releasedFrame: this._frame() >>> 0,
+    };
+    if (queue.last) queue.last.next = entry;
+    else queue.first = entry;
+    queue.last = entry;
+    this._freeCount++;
+  }
+
+  _take(shape = 0) {
+    const queue = this._queues.get(shape);
+    if (!queue) return null;
+    if (queue.first) {
+      const now = this._now();
+      const frame = this._frame() >>> 0;
+      while (queue.first) {
+        const entry = queue.first;
+        // Compare elapsed frames so a deadline crossing uint32 wrap can't
+        // make an object eligible in the very frame it was released.
+        if (entry.reusableAt > now || ((frame - entry.releasedFrame) >>> 0) < this._reuseDelayFrames) break;
+        queue.first = entry.next;
+        entry.next = queue.ready;
+        queue.ready = entry;
+      }
+      if (!queue.first) queue.last = null;
+    }
+    const entry = queue.ready;
+    if (!entry) return null;
+    queue.ready = entry.next;
+    if (!queue.ready && !queue.first) this._queues.delete(shape);
+    this._freeCount--;
+    return entry.value;
+  }
+
+  destroyAll() {
+    for (const queue of this._queues.values()) {
+      for (let entry of [queue.first, queue.ready]) {
+        while (entry) {
+          try { entry.value.destroy(); } catch { /* ignore */ }
+          entry = entry.next;
+        }
+      }
+    }
+    this._queues.clear();
+    this._freeCount = this._activeCount = 0;
+  }
+
+  stats() {
+    return {
+      free: this._freeCount,
+      active: this._activeCount,
+      cap: this._cap,
+      allocs: this._allocCount,
+      reuses: this._reuseCount,
+    };
+  }
+}
+
+class SpritePool extends RenderPool {
+  constructor(cap = DEFAULT_CAP, reuseDelayMs = 80, now, frame, reuseDelayFrames) {
+    super(cap, reuseDelayMs, now, frame, reuseDelayFrames);
+  }
+
   /** Take a sprite, optionally pre-bound to `texture`. */
   acquire(texture) {
-    const now = this._now();
-    const frame = this._frame() >>> 0;
-    let sp = null;
-    for (let i = this._free.length - 1; i >= 0; i--) {
-      const entry = this._free[i];
-      if (entry.reusableAt > now || entry.reusableAfterFrame > frame) continue;
-      sp = entry.sprite;
-      this._free[i] = this._free[this._free.length - 1];
-      this._free.pop();
-      break;
-    }
+    let sp = this._take();
     if (sp) {
       this._reuseCount++;
       sp.visible = true;
@@ -192,39 +256,11 @@ class SpritePool {
     // Release the live texture reference immediately. Keeping it on free
     // sprites made every once-visible atlas page look permanently active.
     sp.texture = Texture.EMPTY;
-    if (this._free.length >= this._cap) {
-      // Pool is full — destroy the surplus rather than leak.
-      try { sp.destroy(); } catch { /* ignore */ }
-      return;
-    }
     // Pixi render groups may still contain the old draw instruction until
     // the frame boundary.  Delayed reuse prevents a season remount from
     // turning a released tree/roof sprite into a screen-sized copy carrying
     // another static's texture and transform.
-    this._free.push({
-      sprite: sp,
-      reusableAt: this._now() + this._reuseDelayMs,
-      reusableAfterFrame: (this._frame() + this._reuseDelayFrames) >>> 0,
-    });
-  }
-
-  /** Drop the entire pool (test teardown / scene change). */
-  destroyAll() {
-    for (const { sprite: sp } of this._free) {
-      try { sp.destroy(); } catch { /* ignore */ }
-    }
-    this._free.length = 0;
-    this._activeCount = 0;
-  }
-
-  stats() {
-    return {
-      free: this._free.length,
-      active: this._activeCount,
-      cap: this._cap,
-      allocs: this._allocCount,
-      reuses: this._reuseCount,
-    };
+    this._put(sp);
   }
 }
 
@@ -250,23 +286,9 @@ export function acquireUiSprite(texture) { return uiSpritePool.acquire(texture);
 
 export function releaseUiSprite(sp) { uiSpritePool.release(sp); }
 
-class LandMeshPool {
-  constructor(
-    cap = 2048,
-    reuseDelayMs = 120,
-    now = () => performance.now(),
-    frame = currentRenderPoolFrame,
-    reuseDelayFrames = reuseDelayMs > 0 ? 2 : 0,
-  ) {
-    this._free = [];
-    this._cap = cap;
-    this._reuseDelayMs = Math.max(0, Number(reuseDelayMs) || 0);
-    this._now = typeof now === 'function' ? now : () => performance.now();
-    this._frame = typeof frame === 'function' ? frame : currentRenderPoolFrame;
-    this._reuseDelayFrames = Math.max(0, reuseDelayFrames | 0);
-    this._active = 0;
-    this._allocs = 0;
-    this._reuses = 0;
+class LandMeshPool extends RenderPool {
+  constructor(cap = 2048, reuseDelayMs = 120, now, frame, reuseDelayFrames) {
+    super(cap, reuseDelayMs, now, frame, reuseDelayFrames);
   }
   acquire(texture, vertices, uvs, indices) {
     // A destroyed chunk can still have a Pixi render instruction queued for
@@ -274,28 +296,15 @@ class LandMeshPool {
     // during a season/facet remount) lets that stale instruction observe the
     // new texture/geometry and produces screen-sized foliage/roof polygons.
     // Keep released meshes in a short quarantine spanning several frames.
-    const now = this._now();
-    const frame = this._frame() >>> 0;
-    let mesh = null;
-    for (let i = this._free.length - 1; i >= 0; i--) {
-      const entry = this._free[i];
-      if (entry.reusableAt > now || entry.reusableAfterFrame > frame) continue;
-      // Pixi keeps per-mesh batch state after detaching it. Clipped water
-      // and a regular land tile can lie on opposite sides of its vertex
-      // limit. Keep the vertex count stable across uses so a reused mesh
-      // never switches batch eligibility with the prior GPU state still set.
-      if (entry.mesh.geometry.positions.length !== vertices.length) continue;
-      mesh = entry.mesh;
-      this._free[i] = this._free[this._free.length - 1];
-      this._free.pop();
-      break;
-    }
+    // Pixi retains batch state. Never cross the vertex-count threshold
+    // between a batched slope and a large, unbatched clipped shoreline.
+    let mesh = this._take(vertices.length);
     if (!mesh) {
       mesh = new MeshSimple({ texture, vertices, uvs, indices });
-      mesh._uoLandMeshPool = true; this._allocs++;
+      mesh._uoLandMeshPool = true; this._allocCount++;
       retainTexture(texture);
     } else {
-      this._reuses++;
+      this._reuseCount++;
       releaseTexture(mesh.texture); mesh.texture = texture; retainTexture(texture);
       // Keep Pixi's Buffer objects and their typed-array backing stores when
       // buffer shape is unchanged. Replacing `.data` while a pooled MeshSimple
@@ -325,27 +334,17 @@ class LandMeshPool {
     }
     mesh.visible = true; mesh.alpha = 1; mesh.tint = 0xffffff; mesh.filters = null;
     mesh.position.set(0, 0); mesh.scale.set(1, 1); mesh.rotation = 0;
-    mesh._uoLandMeshActive = true; this._active++;
+    mesh._uoLandMeshActive = true; this._activeCount++;
     return mesh;
   }
   release(mesh) {
     if (!mesh?._uoLandMeshPool || !mesh._uoLandMeshActive || mesh.destroyed) return false;
-    mesh._uoLandMeshActive = false; this._active = Math.max(0, this._active - 1);
+    mesh._uoLandMeshActive = false; this._activeCount = Math.max(0, this._activeCount - 1);
     if (mesh.parent) { try { mesh.parent.removeChild(mesh); } catch {} }
     releaseTexture(mesh.texture); mesh.texture = Texture.EMPTY; mesh.visible = false; mesh.filters = null;
-    if (this._free.length >= this._cap) {
-      try { mesh.destroy(); } catch {}
-    } else {
-      this._free.push({
-        mesh,
-        reusableAt: this._now() + this._reuseDelayMs,
-        reusableAfterFrame: (this._frame() + this._reuseDelayFrames) >>> 0,
-      });
-    }
+    this._put(mesh, mesh.geometry.positions.length);
     return true;
   }
-  stats() { return { free: this._free.length, active: this._active, cap: this._cap, allocs: this._allocs, reuses: this._reuses }; }
-  destroyAll() { for (const { mesh } of this._free) try { mesh.destroy(); } catch {} this._free.length = 0; this._active = 0; }
 }
 
 export const landMeshPool = new LandMeshPool();

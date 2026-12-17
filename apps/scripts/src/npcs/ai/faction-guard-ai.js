@@ -57,7 +57,7 @@ export default function register(api) {
       // Scan for a new target if needed.
       if (!target) {
         let best = null; let bestDist = ENGAGE_RANGE + 1;
-        if (api.ai.nearestOnline) best = api.ai.nearestOnline(mob, ENGAGE_RANGE, enemy)?.target;
+        if (api.ai.nearestOnline) best = api.ai.nearestOnline(mob, ENGAGE_RANGE, enemy, myFaction)?.target;
         else for (const cand of onlineMobiles(ctx.world)) {
           const d = distance(cand, mob);
           if (d < bestDist && enemy(cand)) { bestDist = d; best = cand; }

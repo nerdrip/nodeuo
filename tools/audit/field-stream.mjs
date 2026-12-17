@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+
+// Use a real server teleport and the normal adaptive settings. Measure
+// visible terrain separately from idle ring requests and loaded art.
+export async function fieldStream({ page, report, shot }) {
+  report.stream = [];
+  for (const [site, x, y, z] of [
+    ['mine', 2564, 486, 0],
+    ['bank', 1444, 1698, 0],
+    ['bridge', 1406, 1626, 28],
+    ['mine-return', 2564, 486, 0],
+  ]) {
+    const sample = await page.evaluate(async ({ x, y, z }) => {
+      const { world, gc, net } = window.__uo;
+      const { buildUnicodeSpeech } = await import('/src/net/outgoing.js');
+      const { clientPerfStats } = await import('/src/core/game-controller.js');
+      const { assets } = await import('/src/assets/asset-manager.js');
+      const { clientPerformanceGovernor } = await import('/src/shared/runtime-governor.js');
+      const frames = [], cpu = [], draws = [];
+      const base = { ...assets.gfxV2Stats };
+      const decode = assets._decodePool.stats;
+      let peakQueue = 0;
+      const textures = () => ({
+        peakQueue, active: decode.active, queued: decode.queued,
+        requests: assets.gfxV2Stats.requests - base.requests,
+        failures: assets.gfxV2Stats.failures - base.failures,
+      });
+      const start = performance.now();
+      let prev = start, arrived, centre, complete, peak = 0;
+      const key = ((y >> 3) << 16) | (x >> 3);
+      net.send(buildUnicodeSpeech('[go ' + x + ' ' + y + ' ' + z));
+      while (performance.now() - start < 30000) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const now = performance.now(), gap = now - prev;
+        prev = now;
+        if (world.player.x !== x || world.player.y !== y || world.mapId !== 1) {
+          complete = undefined;
+          continue;
+        }
+        const tiles = gc.scene._tiles;
+        arrived ??= now;
+        peakQueue = Math.max(peakQueue, decode.queued);
+        frames.push(gap);
+        cpu.push(clientPerfStats.updateMs);
+        draws.push(clientPerfStats.renderMs);
+        if (!tiles._visibleChunkKeys?.has(key)) {
+          complete = undefined;
+          continue;
+        }
+        let waiting = 0;
+        for (const id of tiles._visibleChunkKeys) {
+          if (!tiles.visuals.get(id)?.ready) waiting++;
+        }
+        peak = Math.max(peak, waiting);
+        if (tiles.visuals.get(key)?.ready) centre ??= now;
+        if (!centre || waiting) {
+          complete = undefined;
+          continue;
+        }
+        complete ??= now;
+        if (now - complete < 400) continue;
+        const stats = rows => {
+          rows.sort((a, b) => a - b);
+          const at = p => +rows[Math.ceil(rows.length * p) - 1].toFixed(2);
+          return { p50: at(.5), p95: at(.95), max: at(1) };
+        };
+        return {
+          arrivalMs: Math.round(arrived - start), centreMs: Math.round(centre - arrived),
+          visibleMs: Math.round(complete - arrived), readyMs: Math.round(complete - start),
+          peak, samples: frames.length, textures: textures(),
+          over50: frames.filter(n => n > 50).length, frames: stats(frames),
+          update: stats(cpu), draw: stats(draws), pressure: clientPerformanceGovernor.level,
+          cave: !!world.underMountain, resolution: gc.app.renderer.resolution,
+          missing: [...tiles._visibleChunkKeys].filter(k => !tiles.visuals.get(k)?.ready).length,
+        };
+      }
+      const tiles = gc.scene._tiles;
+      const pending = [...tiles._visibleChunkKeys].filter(k => !tiles.visuals.get(k)?.ready);
+      throw new Error('Visible terrain never settled at ' + [x, y, z] + ' ' + JSON.stringify({
+        arrived: !!arrived, centreReady: !!centre, frames: frames.length, textures: textures(),
+        queued: tiles._chunkPopulateQueue.length, active: tiles._chunkPopulateActive,
+        pending: pending.length, examples: pending.slice(0, 4).map(k => {
+          const v = tiles.visuals.get(k);
+          return [k & 65535, k >> 16, v?._populateError?.message ?? (v?._populateQueued ? 'queued' : 'loading')];
+        }),
+      }));
+    }, { x, y, z });
+    console.log(site, JSON.stringify(sample));
+    report.stream.push({ site, ...sample });
+    assert.equal(sample.missing, 0);
+    assert.equal(sample.cave, site.startsWith('mine'));
+    await shot(site);
+  }
+}

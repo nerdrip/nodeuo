@@ -14,6 +14,10 @@ Run from the repository root with the workspace dependencies installed.
 
 ## Reading the results
 
+The AI benchmark reports time spent in a scheduler pulse and the response of the last active probe. Compare several trials under similar CPU load. A short pulse can also mean that the scheduler deferred work. Compare the number of active turns, missed probe ticks and budget yields before drawing conclusions about latency.
+
+Guards share a list of player serials for nearby sectors until membership changes. The scheduler caches at most 256 queries with up to 256 serials each. It resolves live players on the next pulse and checks faction, range and targeting rules for each guard. Sleeping NPCs are scanned in batches of up to 32 slots with a budget check between batches. A combat target assigned directly by a script can interrupt a batch.
+
 The mixed check starts the actual server on loopback with a fresh SQLite directory and disposable credentials. It discards inherited shard settings. Each group adds a native TCP player (fresh socket after relay), a classic WebSocket player and an enhanced WebSocket player negotiating NodeUO. The first enhanced player receives staff access solely on this temporary shard. The harness has no option for connecting to an external server. It removes its temporary directory on normal completion and handled failures.
 
 The first group buys an item, enters PvP, teleports, spawns a crimson dragon, attacks it and returns. Each attack must produce the attacker's actual melee animation. The measurement includes the intended combat wind-up and does not require the random hit roll to succeed or the boss to die. Every client moves, pings and checks its own status and 58 skills. The harness acknowledges enhanced world updates and requires at least one delta. It checks every character serial, equipped items and the exact purchased item in its buyer's backpack across a graceful save, restart, reconnect and second shutdown. Use `tools/audit/characters-restart-e2e.mjs` separately for crash recovery.
