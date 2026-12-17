@@ -100,11 +100,13 @@ export function originalCreatureDefinitionKey(body, definitionId) {
     ? `${body}/${definitionId}` : null;
 }
 
-function parseActions(source, maxAction, leadingFrameGap, allowNativeGaps = false, singleDirection) {
+function parseActions(source, maxAction, leadingFrameGap, allowNativeGaps = false, singleDirection, countsOnly = false) {
   if (!isOriginalsRecordMap(source) || !Object.keys(source).length) return null;
   const actions = {};
   for (const [action, value] of Object.entries(source)) {
-    const directions = isOriginalsRecordMap(value?.dirs) ? Object.keys(value.dirs) : [];
+    if (countsOnly && (!Array.isArray(value) || value.length !== 5 || !value.every(n => integer(n, 0, 64)))) return null;
+    const directions = countsOnly ? Object.keys(value).filter(dir => value[dir])
+      : isOriginalsRecordMap(value?.dirs) ? Object.keys(value.dirs) : [];
     const frontOnly = Number(action) === singleDirection?.action;
     if (!integer(Number(action), 0, maxAction) || String(Number(action)) !== action
       || !directions.length || (frontOnly ? directions.length !== 1 || directions[0] !== '0'
@@ -112,6 +114,11 @@ function parseActions(source, maxAction, leadingFrameGap, allowNativeGaps = fals
       || directions.some(direction => !/^[0-4]$/.test(direction))) return null;
     const dirs = {};
     for (const direction of directions) {
+      if (countsOnly) {
+        if (frontOnly && value[direction] !== singleDirection.frames) return null;
+        dirs[direction] = { length: value[direction] };
+        continue;
+      }
       const clip = value.dirs[direction];
       if (!Array.isArray(clip) || !integer(clip.length, 1, 64)
         || (frontOnly && clip.length !== singleDirection.frames)) return null;
@@ -139,6 +146,16 @@ function parseActions(source, maxAction, leadingFrameGap, allowNativeGaps = fals
 }
 
 export function parseOriginalCreatureAnimation(body, source) {
+  return parseCreature(body, source, false);
+}
+
+// Keep exactly the same body, action and variant restrictions in both paths.
+export function parseOriginalCreatureHeader(body, source) {
+  const parsed = parseCreature(body, source, true);
+  return parsed && parsed.nativeFallback === source.nativeFallback ? parsed : null;
+}
+
+function parseCreature(body, source, countsOnly) {
   const ghost = ghostReferenceBodies.has(body);
   const gargoyle = gargoyleBodies.has(body);
   const humanoidCreature = originalHumanoidCreatureBody(body);
@@ -150,7 +167,7 @@ export function parseOriginalCreatureAnimation(body, source) {
     || !source.name.trim() || !isOriginalsRecordMap(source.actions)) return null;
   if (playable || humanoidCreature) {
     if ([source.flags, source.actionAliases, source.emptyLeadingFrameAction, source.variantOf].some(value => value !== undefined)) return null;
-    const actions = parseActions(source.actions, 34);
+    const actions = parseActions(source.actions, 34, undefined, false, undefined, countsOnly);
     if (!actions || Object.values(actions).some(({ dirs }) => Object.values(dirs).some(clip => clip.length !== dirs[0].length))) return null;
     if (ghost && (Object.keys(actions).length !== ORIGINAL_GHOST_GROUPS.length
       || ORIGINAL_GHOST_GROUPS.some(group => actions[group]?.dirs[0].length !== ORIGINAL_GHOST_FRAME_COUNT))) return null;
@@ -170,7 +187,7 @@ export function parseOriginalCreatureAnimation(body, source) {
     || !Object.hasOwn(source.actions, leadingFrameGap.action))) return null;
   const singleDirection = frontOnlyBank ? { action: 4, frames: 1 }
     : body === 5 ? { action: 11, frames: 5 } : undefined;
-  const actions = parseActions(source.actions, 79, leadingFrameGap, false, singleDirection);
+  const actions = parseActions(source.actions, 79, leadingFrameGap, false, singleDirection, countsOnly);
   if (!actions) return null;
   const creature = { type: source.type, name: source.name, actions };
   if (source.variantOf !== undefined) {

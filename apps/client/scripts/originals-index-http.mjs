@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { constants, createBrotliCompress, createGzip } from 'node:zlib';
 
 export const ORIGINALS_INDEX = 'custom/nodeuo-originals/index.json';
-const MAX_INDEX = 128 * 1024 * 1024;
+export const MAX_INDEX = 128 * 1024 * 1024;
 const compressible = size => size >= 1024 && size <= MAX_INDEX;
 const stat = file => lstatSync(file, { throwIfNoEntry: false });
 const tag = entry => `W/"${entry.size}-${entry.mtimeMs}-${entry.ctimeMs}"`;
@@ -39,11 +39,15 @@ function negotiate(header, gzip, br) {
 }
 
 export function serveOriginalsIndex(root, request, response, preview = false) {
-  const file = join(root, ORIGINALS_INDEX);
+  return serveOriginalsJson(join(root, ORIGINALS_INDEX), request, response, preview);
+}
+
+export function serveOriginalsJson(file, request, response, preview, immutable = false) {
   const source = stat(file);
   response.setHeader('Cache-Control', 'no-store');
   response.appendHeader('Vary', 'Accept-Encoding');
-  if (!source?.isFile() || !source.size) return response.writeHead(204).end();
+  if (!source?.isFile() || !source.size) return response.writeHead(immutable ? 404 : 204).end();
+  if (immutable) response.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   response.setHeader('Content-Type', 'application/json');
   response.setHeader('Last-Modified', source.mtime.toUTCString());
   response.setHeader('ETag', tag(source));
@@ -71,7 +75,10 @@ export function serveOriginalsIndex(root, request, response, preview = false) {
 // Run after the public files are synced. Two bounded streams replace the
 // normal readFile + two output buffers for the optional 80+ MiB catalogue.
 export async function precompressOriginalsIndex(root) {
-  const file = join(root, ORIGINALS_INDEX);
+  await precompressOriginalsJson(join(root, ORIGINALS_INDEX));
+}
+
+export async function precompressOriginalsJson(file) {
   const source = stat(file);
   for (const suffix of ['.gz', '.br']) {
     const target = file + suffix;

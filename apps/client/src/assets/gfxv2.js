@@ -3,7 +3,8 @@ import { LAND_COUNT } from '../shared/tiledata.js';
 import { fetchJson } from './asset-fetch.js';
 import { ORIGINALS_ROOT, ORIGINALS_FORMAT, ORIGINALS_SHARD_FORMAT, ORIGINALS_FILE,
   isOriginalsRecordMap, originalArtShardKey, validOriginalArtShardPath } from './original-art-index.js';
-import { originalCreatureDefinitionKey, parseOriginalCreatureAnimation, parseOriginalEquipmentAnimation } from './originals-creature-animations.js';
+import { originalCreatureDefinitionKey, parseOriginalEquipmentAnimation } from './originals-creature-animations.js';
+import { originalCreatureMap, validCreatureCatalog } from './originals-creature-stream.js';
 
 const STORAGE_KEY = 'uo.graphicsVersion';
 const ORIGINALS_SUPPORT = 'nodeuo-originals-support';
@@ -66,12 +67,19 @@ export async function gfxV2Catalog() {
   return atlas && { scale: 4, useClassicAtlas: true, finishedAt: `atlas-${atlas.revision ?? 'local'}` };
 }
 
-export function originalArtCatalog() {
-  return fetchCatalog(`${ORIGINALS_ROOT}index.json`, index => {
-    if (index?.format !== ORIGINALS_FORMAT || ![1, 2].includes(index.schemaVersion)) return false;
-    const records = index.schemaVersion === 1 ? index.replacements : index.shards;
-    return isOriginalsRecordMap(records) && Object.keys(records).length > 0;
-  });
+function validArtIndex(index) {
+  if (index?.format !== ORIGINALS_FORMAT || ![1, 2].includes(index.schemaVersion)) return false;
+  const records = index.schemaVersion === 1 ? index.replacements : index.shards;
+  return isOriginalsRecordMap(records) && Object.keys(records).length > 0;
+}
+
+export async function originalArtCatalog(sourceBytes) {
+  if (globalThis.crypto?.subtle && globalThis.document?.querySelector?.('meta[name="nodeuo-originals"][content="creatures-v1"]')) {
+    const compact = await fetchCatalog(`${ORIGINALS_ROOT}runtime/catalog.json`, index =>
+      validArtIndex(index) && validCreatureCatalog(index, sourceBytes));
+    if (compact) return compact;
+  }
+  return fetchCatalog(`${ORIGINALS_ROOT}index.json`, validArtIndex);
 }
 
 export async function initializeGfxV2(manager, kinds = ['land', 'static', 'gump', 'texmap']) {
@@ -87,10 +95,9 @@ export async function initializeGfxV2(manager, kinds = ['land', 'static', 'gump'
     saveGraphicsVersion('classic');
     return null;
   }
-  manager._originalCreatureAnimations ??= new Map(Object.entries(manager._originalArt.creatureAnimations ?? {})
-    .map(([id, value]) => [Number(id), parseOriginalCreatureAnimation(Number(id), value)])
-    .filter(([, value]) => value));
-  if (!manager._originalCreatureDefinitions) {
+  if (manager._animationCatalog !== manager._originalArt) {
+    manager._animationCatalog = manager._originalArt;
+    manager._originalCreatureAnimations = originalCreatureMap(manager._originalArt);
     const byDefinition = new Map();
     for (const [body, { variantOf }] of manager._originalCreatureAnimations) {
       if (!variantOf) continue;
@@ -98,10 +105,10 @@ export async function initializeGfxV2(manager, kinds = ['land', 'static', 'gump'
       byDefinition.set(key, byDefinition.has(key) ? null : body);
     }
     manager._originalCreatureDefinitions = byDefinition;
+    manager._originalEquipmentAnimations = new Map(Object.entries(manager._originalArt.equipmentAnimations ?? {})
+      .map(([id, value]) => [Number(id), parseOriginalEquipmentAnimation(Number(id), value)])
+      .filter(([, value]) => value));
   }
-  manager._originalEquipmentAnimations ??= new Map(Object.entries(manager._originalArt.equipmentAnimations ?? {})
-    .map(([id, value]) => [Number(id), parseOriginalEquipmentAnimation(Number(id), value)])
-    .filter(([, value]) => value));
   manager._gfxV2Revision = index.finishedAt ?? index.startedAt ?? '';
   const nativeTiles = index.useClassicAtlas === true;
   // Hot reloading a static override must keep mobile lookups on the

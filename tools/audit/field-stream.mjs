@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 export async function fieldStream({ page, report, shot, walk = false }) {
   report.stream = [];
   report.index = await page.evaluate(() => performance.getEntriesByType('resource')
-    .filter(r => new URL(r.name).pathname === '/custom/nodeuo-originals/index.json' && r.decodedBodySize)
-    .map(r => ({ encoded: r.encodedBodySize, decoded: r.decodedBodySize, ms: Math.round(r.duration) })));
+    .filter(r => /^\/custom\/nodeuo-originals\/(?:index|runtime\/catalog)\.json$/.test(new URL(r.name).pathname) && r.decodedBodySize)
+    .map(r => ({ path: new URL(r.name).pathname, encoded: r.encodedBodySize, decoded: r.decodedBodySize, ms: Math.round(r.duration) })));
   if (report.index.length) console.log('index', JSON.stringify(report.index));
   for (const [site, x, y, z] of [
     ['mine', 2564, 486, 0],
@@ -32,6 +32,7 @@ export async function fieldStream({ page, report, shot, walk = false }) {
         shared: (assets.gfxV2Stats.shared ?? 0) - (base.shared ?? 0),
         prepared: (assets.gfxV2Stats.prepared ?? 0) - (base.prepared ?? 0),
         liveMiB: +(assets.gfxV2Stats.liveBytes / 1048576).toFixed(1),
+        creatures: { ...assets._creatureStats },
       });
       const start = performance.now();
       let prev = start, arrived, centre, complete, peak = 0;

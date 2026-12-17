@@ -15,6 +15,7 @@ import { BODY_FALLBACK, genericMobileBody, idleAction, resolvedMobileBody } from
 import { animationAction } from '@uo/protocol/animation';
 import { equipmentAnimationBody, resolveEquipmentConversion } from './equipment-art.js';
 import { originalCreatureDefinitionKey, originalTribalPaintReferenceBody } from './originals-creature-animations.js';
+import { loadOriginalCreature } from './originals-creature-stream.js';
 import {
   initializeCharacterCreation,
   initializeLogin,
@@ -276,7 +277,14 @@ class AssetManager extends FacetAssets {
   async ensureMobileBody(body, equipment = false) {
     if (!this.mobilesAtlas) return false;
     const requested = body | 0;
-    const custom = this._specificMobileBody(requested, equipment);
+    let custom = this._specificMobileBody(requested, equipment);
+    if (custom?.shard) {
+      const revision = this.mobileRevision;
+      await loadOriginalCreature(this, requested, custom);
+      if (revision !== this.mobileRevision || this.graphicsVersion !== 'originals') return false;
+      custom = this._specificMobileBody(requested, equipment);
+      if (custom?.shard) return false;
+    }
     if (custom && !custom.nativeFallback) return true;
     if (!this.mobilesAtlas.shards) return !!custom || !!this.mobilesAtlas.bodies?.[requested];
     const candidates = new Set([requested]);
@@ -300,6 +308,7 @@ class AssetManager extends FacetAssets {
     const atlas = this.mobilesAtlas;
     if (!atlas) return false;
     const custom = this._specificMobileBody(body, equipment);
+    if (custom?.shard) return false;
     if (custom && !custom.nativeFallback) return true;
     if (!atlas.shards) return true;
 
@@ -820,6 +829,7 @@ class AssetManager extends FacetAssets {
       telemetry: this.resourceTelemetry.snapshot(),
       preload: { ...this.assetPreloadStats },
       originals: { ...this.gfxV2Stats },
+      originalCreatures: { ...this._creatureStats },
       decodePool: { ...this._decodePool.stats, limit: this._decodePool.limit },
     };
   }
@@ -1323,6 +1333,14 @@ class AssetManager extends FacetAssets {
    *  bodies surface. */
   _mobileFrameMeta(body, action, direction, frame, equipment = false, wearerFrames = 0) {
     if (!this.mobilesAtlas) return null;
+    if (equipment === false && this.graphicsVersion === 'originals') {
+      const header = this._specificMobileBody(body);
+      if (header?.shard) {
+        // Never show a cached native substitute while the authored art loads.
+        if (!header.pending || header.revision !== this.mobileRevision) void this.ensureMobileBody(body);
+        return null;
+      }
+    }
     if (this.mobilesAtlas.shards && !this.mobilesAtlas.bodies?.[body | 0]
         && !this.isMobileBodyMetadataReady(body, equipment)) {
       // The renderer remains synchronous; start the deduplicated fetch and let
@@ -1367,6 +1385,11 @@ class AssetManager extends FacetAssets {
     // curated same-family fallback. This prevents intermittent daemon/llama
     // substitutions when atlas pages stream in.
     const custom = this._specificMobileBody(body, equipment, action);
+    if (custom?.shard) {
+      // An alternate body selected by the fallback chain may itself be cold.
+      if (!custom.pending || custom.revision !== this.mobileRevision) void this.ensureMobileBody(body);
+      return null;
+    }
     let realBody = body | 0;
     let b = custom;
     if (!b) {
@@ -1443,6 +1466,7 @@ class AssetManager extends FacetAssets {
     if (custom || this.graphicsVersion !== 'originals') return custom;
     if (equipment === false) {
       const original = this._originalCreatureAnimations?.get(id);
+      if (original?.retryAt && original.retryAt > performance.now()) return undefined;
       if (original?.nativeFallback && action !== null && !Object.hasOwn(original.actions, action | 0)) return undefined;
       return original;
     }
@@ -1520,7 +1544,10 @@ class AssetManager extends FacetAssets {
   mobileDefinitionArtBody(body, definitionId) {
     if (this.graphicsVersion !== 'originals' || this._customMobileBodies.has(body)) return body;
     const key = originalCreatureDefinitionKey(body, definitionId);
-    return this._originalCreatureDefinitions?.get(key) ?? body;
+    const variant = this._originalCreatureDefinitions?.get(key);
+    // Alternate art IDs need not exist in the native atlas. Use the actual
+    // server body during a failed variant's retry window.
+    return variant && this._specificMobileBody(variant) ? variant : body;
   }
 
   /** Exact manifest probe for animation group selection. Unlike
@@ -1688,6 +1715,7 @@ class AssetManager extends FacetAssets {
     const entry = this._mobileBodyEntry(body, equipment, action);
     const realBody = entry?.realBody;
     const b = entry?.body;
+    if (b?.shard) return;
     const resolvedAction = b && this._resolveMobileActionAlias(b, action);
     const dirFrames = b?.actions?.[resolvedAction]?.dirs?.[direction];
     if (!dirFrames?.length) {
@@ -1782,7 +1810,7 @@ class AssetManager extends FacetAssets {
     const corpse = this.mobilesAtlas?.corpseConv?.[body];
     if (!corpse || this.graphicsVersion !== 'originals' || this._customMobileBodies.has(body)) return corpse ?? null;
     const aliasBody = this.mobilesAtlas.aliases?.[body]?.trueBody;
-    const original = this._originalCreatureAnimations?.get(body);
+    const original = this._specificMobileBody(body);
     const groups = original?.type === 'MONSTER' ? [2, 3] : original?.type === 'ANIMAL' ? [8, 12]
       : original && originalTribalPaintReferenceBody(body) ? [21, 22] : [];
     if (corpse.corpseBody === aliasBody && groups.length && groups.every(group => original.actions[group])) {

@@ -6,18 +6,23 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import sirv from 'sirv';
 import { ORIGINALS_INDEX, precompressOriginalsIndex, serveOriginalsIndex } from './scripts/originals-index-http.mjs';
+import {
+  ORIGINALS_RUNTIME, RUNTIME_CACHE, RUNTIME_VERSION, isOriginalsRuntime, originalsRuntimeMiddleware, publishOriginalsRuntime,
+} from './scripts/originals-runtime.mjs';
 
 const brotli = promisify(zlib.brotliCompress);
 const gzip = promisify(zlib.gzip);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_ROOT = path.join(HERE, 'public');
 const DIST_ROOT = path.join(HERE, 'dist');
-const UNWATCHED_DIRECTORIES = [PUBLIC_ROOT, DIST_ROOT].map(normalizePath);
+const UNWATCHED_DIRECTORIES = [PUBLIC_ROOT, DIST_ROOT, path.join(HERE, RUNTIME_CACHE)].map(normalizePath);
 const PUBLIC_MANIFEST = path.join(DIST_ROOT, '.nodeuo-public-assets.json');
 const BUNDLE_MANIFEST = path.join(DIST_ROOT, '.nodeuo-bundle-files.json');
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(HERE, 'package.json'), 'utf8')).version;
 const ORIGINALS_SUPPORT_PATH = 'assets/nodeuo-originals-support';
 const ORIGINALS_DIST_INDEX = path.join(DIST_ROOT, ORIGINALS_INDEX);
+const ORIGINALS_DIST_RUNTIME = path.join(DIST_ROOT, ORIGINALS_RUNTIME);
+const ORIGINALS_PUBLIC_RUNTIME = path.join(PUBLIC_ROOT, ORIGINALS_RUNTIME);
 const ORIGINALS_INDEX_ENCODINGS = new Set(['.gz', '.br'].map(ext => path.join(PUBLIC_ROOT, ORIGINALS_INDEX) + ext));
 const ORIGINALS_SUPPORT_ROOT = path.join(PUBLIC_ROOT, ORIGINALS_SUPPORT_PATH);
 const ORIGINALS_ART_PATH = 'custom/nodeuo-originals/art';
@@ -69,7 +74,7 @@ function precompressPlugin() {
         const entries = fs.readdirSync(dir, { withFileTypes: true });
         for (const e of entries) {
           const full = path.join(dir, e.name);
-          if (full === ORIGINALS_DIST_INDEX) continue; // Stream after public sync.
+          if (full === ORIGINALS_DIST_INDEX || full === ORIGINALS_DIST_RUNTIME) continue; // Stream after public sync.
           if (LINK_ORIGINALS_ASSETS && ORIGINALS_OUTPUT_ROOTS.includes(full)) continue;
           if (e.isDirectory()) { queue.push(full); continue; }
           if (!e.isFile()) continue;
@@ -188,14 +193,20 @@ function serveIndexHeaders(root, url, request, response) {
 function lazyPublicPlugin() {
   return {
     name: 'uo-lazy-public',
-    apply: 'serve',
+    transformIndexHtml() {
+      return [{ tag: 'meta', attrs: { name: 'nodeuo-originals', content: RUNTIME_VERSION }, injectTo: 'head' }];
+    },
     configurePreviewServer(server) {
-      server.middlewares.use((request,response,next) => {
-        if (!serveIndexHeaders(DIST_ROOT, request.url.split('?')[0], request, response)) next();
+      const runtime = originalsRuntimeMiddleware(HERE, true);
+      server.middlewares.use((request, response, next) => {
+        const url = request.url.split('?')[0];
+        if (isOriginalsRuntime(url)) return runtime(url, request, response).catch(next);
+        if (!serveIndexHeaders(DIST_ROOT, url, request, response)) next();
       });
     },
     configureServer(server) {
       const serve = sirv(PUBLIC_ROOT, { dev: true, etag: true });
+      const runtime = originalsRuntimeMiddleware(HERE);
       server.middlewares.use((request, response, next) => {
         let url;
         try { url = path.posix.normalize(decodeURIComponent(request.url.split('?')[0]).replaceAll('\\', '/')); }
@@ -206,6 +217,7 @@ function lazyPublicPlugin() {
           response.writeHead(404).end();
           return;
         }
+        if (isOriginalsRuntime(url)) return runtime(url, request, response).catch(next);
         if (serveIndexHeaders(PUBLIC_ROOT, url, request, response)) return;
         serve(request, response, next);
       });
@@ -235,7 +247,7 @@ function publicFiles() {
     const directory = queue.pop();
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
       const full = path.join(directory, entry.name);
-      if (ORIGINALS_INDEX_ENCODINGS.has(full)) continue;
+      if (full === ORIGINALS_PUBLIC_RUNTIME || ORIGINALS_INDEX_ENCODINGS.has(full)) continue;
       if (full === ORIGINALS_SOURCES || (directory === DIALOG_DIRECTORY && !entry.name.endsWith('.webp'))) continue;
       if (full === LEGACY_GFX_ROOT || (LINK_ORIGINALS_ASSETS && ORIGINALS_PUBLIC_ROOTS.has(full))) continue;
       // Portable builds include the native mobile frames used on an Originals miss.
@@ -342,7 +354,9 @@ function incrementalPublicPlugin() {
                 return undefined;
               }),
             ]);
-            const signature = `${stat.size}:${Math.trunc(stat.mtimeMs)}`;
+            const signature = relative === ORIGINALS_INDEX
+              ? `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`
+              : `${stat.size}:${Math.trunc(stat.mtimeMs)}`;
             records[index] = [relative, signature];
             if (targetStat?.size === stat.size && (previous[relative] === signature
                 || `${targetStat.size}:${Math.trunc(targetStat.mtimeMs)}` === signature)) {
@@ -391,7 +405,7 @@ function incrementalPublicPlugin() {
       }
       fs.writeFileSync(PUBLIC_MANIFEST, JSON.stringify({ schema: 1, files: current }));
       fs.writeFileSync(BUNDLE_MANIFEST, JSON.stringify({ schema: 1, files: [...emitted] }));
-      await precompressOriginalsIndex(DIST_ROOT);
+      await Promise.all([precompressOriginalsIndex(DIST_ROOT), publishOriginalsRuntime(HERE)]);
       console.log(`[public-assets] copied ${copied}, reused ${skipped}, removed ${removed}`);
       if (prunedBundles) console.log(`[public-assets] pruned ${prunedBundles} obsolete bundle files`);
     },

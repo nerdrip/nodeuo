@@ -9,11 +9,11 @@ export function originalsStatus(manager) {
 
 // An explicit change to Originals may overlap the login click. Share that
 // read only while both probes still identify the same publication.
-function readIndex(manager, stamp) {
+function readIndex(manager, stamp, sourceBytes) {
   if (stamp && manager._originalArtStamp === stamp && manager._originalArtPromise) return manager._originalArtPromise;
   const prior = pending.get(manager);
   if (prior && prior.stamp === stamp) return prior.art;
-  const entry = { stamp, art: originalArtCatalog() };
+  const entry = { stamp, art: originalArtCatalog(sourceBytes) };
   pending.set(manager, entry);
   entry.art.finally(() => { if (pending.get(manager) === entry) pending.delete(manager); });
   return entry.art;
@@ -41,7 +41,8 @@ export async function probeLoginGraphics() {
     const catalog = await gfxV2Catalog();
     if (catalog?.scale !== 4) return null;
     const stamp = response.headers.get('etag') || response.headers.get('last-modified');
-    return { catalog, stamp };
+    const sourceBytes = response.headers.get('content-encoding') ? 0 : Number(response.headers.get('content-length'));
+    return { catalog, stamp, ...(Number.isSafeInteger(sourceBytes) && sourceBytes > 0 ? { sourceBytes } : {}) };
   };
   try { return await Promise.race([check(), timeout]); }
   catch { return null; }
@@ -62,7 +63,7 @@ export async function prepareLoginGraphics(manager, probe = probeLoginGraphics()
   const { catalog, stamp } = available;
   const revision = catalog.finishedAt ?? catalog.startedAt ?? '';
   if (manager._gfxV2Revision && manager._gfxV2Revision !== revision) return 'reload';
-  const art = readIndex(manager, stamp);
+  const art = readIndex(manager, stamp, available.sourceBytes);
   const originals = await art;
   if (!originals) return 'classic';
   if (manager._originalArt && (manager._originalArt.updatedAt !== originals.updatedAt
