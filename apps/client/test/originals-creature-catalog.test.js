@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   createCreatureCatalog, CREATURE_SHARD_NAME, CREATURE_SHARD_ROOT,
 } from '../scripts/originals-creature-catalog.mjs';
+import { RUNTIME_VERSION, sourceVersion } from '../scripts/originals-runtime.mjs';
 import { parseOriginalCreatureAnimation } from '../src/assets/originals-creature-animations.js';
 
 const frame = { file: '/custom/nodeuo-originals/art/crow.png', scale: 4, w: 17, h: 12, cx: 8, cy: -2 };
@@ -33,10 +35,39 @@ describe('Originals creature startup catalogue', () => {
     expect(catalog.creatureAnimationShards[6]).toEqual({
       file: CREATURE_SHARD_ROOT + name, bytes: bytes.length, sha256,
       type: 'MONSTER', name: crow.name, actions: { 1: [1, 1, 1, 1, 1] },
+      bounds: { halfWidth: 9, above: 10, below: 2 },
     });
     expect(shards.size).toBe(1);
     expect(shards.get(name)).toEqual(bytes);
     expect(createCreatureCatalog(JSON.parse(JSON.stringify(index)))).toEqual({ catalog, shards });
+  });
+
+  it('covers both sides of off-centre anchors and the full height of every pose', () => {
+    const later = { ...dirs,
+      2: [frame, { ...frame, w: 60, cx: -12, h: 48, cy: 6 }],
+      4: [{ ...frame, cy: -80 }],
+    };
+    const left = { ...frame, cx: 53, cy: -50 };
+    const { catalog } = createCreatureCatalog({
+      ...index,
+      creatureAnimations: {
+        6: { ...crow, actions: { ...crow.actions, 18: { dirs: later } } },
+        225: { type: 'ANIMAL', name: 'Wolf', actions: { 4: { dirs: { 0: [left] } } } },
+        637: { type: 'HUMAN', name: 'Spectral Armour',
+          actions: Object.fromEntries(Array.from({ length: 35 }, (_, i) => [i, { dirs }])) },
+      },
+    });
+    const headers = catalog.creatureAnimationShards;
+    expect(headers[6].bounds).toEqual({ halfWidth: 72, above: 54, below: 80 });
+    expect(headers[225].bounds).toEqual({ halfWidth: 53, above: 0, below: 50 });
+    expect(headers[637]).not.toHaveProperty('bounds');
+  });
+
+  it('invalidates cached catalogues independently of the negotiated protocol', () => {
+    const version = sourceVersion(fileURLToPath(import.meta.url));
+    expect(RUNTIME_VERSION).toBe('creatures-v1');
+    expect(version.startsWith(RUNTIME_VERSION + ':')).toBe(true);
+    expect(version.endsWith(':bounds1')).toBe(true);
   });
 
   it('keeps definition bindings, UOP flags, hues and physical aliases before loading frames', () => {
@@ -74,8 +105,10 @@ describe('Originals creature startup catalogue', () => {
     expect(catalog.replacements).toEqual({ grass: frame.file });
     const headers = catalog.creatureAnimationShards;
     expect(headers[14].actions[12]).toEqual([15, 15, 15, 15, 15]);
+    expect(headers[14].bounds).toEqual({ halfWidth: 9, above: 10, below: 2 });
     expect(headers[225].actions[4]).toEqual([1, 0, 0, 0, 0]);
     expect(headers[605].nativeFallback).toBe(true);
+    expect(headers[605]).not.toHaveProperty('bounds');
     const record = JSON.parse(shards.get(headers[14].file.slice(CREATURE_SHARD_ROOT.length)));
     expect(record.animation.actions[12].dirs[0][0]).toBeNull();
   });

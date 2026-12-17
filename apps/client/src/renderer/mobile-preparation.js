@@ -1,6 +1,7 @@
 // Limit speculative work to the first pose. The normal renderer owns the
 // rest of each animation cycle and remains authoritative on cache misses.
 import { assets } from '../assets/asset-manager.js';
+import { predictedCreatureBounds } from '../assets/creature-visibility.js';
 import { warmOriginalWearableFit } from '../assets/originals-wearable-fit.js';
 import { world } from '../world/world.js';
 import { mountInfoForItem } from '../shared/mount-data.js';
@@ -92,6 +93,10 @@ export class MobilePreparation {
     const now = performance.now();
     for (const mob of this.pending) {
       if (!mob.body || mob.isDead || world.mobiles.get(mob.serial) !== mob) continue;
+      // The renderer ranks streamed creatures after movement and direction
+      // updates have settled. A nearby offscreen actor may be walking away.
+      if (mob !== world.player && assets.graphicsVersion === 'originals'
+        && predictedCreatureBounds(assets, assets.mobileDefinitionArtBody(mob.body, mob.definitionId))) continue;
       const direction = animationFacing(mob.direction);
       const key = [
         direction,

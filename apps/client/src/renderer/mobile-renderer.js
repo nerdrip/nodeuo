@@ -35,6 +35,7 @@ import { garmentState } from '../world/garment-weather.js';
 import { profile } from '../managers/profile-manager.js';
 import { acquireSprite, releaseSprite, retainTexture, releaseTexture } from './sprite-pool.js';
 import { MobilePreparation, mountBodyFor } from './mobile-preparation.js';
+import { CreatureEncounters } from './creature-encounters.js';
 import { mountInfoForItem } from '../shared/mount-data.js';
 import { originalTribalPaintReferenceBody } from '../assets/originals-creature-animations.js';
 import { originalMobileFit, originalSupplementalMobileFit, originalsFitDescriptor, warmOriginalWearableFit } from '../assets/originals-wearable-fit.js';
@@ -320,7 +321,7 @@ class MobileSprite {
   }
 
   /** Per-frame update. */
-  tick(dt, mob, isPlayer, partyContains = false, now = performance.now()) {
+  tick(dt, mob, isPlayer, partyContains = false, now = performance.now(), encounters = null) {
     // Movement interpolation — Mobile.offsetX/Y decays from old-tile
     // delta (-22,-22 etc) to 0 over walk animation. Sprite slides
     // instead of teleporting. Logical (x,y) is already the new tile.
@@ -330,6 +331,12 @@ class MobileSprite {
     const startedQueuedStep = (mob.queuedStepCount ?? mob.steps?.length ?? 0) > 0
       ? mob.drainNextStep(now)
       : false;
+    // Select the body before its gait. setBody resets the animation, which
+    // would otherwise turn a newly observed moving animal's first pose idle.
+    const renderBody = (mob.isDead && (mob.body === 0x190 || mob.body === 0x191))
+      ? mob.body + 2
+      : assets.mobileDefinitionArtBody(mob.body, mob.definitionId);
+    this._anim.setBody(renderBody);
     const isMovingNow = stillLerping || startedQueuedStep || mob.offsetEndAt > now;
     if (isMovingNow) {
       this._lastMoveAt = now;
@@ -379,15 +386,6 @@ class MobileSprite {
       grid === 1 ? Math.round(projY + mob.offsetY - lift) : Math.round((projY + mob.offsetY) * grid) / grid - lift,
     );
 
-    // Animation state. Audit #33 P3.3 — CUO `Mobile.CheckGraphicChange`
-    // remaps a dead human body (0x190 male / 0x191 female) to the
-    // matching ghost body (0x192 / 0x193) for animation. Without this
-    // the ghost walked with the live walk-cycle frames instead of the
-    // ghost float frames.
-    const renderBody = (mob.isDead && (mob.body === 0x190 || mob.body === 0x191))
-      ? mob.body + 2
-      : assets.mobileDefinitionArtBody(mob.body, mob.definitionId);
-    this._anim.setBody(renderBody);
     this._anim.setDirection(mob.direction & 7);
     // People-body group selectors (CUO MobileAnimation::CorrectAnimationGroup):
     // mounted bodies use OnmountRideSlow/Fast (23/24); war-mode walk
@@ -493,6 +491,19 @@ class MobileSprite {
         this._anim.setAction(Action.Idle);
       }
     }
+    // Movement and queued steps above must keep advancing even outside the
+    // camera. Only hold the first ordinary pose, never an action or death.
+    if (!this._sprite && encounters?.enabled && !isPlayer && mob !== world.player && !mob.isDead
+      && !wearsGear && canSit && !this._anim._oneShot && encounters.defer(this, mob)) {
+      this._anim.deferred = true;
+      this.container.visible = false;
+      return;
+    }
+    const entering = this._anim.deferred;
+    if (entering) {
+      this._anim.resumePose();
+      this.container.visible = true;
+    }
     if (sitting) {
       this._anim.frame = 0;          // hold first idle frame
       // Audit rev.4 P3 — sit-pose Y offset. CUO `MobileView.cs:18`
@@ -519,6 +530,7 @@ class MobileSprite {
     const tribalPaint = paintReference !== undefined && !assets._customMobileBodies.has(renderBody)
       && assets.mobileRenderBody(renderBody) === renderBody;
     let resolved = this._anim.resolveTextureSync();
+    if (entering) encounters?.entered(mob, this._anim, resolved);
     const supplemental = originals && !riding
       ? originalsGargoyleFlightAction(renderBody, this._anim.action, this._anim.isFlying, this._anim.inWarMode) : null;
     const fitted = wearsGear && (resolved || supplemental !== null) && !sitting
@@ -1240,6 +1252,7 @@ export class MobileRenderer {
     this.party = new Set();
 
     this.preparation = new MobilePreparation();
+    this.encounters = new CreatureEncounters();
     this._unsubs = [
       bus.on('mobile:incoming', mob => this.preparation.offer(mob)),
       bus.on('mobile:equip', info => this.preparation.offer(world.mobiles.get(info.mobile >>> 0))),
@@ -1315,7 +1328,7 @@ export class MobileRenderer {
   }
 
   /** Sync sprites with `world.mobiles`; advance animations. */
-  update(dt, now = performance.now()) {
+  update(dt, now = performance.now(), lead = null) {
     let seenStamp = (this._seenStamp + 1) >>> 0;
     if (seenStamp === 0) {
       for (const sprite of this.sprites.values()) sprite._seenStamp = 0;
@@ -1330,6 +1343,7 @@ export class MobileRenderer {
     // without changing visible behaviour.
     const player = world.player;
     this.preparation.observe(player);
+    this.encounters.begin(now, lead);
     const px = player ? player.x : 0;
     const py = player ? player.y : 0;
     const CULL_RADIUS = Math.max(24, Math.min(64, world.viewRange | 0));
@@ -1351,11 +1365,11 @@ export class MobileRenderer {
       }
       sprite._seenStamp = seenStamp;
       sprite._lastDrawn = now;
-      if (!sprite.container.visible) sprite.container.visible = true;
+      if (!sprite.container.visible && !sprite._anim.deferred) sprite.container.visible = true;
       const inParty = this.party.has(m.serial >>> 0);
       m._outOfRangeNoColor = noColorOutOfRange && player && m !== player
         && (Math.abs(dx) > colorRange || Math.abs(dy) > colorRange);
-      try { sprite.tick(dt ?? 1 / 60, m, m.isPlayer, inParty, now); }
+      try { sprite.tick(dt ?? 1 / 60, m, m.isPlayer, inParty, now, this.encounters); }
       catch (e) { console.error('[mob-renderer] tick threw', e); }
       // CUO Chunk.cs:194 nudges Mobile priorityZ by +1 so mobs render
       // ABOVE same-tile floor decorations. Bumped to +2 to clear
@@ -1409,6 +1423,7 @@ export class MobileRenderer {
         : world.mobiles.values();
       for (const m of nearby) visit(m);
     }
+    this.encounters.finish();
     // Long routes can leave dormant actors in the world's serial table.
     // Drop only the visuals and their atlas references. Pace the work to
     // avoid a teardown spike on teleport. A returning actor rehydrates.
@@ -1437,6 +1452,7 @@ export class MobileRenderer {
 
   destroy() {
     this.preparation.destroy();
+    this.encounters.destroy();
     for (const u of this._unsubs) u();
     this._unsubs.length = 0;
     for (const s of this.sprites.values()) s.destroy();

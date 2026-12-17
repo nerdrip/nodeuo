@@ -26,6 +26,7 @@ try {
   await page.addInitScript(() => performance.setResourceTimingBufferSize(10000));
   await page.goto(url.href);
   await page.waitForFunction(() => document.querySelector('#m-graphics option[value="originals"]')?.disabled === false);
+  const encounters = process.argv.includes('--encounters');
   const assets = await page.evaluateHandle(async () => {
     const entry = performance.getEntriesByType('resource').findLast(({ name }) => {
       const path = new URL(name).pathname;
@@ -118,6 +119,12 @@ try {
     assert.equal(resources.find(entry => entry.path === sample.shard)?.decodedBytes, sample.bytes);
   }
   console.log(JSON.stringify({ usersPerClip: 16, fullIndexGets: count(index), samples, resources }, null, 2));
+  if (encounters) {
+    const { checkEncounter } = await import('./smoke-creature-encounter.mjs');
+    await checkEncounter(assets, gets);
+    assert.equal(count(index), 0);
+    assert.deepEqual(errors, []);
+  }
 } finally {
   await browser.close();
 }

@@ -13,7 +13,7 @@ const stat = file => lstatSync(file, { throwIfNoEntry: false });
 export function sourceVersion(file) {
   const entry = stat(file);
   if (!entry?.isFile() || !entry.size || entry.size > MAX_INDEX) return null;
-  return [RUNTIME_VERSION, entry.size, entry.mtimeMs, entry.ctimeMs].join(':');
+  return [RUNTIME_VERSION, entry.size, entry.mtimeMs, entry.ctimeMs, 'bounds1'].join(':');
 }
 
 // Parsing the full animation bank can occupy hundreds of MiB. Keep that

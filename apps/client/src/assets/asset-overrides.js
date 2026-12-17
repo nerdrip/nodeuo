@@ -1,7 +1,7 @@
 // Runtime application and loading of shard-authored visual overrides.
 
 import { Assets } from 'pixi.js';
-import { deferGfxRetry, loadGfxV2Texture, trackGfxV2Texture } from './gfxv2.js';
+import { canPrepareGfxV2Image, deferGfxRetry, loadGfxV2Texture, trackGfxV2Texture } from './gfxv2.js';
 
 const BASE = '/assets';
 
@@ -182,7 +182,7 @@ export async function loadGraphicOverride(manager, kind, id, cache, limit, place
   }
 }
 
-export async function loadCustomMobileFrame(manager, info, key, mobileFrameCacheMax, priority = 0) {
+export async function loadCustomMobileFrame(manager, info, key, mobileFrameCacheMax, priority = 0, current) {
   const existing = manager._mobileTextures.get(key);
   if (existing) return existing;
   const retryKey = `mobile:${key}`;
@@ -204,7 +204,7 @@ export async function loadCustomMobileFrame(manager, info, key, mobileFrameCache
     const atlasFallback = scale === 4 && file.startsWith('gfxv2/ai4x/hd/mobiles/')
       && Number.isInteger(meta.page) && Number.isInteger(meta.u) && Number.isInteger(meta.v);
     pending = manager._decodePool.run(jobKey, async () => {
-      if (stale()) return null;
+      if (stale() || (current && (!current() || !canPrepareGfxV2Image(manager)))) return null;
       if (atlasFallback && !meta.customFile && manager._originalMobileKey) {
         file = await manager._originalMobileKey(info);
         if (!file) return null;

@@ -4,12 +4,12 @@ import 'pixi.js/ktx2';
 import { Assets, Texture, Rectangle, setKTXTranscoderPath } from 'pixi.js';
 import { bus } from '../core/event-bus.js';
 import { AsyncWorkPool, clientRuntimeProfile, ResourceTelemetry } from '../shared/runtime-governor.js';
-import { raceForBody } from '../shared/bodies.js';
+import { isDeadBody, raceForBody } from '../shared/bodies.js';
 import { staticArtEntry, staticArtId } from '../shared/tiledata.js';
 import { fetchJsonVerified } from './asset-fetch.js';
 import { FacetAssets } from './facet-assets.js';
 import { applyAssetOverrideManifest, loadCustomMobileFrame, loadGraphicOverride } from './asset-overrides.js';
-import { graphicsVersion, disposeGfxV2Texture } from './gfxv2.js';
+import { canPrepareGfxV2Image, graphicsVersion, disposeGfxV2Texture } from './gfxv2.js';
 import { leafRoofPlacement } from './originals-roof-placements.js';
 import { BODY_FALLBACK, genericMobileBody, idleAction, resolvedMobileBody } from './mobile-atlas.js';
 import { animationAction } from '@uo/protocol/animation';
@@ -1566,8 +1566,44 @@ class AssetManager extends FacetAssets {
     return !!dirs[dirKey]?.length;
   }
 
-  async _loadCustomMobileFrame(info, key, priority = 0) {
-    return loadCustomMobileFrame(this, info, key, MOBILE_FRAME_CACHE_MAX, priority);
+  /** Leave a slot in each pool for newly visible art. Never add to a backlog. */
+  canPrepareCreature() {
+    const decode = this._decodePool, metadata = this._creaturePool;
+    return this.graphicsVersion === 'originals' && !!this.mobilesAtlas
+      && !decode.stats.queued && decode.limit - decode.active >= 2
+      && (!metadata || (!metadata.stats.queued && metadata.limit - metadata.active >= 2))
+      && canPrepareGfxV2Image(this);
+  }
+
+  /** Warm just the first pose. A speculative hit must not reorder the visible LRU. */
+  async prepareCreatureFrame(body, group, direction, current) {
+    if (this.graphicsVersion !== 'originals' || !this.mobilesAtlas || !current()
+        || !Number.isInteger(body) || body < 1 || body > 65535 || raceForBody(body) || isDeadBody(body)
+        || !Number.isInteger(group) || !Number.isInteger(direction) || direction < 0 || direction > 4) return false;
+    const entry = this._specificMobileBody(body);
+    if (!entry || entry.nativeFallback || this._scopedMobileArtSource(body, entry) !== 1) return false;
+    const revision = this.mobileRevision, creatures = this._originalCreatureAnimations;
+    if (entry.shard) {
+      if (!this.canPrepareCreature()) return false;
+      await loadOriginalCreature(this, body, entry, 3);
+      if (!current() || this.mobileRevision !== revision || this._originalCreatureAnimations !== creatures) return false;
+      const loaded = this._specificMobileBody(body);
+      if (!loaded || loaded.shard || loaded !== creatures.get(body)) return false;
+    }
+    // Resolve the same alias and facing (including front-only clips) as a draw,
+    // without probing native shards, substitute bodies or equipment.
+    const info = this._tryMobileFrame(body, group, direction, 0);
+    if (info?.artSource !== 1 || !info.meta.customFile) return false;
+    const key = mobileFrameCacheKey(info.realBody, info.action, info.direction, info.frame, info.artSource);
+    const cached = this._mobileTextures.get(key);
+    if (cached) return !!cached.texture && !cached.texture.destroyed;
+    if (!current() || !this.canPrepareCreature()) return false;
+    const frame = await this._loadCustomMobileFrame(info, key, 3, current);
+    return !!frame?.texture && !frame.texture.destroyed && revision === this.mobileRevision && current();
+  }
+
+  async _loadCustomMobileFrame(info, key, priority = 0, current) {
+    return loadCustomMobileFrame(this, info, key, MOBILE_FRAME_CACHE_MAX, priority, current);
   }
 
   /** Synchronous variant — returns `{ texture, cx, cy, w, h, frameCount }`

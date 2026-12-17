@@ -1968,7 +1968,7 @@ export class GameScene extends Scene {
     });
     const mobileStartedAt = performance.now();
     this._lastTileUpdateMs = mobileStartedAt - tileStartedAt;
-    this._mobiles.update(frameDt, now);
+    this._mobiles.update(frameDt, now, this._tiles._streamLead);
     this._lastMobileUpdateMs = performance.now() - mobileStartedAt;
     this._effects?.tick(frameDt, now);
     this._arcaneStage?.tick(now);

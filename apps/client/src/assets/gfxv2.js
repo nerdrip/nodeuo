@@ -169,6 +169,12 @@ export async function originalArtReplacement(manager, file) {
     manager._originalArtShards ??= new Map(), manager._originalArtShardLoads ??= new Map());
 }
 
+export function canPrepareGfxV2Image(manager) {
+  const queue = manager._gfxV2Transport;
+  return !queue || (queue.active <= GFX_PARALLEL_IMAGE_REQUESTS - 2
+    && !queue.foreground.length && !queue.background.length);
+}
+
 async function takeImageRequestSlot(manager, foreground) {
   const queue = manager._gfxV2Transport ??= { active: 0, foreground: [], background: [], foregroundCount: 0 };
   if (queue.active < GFX_PARALLEL_IMAGE_REQUESTS) {

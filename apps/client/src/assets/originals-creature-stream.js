@@ -51,7 +51,7 @@ function matchesHeader(parsed, header) {
     counts.every((count, dir) => count === (parsed.actions[action]?.dirs[dir]?.length ?? 0)));
 }
 
-export function loadOriginalCreature(manager, body, header) {
+export function loadOriginalCreature(manager, body, header, priority = 2) {
   const revision = manager.mobileRevision;
   if (header.pending && header.revision === revision) return header.pending;
   const map = manager._originalCreatureAnimations;
@@ -79,7 +79,7 @@ export function loadOriginalCreature(manager, body, header) {
       stats.failed++;
       console.warn('[assets] Originals creature load failed:', body, error?.message ?? error);
     }
-  }).finally(() => {
+  }, { priority }).finally(() => {
     if (header.pending === job) header.pending = null;
   });
   header.revision = revision;

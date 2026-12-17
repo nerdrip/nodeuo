@@ -590,14 +590,19 @@ export class MobileAnimation {
     return true;
   }
 
+  resumePose() {
+    this.deferred = false;
+    this._queueWarm();
+  }
+
   // A body, direction and mounted/war context usually change together in
   // one packet. Warm the final pose once, without fetching transient banks.
   _queueWarm() {
-    if (this._warmingPose) return;
+    if (this._warmingPose || this.deferred) return;
     this._warmingPose = true;
     queueMicrotask(() => {
       this._warmingPose = false;
-      this.prefetch();
+      if (!this.deferred) this.prefetch();
     });
   }
 

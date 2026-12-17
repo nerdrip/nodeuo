@@ -16,6 +16,24 @@ function actionLengths(actions) {
   return lengths;
 }
 
+// Measure about the foot anchor, including the mirrored facings. Native
+// gaps affect timing only. Heights are already in logical world pixels.
+function animationBounds(actions) {
+  let halfWidth = 0, above = 0, below = 0;
+  for (const { dirs } of Object.values(actions)) {
+    for (const clip of Object.values(dirs)) {
+      for (const frame of clip) {
+        if (!frame) continue;
+        const { cx, cy, w, h } = frame;
+        halfWidth = Math.max(halfWidth, Math.abs(cx), Math.abs(w - cx));
+        above = Math.max(above, h + cy);
+        below = Math.max(below, -cy);
+      }
+    }
+  }
+  return { halfWidth, above, below };
+}
+
 // Build in memory from the published catalogue. All world art, wearable fits
 // and equipment banks remain available to clients on the first request.
 export function createCreatureCatalog(index) {
@@ -38,6 +56,9 @@ export function createCreatureCatalog(index) {
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const filename = `creature-${body}-${sha256}.json`;
     const { actions, ...metadata } = parsed;
+    // Alternate native poses and separately drawn clothing can extend
+    // beyond the bank. Leave those bodies on the ordinary renderer path.
+    if (!parsed.nativeFallback && parsed.type !== 'HUMAN') metadata.bounds = animationBounds(actions);
     catalog.creatureAnimationShards[id] = {
       file: CREATURE_SHARD_ROOT + filename, bytes: bytes.length, sha256,
       ...metadata, actions: actionLengths(actions),

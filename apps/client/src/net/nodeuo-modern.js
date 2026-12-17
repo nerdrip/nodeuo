@@ -22,6 +22,7 @@ import { readClock, weatherFromTimeline } from '../world/sky.js';
 import { walker } from '../managers/walker.js';
 import { profile } from '../managers/profile-manager.js';
 import { assets } from '../assets/asset-manager.js';
+import { predictedCreatureBounds } from '../assets/creature-visibility.js';
 import { DIR_MASK, DIR_RUNNING_BIT } from '../shared/directions.js';
 
 const cinematicTimers = new Map();
@@ -544,6 +545,13 @@ function applyNodeUOWorldDelta(net, message) {
   return true;
 }
 
+// Region hints carry no per-body positions. Let the viewport scheduler
+// choose when to warm creatures with known bounds, within the original caps.
+function prefetchBodies(payload, limit) {
+  if (!Array.isArray(payload.bodies)) return [];
+  return payload.bodies.slice(0, limit).filter(body => !predictedCreatureBounds(assets, Number(body) | 0));
+}
+
 /** Dispatch a native NodeUO v2 JSON envelope to feature consumers. */
 export function handleNodeUOJsonMessage(net, message) {
   const payload = message.payload ?? {};
@@ -731,7 +739,7 @@ export function handleNodeUOJsonMessage(net, message) {
     return true;
   }
   if (message.feature === 'map.prefetch') {
-    for (const body of (payload.bodies ?? []).slice(0, 64)) {
+    for (const body of prefetchBodies(payload, 64)) {
       assets.prefetchMobileCycle?.(Number(body) | 0, 0, 0).catch?.(() => {});
       assets.prefetchMobileCycle?.(Number(body) | 0, 0, 4).catch?.(() => {});
     }
@@ -876,7 +884,8 @@ export function handleNodeUOJsonMessage(net, message) {
     return true;
   }
   if (message.feature === 'world.region-prefetch') {
-    void assets.prefetchMobileBodies?.((payload.bodies ?? []).slice(0, 128));
+    const bodies = prefetchBodies(payload, 128);
+    if (bodies.length) void assets.prefetchMobileBodies?.(bodies);
     // Static textures are independently cached; cap parallel lookups so a
     // malicious/stale response cannot create a decode burst.
     void Promise.all((payload.items ?? []).slice(0, 64)

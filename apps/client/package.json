@@ -56,6 +56,7 @@
     "smoke:audit-parity": "node scripts/smoke-audit-parity.mjs",
     "smoke:startup-ui": "node scripts/smoke-startup-ui.mjs && node scripts/smoke-originals-folder.mjs",
     "smoke:originals-creatures": "node scripts/smoke-originals-creatures.mjs",
+    "smoke:encounters": "node scripts/smoke-originals-creatures.mjs --encounters",
     "smoke:menus": "node scripts/smoke-menu-render.mjs",
     "smoke:roof": "node scripts/smoke-roof-autohide.mjs",
     "smoke:camera-pan": "node scripts/smoke-camera-pan.mjs",
