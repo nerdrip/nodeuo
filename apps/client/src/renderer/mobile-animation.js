@@ -794,7 +794,7 @@ export class MobileAnimation {
    *  one animation clock; unavailable layers retain their previous texture
    *  while the remaining layers continue to animate.
    */
-  resolveTextureSync() {
+  resolveTextureSync(frames = null) {
     const current = this._readCurrentTexture();
     if (current) return current;
     const ctx = this._context();
@@ -803,13 +803,15 @@ export class MobileAnimation {
     if (groupId !== primaryGroupId && !hasExactAction(this.body, primaryGroupId, this.direction)) {
       this._warnFallback(this.body, primaryGroupId, groupId);
     }
-    const tex = assets.mobileFrameTextureSync(this.body, groupId, this.direction, this.frame);
+    const tex = frames
+      ? frames.read(this.body, groupId, this.direction, this.frame)
+      : assets.mobileFrameTextureSync(this.body, groupId, this.direction, this.frame);
     if (!tex?.texture || tex.texture.destroyed) {
       // Page miss — kick off async preload so the NEXT tick has it.
       // We don't await; the call returns immediately, the load runs
       // in the background, and we keep `_currentTex` null so the
       // caller knows to skip the swap this frame.
-      assets.prefetchMobileCycle?.(this.body, groupId, this.direction)?.catch?.(() => {});
+      if (!frames) assets.prefetchMobileCycle?.(this.body, groupId, this.direction)?.catch?.(() => {});
       return null;
     }
     this._currentTex = tex.texture;

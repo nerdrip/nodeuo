@@ -35,6 +35,7 @@ import { garmentState } from '../world/garment-weather.js';
 import { profile } from '../managers/profile-manager.js';
 import { acquireSprite, releaseSprite, retainTexture, releaseTexture } from './sprite-pool.js';
 import { MobilePreparation, mountBodyFor } from './mobile-preparation.js';
+import { MobileFrameBatch, PENDING_LAYER } from './mobile-frame-batch.js';
 import { CreatureEncounters } from './creature-encounters.js';
 import { mountInfoForItem } from '../shared/mount-data.js';
 import { originalTribalPaintReferenceBody } from '../assets/originals-creature-animations.js';
@@ -56,30 +57,6 @@ const ORIGINALS_MOBILE_HUE = { resolution: 2, premultiplied: true };
 const ORIGINALS_ELF_HOOD_TRACKS = new Set([898, 987, 65019]);
 const equipmentHueOptions = texture => texture?._uoGfxV2 && texture.source?.resolution > 1
   ? ORIGINALS_MOBILE_HUE : undefined;
-
-// War-mode equipment fallback. Equipment overlays (cloaks, sleeves,
-// hats, etc.) frequently ship in the atlas with only the peaceful
-// People-group frames. When the body's animation context resolves to
-// a war-mode / combat group, this table points back to the equivalent
-// peaceful group so the cloak still has a frame to draw instead of
-// freezing on the last peace-mode texture. Mirrors CUO
-// PEOPLE_GROUP IDs (see mobile-animation.js):
-//   0  walk      1  walkArmed   2  run         3  runArmed
-//   4  idle      5  fidget      6  fidget2     7  idleWar
-//   8  idleWar2H 9  attack     10  attackUnarmed  11  attackUnarmed2
-//   12 attack2H  13 attack2HWide 14 attack2HJab  15 walkWar
-//   16 cast      17 castArea    18 attackBow   19 attackXbow
-//   20 getHit    21 die1         22 die2
-const WAR_TO_PEACE_FALLBACK = {
-  // Idle / walk variants
-  7: 4, 8: 4, 15: 0,
-  // Attack variants — fall back to nearest peace anim when atlas
-  // doesn't ship the war frames for a worn item.
-  9: 5, 10: 5, 11: 5, 12: 5, 13: 5, 14: 5,
-  16: 4, 17: 4, 18: 4, 19: 4, 20: 4,
-  // Walk-armed / run-armed often ship in atlas, but if not fall to bare.
-  1: 0, 3: 2,
-};
 
 class MobileSprite {
   constructor(serial) {
@@ -321,7 +298,7 @@ class MobileSprite {
   }
 
   /** Per-frame update. */
-  tick(dt, mob, isPlayer, partyContains = false, now = performance.now(), encounters = null) {
+  tick(dt, mob, isPlayer, partyContains = false, now = performance.now(), encounters = null, frames = new MobileFrameBatch()) {
     // Movement interpolation — Mobile.offsetX/Y decays from old-tile
     // delta (-22,-22 etc) to 0 over walk animation. Sprite slides
     // instead of teleporting. Logical (x,y) is already the new tile.
@@ -529,7 +506,7 @@ class MobileSprite {
     const paintReference = originals ? originalTribalPaintReferenceBody(renderBody) : undefined;
     const tribalPaint = paintReference !== undefined && !assets._customMobileBodies.has(renderBody)
       && assets.mobileRenderBody(renderBody) === renderBody;
-    let resolved = this._anim.resolveTextureSync();
+    let resolved = this._anim.resolveTextureSync(frames);
     if (entering) encounters?.entered(mob, this._anim, resolved);
     const supplemental = originals && !riding
       ? originalsGargoyleFlightAction(renderBody, this._anim.action, this._anim.isFlying, this._anim.inWarMode) : null;
@@ -548,10 +525,10 @@ class MobileSprite {
       && (!this._sprite || (riding && this._mountSprite && this._drawnMount === mountBody
         && this._equipRevision === mob._equipmentRevision && this._drawnBody === renderBody
         && (this._mountDir !== (mob.direction & 7) || this._equipGroup !== this._anim._currentGroupId)))
-      && profile.get('video.enhanced2D') === true && this._posePending(mob, mountBody, fitted, now);
+      && profile.get('video.enhanced2D') === true && this._posePending(mob, mountBody, fitted, now, frames);
     if (awaitingPose) resolved = null;
     if (!resolved) {
-      this._handleColdPose(mob, renderBody, wearsGear, riding ? mountBody : 0);
+      this._handleColdPose(mob, renderBody, wearsGear, riding ? mountBody : 0, frames);
     } else {
       this._warmingPose = null;
       this._waitStarted = null;
@@ -608,7 +585,7 @@ class MobileSprite {
       }
       // Hidden riders and mounts share the container's translucency.
       try {
-        if (riding) this._refreshMount(mob, dt, mount, mountBody, mountInfo?.riderOffsetY ?? 0);
+        if (riding) this._refreshMount(mob, dt, mount, mountBody, mountInfo?.riderOffsetY ?? 0, frames);
         else if (this._mountSprite || this._mountBody) this._clearMount();
       } catch (e) {
         this._clearMount();
@@ -623,7 +600,7 @@ class MobileSprite {
       this._body.position.set(0, riderY);
       this._dir.position.set(0, riderY);
       if (this._shadow) this._shadow.position.set(0, riderY);
-      this._refreshEquipment(mob, renderBody, wearsGear, fitted, supplemental, resolved.mirror, riderY);
+      this._refreshEquipment(mob, renderBody, wearsGear, fitted, supplemental, resolved.mirror, riderY, frames);
       this._published = true;
 
       // Hidden / dead — desaturate + alpha. CUO uses
@@ -822,7 +799,7 @@ class MobileSprite {
 
   // Give streaming layers one short window to arrive together. Do not
   // delay combat, transformations, the simulation clock or later frames.
-  _posePending(mob, mountBody, fitted, now) {
+  _posePending(mob, mountBody, fitted, now, frames) {
     const { action, direction, frame } = this._anim;
     if (mob.warMode || mob.isDead || (action !== Action.Idle && action !== Action.Walk && action !== Action.Run))
       return false;
@@ -830,20 +807,18 @@ class MobileSprite {
     if (now - this._waitStarted >= 64) return false;
     if (mountBody) {
       const group = resolveRenderableGroup(mountBody, action, { run: action === Action.Run }, direction);
-      if (!assets.mobileFrameTextureSync(mountBody, group, direction, frame)?.texture) return true;
+      if (!frames.read(mountBody, group, direction, frame)?.texture) return true;
     }
     if (fitted) return false;
-    this._waitingLayer = false;
     for (const [layer, item] of mob.equipment) {
       if (layer <= 0 || layer === LAYER_BACKPACK || layer >= LAYER_MOUNT) continue;
       const { animBody } = assets.resolveEquipAnim(mob.body, item.itemId, item.hue);
-      if (animBody) this._equipmentFrame(mob, item, animBody);
-      if (this._waitingLayer) return true;
+      if (animBody && this._equipmentFrame(mob, item, animBody, frames) === PENDING_LAYER) return true;
     }
     return false;
   }
 
-  _handleColdPose(mob, body, wearsGear, mountBody) {
+  _handleColdPose(mob, body, wearsGear, mountBody, frames) {
     // Don't retain the previous form or a rider without a mount while a
     // transformation is cold. A turn in the same form keeps its intact pose.
     const incompatible = this._drawnBody !== body || this._drawnPack !== assets.graphicsVersion
@@ -878,7 +853,7 @@ class MobileSprite {
     if (mountBody) {
       const gait = action === Action.Run || action === Action.Walk ? action : Action.Idle;
       const mountGroup = resolveRenderableGroup(mountBody, gait, { run: gait === Action.Run }, direction);
-      assets.prefetchMobileCycle(mountBody, mountGroup, direction).catch(() => {});
+      frames.warm(mountBody, mountGroup, direction);
     }
     for (const [layer, item] of mob.equipment) {
       if (layer <= 0 || layer === LAYER_BACKPACK || layer >= LAYER_MOUNT) continue;
@@ -887,11 +862,11 @@ class MobileSprite {
       const context = assets.equipmentArtContext?.(animBody, mob.body, item.itemId) ?? mob.body;
       const gargoyle = mob.body === BODY_GARGOYLE_FEMALE || mob.body === BODY_GARGOYLE_MALE;
       const bank = gargoyle && !mountBody ? this._anim.currentGroupId(animBody, context) : group;
-      assets.prefetchMobileCycle(animBody, bank, direction, context).catch(() => {});
+      frames.warm(animBody, bank, direction, context);
     }
   }
 
-  _refreshMount(mob, dt, eq, mountBody, riderOffsetY) {
+  _refreshMount(mob, dt, eq, mountBody, riderOffsetY, frames) {
     this._riderOffsetY = riderOffsetY;
     // (Re)compute frame parameters whenever body or direction changes.
     if (this._mountBody !== mountBody) {
@@ -916,12 +891,12 @@ class MobileSprite {
     if (wantAct === Action.Idle) this._mountAnim.tick(dt);
     else this._mountAnim.followStride(this._anim);
     const coldStride = wantAct !== Action.Idle && !this._mountAnim._frameCount;
-    let resolved = this._mountAnim.resolveTextureSync();
+    let resolved = this._mountAnim.resolveTextureSync(frames);
     if (resolved && coldStride && this._mountAnim._frameCount !== this._anim._frameCount) {
       // Only the first lookup tells us this direction's actual frame count.
       // Remap now, before showing the horse one beat out of phase on a turn.
       this._mountAnim.followStride(this._anim);
-      resolved = this._mountAnim.resolveTextureSync();
+      resolved = this._mountAnim.resolveTextureSync(frames);
     }
     if (!resolved) {
       // Only a nearby frame from this mount and facing is safe to retain.
@@ -1020,7 +995,7 @@ class MobileSprite {
     return result;
   }
 
-  _equipmentFrame(mob, item, body) {
+  _equipmentFrame(mob, item, body, frames) {
     const context = assets.equipmentArtContext?.(body, mob.body, item.itemId) ?? mob.body;
     const { direction, frame } = this._anim;
     // Conventional overlays use the wearer's exact animation, particularly
@@ -1030,30 +1005,10 @@ class MobileSprite {
     const group = gargoyle && !this._anim.isMounted
       ? this._anim.currentGroupId(body, context) : this._anim._currentGroupId;
     const count = this._anim._frameCount;
-    let tex = count > 1
-      ? assets.mobileFrameTextureSync(body, group, direction, frame, context, count)
-      : assets.mobileFrameTextureSync(body, group, direction, frame, context);
-    if (tex?.texture && !tex.texture.destroyed) return tex;
-    if (!assets.isMobileBodyMetadataReady(body, context)) {
-      this._waitingLayer = true;
-      void assets.ensureMobileBody(body, context);
-      return null;
-    }
-    if (assets.mobileActionExists(body, group, direction, context)) {
-      this._waitingLayer = true;
-      assets.prefetchMobileCycle(body, group, direction, context).catch(() => {});
-      return null;
-    }
-    const fallback = WAR_TO_PEACE_FALLBACK[group];
-    if (fallback == null || !assets.mobileActionExists(body, fallback, direction, context)) return null;
-    tex = assets.mobileFrameTextureSync(body, fallback, direction, frame, context, count);
-    if (tex?.texture && !tex.texture.destroyed) return tex;
-    this._waitingLayer = true;
-    assets.prefetchMobileCycle(body, fallback, direction, context).catch(() => {});
-    return null;
+    return frames.read(body, group, direction, frame, context, count > 1 ? count : 0);
   }
 
-  _refreshEquipment(mob, renderBody, wearsGear, fitted, supplemental, mirror, riderY) {
+  _refreshEquipment(mob, renderBody, wearsGear, fitted, supplemental, mirror, riderY, frames) {
     const equipment = wearsGear ? mob.equipment : null;
     if (!equipment?.size && !this._equipSprites.size) return;
     const fit = fitted?.fit ?? null;
@@ -1121,7 +1076,7 @@ class MobileSprite {
       if (layer <= 0 || layer === LAYER_BACKPACK || layer >= LAYER_MOUNT) continue;
       let sp = this._equipSprites.get(layer);
       const { animBody, hue } = assets.resolveEquipAnim(mob.body, item.itemId, item.hue);
-      const tex = fitted ? fitted.layers.get(layer) : animBody && this._equipmentFrame(mob, item, animBody);
+      const tex = fitted ? fitted.layers.get(layer) : animBody && this._equipmentFrame(mob, item, animBody, frames);
       const bit = 1 << layer;
       if (!tex?.texture || tex.texture.destroyed) {
         if (animBody && !fitted) complete = false;
@@ -1351,6 +1306,7 @@ export class MobileRenderer {
     const colorRange = Math.max(1, (world.viewRange | 0) || 18);
     const map = player?.map ?? world.mapId ?? 1;
     let sortDirty = false;
+    const frames = new MobileFrameBatch();
     const visit = (m) => {
       if (player && (m.map ?? map) !== map) return undefined;
       const dx = m.x - px, dy = m.y - py;
@@ -1369,7 +1325,7 @@ export class MobileRenderer {
       const inParty = this.party.has(m.serial >>> 0);
       m._outOfRangeNoColor = noColorOutOfRange && player && m !== player
         && (Math.abs(dx) > colorRange || Math.abs(dy) > colorRange);
-      try { sprite.tick(dt ?? 1 / 60, m, m.isPlayer, inParty, now, this.encounters); }
+      try { sprite.tick(dt ?? 1 / 60, m, m.isPlayer, inParty, now, this.encounters, frames); }
       catch (e) { console.error('[mob-renderer] tick threw', e); }
       // CUO Chunk.cs:194 nudges Mobile priorityZ by +1 so mobs render
       // ABOVE same-tile floor decorations. Bumped to +2 to clear

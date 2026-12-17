@@ -3,6 +3,7 @@ import { lstatSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { CREATURE_SHARD_NAME, CREATURE_SHARD_ROOT } from './originals-creature-catalog.mjs';
+import { REST_SHARD_NAME } from './originals-rest-catalog.mjs';
 import { MAX_INDEX, ORIGINALS_INDEX, serveOriginalsJson } from './originals-index-http.mjs';
 
 export const ORIGINALS_RUNTIME = CREATURE_SHARD_ROOT.slice(1, -1);
@@ -10,10 +11,12 @@ export const RUNTIME_VERSION = 'creatures-v1';
 export const RUNTIME_CACHE = '.generated/originals-runtime';
 const stat = file => lstatSync(file, { throwIfNoEntry: false });
 
+export const isRuntimeShard = name => CREATURE_SHARD_NAME.test(name) || REST_SHARD_NAME.test(name);
+
 export function sourceVersion(file) {
   const entry = stat(file);
   if (!entry?.isFile() || !entry.size || entry.size > MAX_INDEX) return null;
-  return [RUNTIME_VERSION, entry.size, entry.mtimeMs, entry.ctimeMs, 'bounds1'].join(':');
+  return [RUNTIME_VERSION, entry.size, entry.mtimeMs, entry.ctimeMs, 'rest1', 'bounds1'].join(':');
 }
 
 // Parsing the full animation bank can occupy hundreds of MiB. Keep that
@@ -71,7 +74,7 @@ export function originalsRuntimeMiddleware(client, preview = false) {
 
   return async function serveRuntime(url, request, response) {
     const name = url.slice(CREATURE_SHARD_ROOT.length);
-    const shard = CREATURE_SHARD_NAME.test(name);
+    const shard = isRuntimeShard(name);
     response.setHeader('Cache-Control', 'no-store');
     if (!shard && name !== 'catalog.json') return response.writeHead(404).end();
     if (request.method !== 'GET' && request.method !== 'HEAD') return response.writeHead(405).end();

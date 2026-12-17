@@ -235,16 +235,23 @@ export function originalMobileFit(manager, wearer, bodyAction, direction, frame,
   const cache = manager._mobileTextures;
   const allReady = new Map();
   const missing = [];
+  let incomplete = false;
   for (const { layer, id, rows } of clips) {
     const selected = cache.get(textureKey(fit, `${id}:${selection}`));
     allReady.set(layer, selected);
     for (const [i, row] of rows.entries()) {
       const identity = `${id}:${i}`;
-      if (!cache.has(textureKey(fit, identity))) missing.push({ identity, row });
+      const key = textureKey(fit, identity);
+      if (cache.has(key)) continue;
+      incomplete = true;
+      if (!manager._originalWearableTextureLoads?.has(key)) missing.push({ identity, row });
     }
   }
-  if (missing.length) {
-    for (const { identity, row } of missing) void loadFitTexture(manager, fit, identity, row, true, supplemental ? 1 : 0);
+  if (incomplete) {
+    // The fitted cycle replaces a drawable native outfit atomically.
+    // Let neighbouring actors' first frames through before an idle refit.
+    const priority = supplemental || bodyAction === 4 || bodyAction === 25 ? 1 : 0;
+    for (const { identity, row } of missing) void loadFitTexture(manager, fit, identity, row, true, priority);
     return null;
   }
   const body = allReady.get(null);

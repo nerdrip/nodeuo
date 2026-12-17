@@ -28,6 +28,12 @@ export function originalArtShardPath(key, hash) {
   return `${ORIGINALS_ROOT}manifests/${key.replace('/', '-')}-${hash.slice(0, 16)}.json`;
 }
 
+// Group nearby source pages so common combinations of clothing and armour
+// do not need a separate download for each direction and frame.
+export function restBucket(key) {
+  return Math.floor(Number(key.slice('mobiles/'.length, 'mobiles/'.length + 3)) / 8);
+}
+
 export function validOriginalArtShardPath(file, key) {
   const match = typeof file === 'string' && /^\/custom\/nodeuo-originals\/manifests\/((?:land|static|gump|texmap)-[a-f0-9]{2,6}|mobiles-\d{3}-0[0-7])-[a-f0-9]{16}\.json$/.exec(file);
   return Boolean(match && typeof key === 'string' && match[1] === key.replace('/', '-'));

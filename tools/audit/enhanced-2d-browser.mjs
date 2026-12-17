@@ -14,9 +14,10 @@ const root = path.join(repo, 'apps/client');
 const pack = process.argv.includes('--originals') ? 'originals' : 'classic';
 const atlas = process.argv.includes('--atlas');
 const siege = process.argv.includes('--minoc');
+const crowd = process.argv.includes('--crowd');
 const journey = process.argv.includes('--journey');
 const stream = journey || process.argv.includes('--stream');
-const out = path.join(repo, journey ? 'artifacts/texture-journey' : stream ? 'artifacts/field-stream'
+const out = path.join(repo, crowd ? 'artifacts/crowd' : journey ? 'artifacts/texture-journey' : stream ? 'artifacts/field-stream'
   : siege ? 'artifacts/fall-of-minoc' : atlas ? 'artifacts/atlas-pack' : 'artifacts/enhanced-2d', pack);
 const lab = new LabSupervisor({
   scriptsDir: path.join(repo, 'apps/scripts/src'),
@@ -24,7 +25,7 @@ const lab = new LabSupervisor({
 });
 const errors = [];
 const report = { pack, errors, visits: [] };
-let browser, vite, page;
+let browser, vite, page, crowdProbe;
 const shot = (name) => page.screenshot({ path: path.join(out, name + '.png') });
 
 async function login() {
@@ -63,6 +64,10 @@ async function login() {
     }
   }, pack);
   if (stream) await page.addInitScript(() => performance.setResourceTimingBufferSize(5000));
+  if (crowd) {
+    const { observeCrowd } = await import('./mobile-crowd.mjs');
+    crowdProbe = observeCrowd(page);
+  }
   const session = {
     token: randomUUID(),
     account: 'fieldkit',
@@ -460,7 +465,10 @@ try {
   await mkdir(out, { recursive: true });
   await login();
   await lab.request('climate', { hour: 13, weather: 254, intensity: 0 });
-  if (stream) {
+  if (crowd) {
+    await visit('meadow', 5678, 1206, 0);
+    await crowdProbe(report, shot);
+  } else if (stream) {
     const { fieldStream } = await import('./field-stream.mjs');
     await fieldStream({ page, report, shot, walk: process.argv.includes('--walk'), journey,
       wardrobe: process.argv.includes('--wardrobe') });

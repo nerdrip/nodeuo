@@ -42,6 +42,8 @@ beforeEach(() => {
     graphics: assets.graphicsVersion,
     atlas: assets.mobilesAtlas,
     revision: assets.mobileRevision,
+    huesTexture: assets.huesTexture,
+    huesMeta: assets.huesMeta,
     lastTarget: targetManager.lastTarget,
     lastAttack: targetManager.lastAttack,
   };
@@ -73,12 +75,116 @@ afterEach(() => {
   assets.graphicsVersion = previous.graphics;
   assets.mobilesAtlas = previous.atlas;
   assets.mobileRevision = previous.revision;
+  assets.huesTexture = previous.huesTexture;
+  assets.huesMeta = previous.huesMeta;
   targetManager.lastTarget = previous.lastTarget;
   targetManager.lastAttack = previous.lastAttack;
   vi.restoreAllMocks();
 });
 
 describe('2D crowd continuity', () => {
+  it.each(['classic', 'originals'])('shares cold lookups within one update and retries on the next in %s', (pack) => {
+    enhanced();
+    assets.graphicsVersion = pack;
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (let i = 1; i < 12; i++) join(i);
+    const garments = [...player.equipment.values()].map((item) => item.itemId);
+    const reads = () => assets.mobileFrameTextureSync.mock.calls.map(([id]) => id).sort((a, b) => a - b);
+    waiting.add(400);
+    waiting.add(522);
+    tick();
+    expect(reads()).toEqual([400]);
+
+    waiting.delete(400);
+    assets.mobileFrameTextureSync.mockClear();
+    tick();
+    expect(reads()).toEqual([400, ...garments]);
+    for (const mob of bodies) expect(renderer.sprites.get(mob.serial)._sprite).toBeNull();
+
+    waiting.delete(522);
+    assets.mobileFrameTextureSync.mockClear();
+    tick();
+    expect(reads()).toEqual(garments);
+    for (const mob of bodies) {
+      const visual = renderer.sprites.get(mob.serial);
+      expect(visual._sprite.visible).toBe(true);
+      expect(visual._equipSprites.size).toBe(garments.length);
+      expect(visual._equipSprites.get(22).visible).toBe(true);
+    }
+  });
+  it('retries a missing layer on independent sprite ticks outside the scene update', () => {
+    enhanced();
+    waiting.add(522);
+    const visual = tick();
+    visual.tick(0, player, true, false, clock + 16);
+    expect(visual._sprite).toBeNull();
+    waiting.clear();
+    visual.tick(0, player, true, false, clock + 32);
+    expect(visual._sprite.visible).toBe(true);
+    expect(visual._equipSprites.get(22).visible).toBe(true);
+  });
+  it('shares the first complete pose while keeping each facing and dye on its own sprites', () => {
+    enhanced();
+    assets.huesTexture = Texture.WHITE;
+    assets.huesMeta = { count: 1024 };
+    const other = join(1);
+    player.direction = 0;
+    other.direction = 6;
+    player.hue = 12;
+    other.hue = 27;
+    player.equipment.get(22).hue = 73;
+    other.equipment.get(22).hue = 94;
+    const first = tick();
+    const second = renderer.sprites.get(other.serial);
+    const hue = (sprite) => sprite.filters[0].resources.hueUniforms.uniforms.uHueIndex + 1;
+    const a = first._equipSprites.get(22);
+    const b = second._equipSprites.get(22);
+    expect(first._sprite.texture).toBe(second._sprite.texture);
+    expect(a.texture).toBe(b.texture);
+    expect([first._sprite.scale.x, second._sprite.scale.x, a.scale.x, b.scale.x]).toEqual([-1, 1, -1, 1]);
+    expect([hue(first._sprite), hue(second._sprite), hue(a), hue(b)]).toEqual([12, 27, 73, 94]);
+    expect(frameCalls).toBe(1 + player.equipment.size);
+  });
+  it('keeps distinct art contexts and wearer cycle lengths separate for the same garment', () => {
+    enhanced();
+    assets.graphicsVersion = 'originals';
+    join(1).body = 401;
+    join(2).body = 605;
+    join(3).body = 605;
+    const shared = {};
+    const alternate = {};
+    vi.spyOn(assets, 'equipmentArtContext').mockImplementation((_body, wearer) =>
+      wearer === 401 ? alternate : shared,
+    );
+    const lookup = assets.mobileFrameTextureSync.getMockImplementation();
+    assets.mobileFrameTextureSync.mockImplementation((body, group, direction, frame, context, count) => {
+      const result = lookup(body, group, direction, frame);
+      if (body === 605) result.frameCount = 8;
+      if (body === 522) result.cx = context === alternate ? 6 : count === 8 ? 18 : 12;
+      return result;
+    });
+    tick();
+    const anchors = bodies.map((mob) => renderer.sprites.get(mob.serial)._equipSprites.get(22).anchor.x);
+    expect(anchors).toEqual([0.5, 0.25, 0.75, 0.75]);
+    expect(assets.mobileFrameTextureSync.mock.calls.filter(([body]) => body === 522)).toHaveLength(3);
+  });
+  it('keeps animation phases, actions and directions independent across a mixed arrival', () => {
+    // The player entered 100 ms earlier, so only that idle pose advances a frame.
+    renderer.update(0.1, (clock += 100));
+    join(1);
+    join(2).warMode = true;
+    join(3).direction = 6;
+    join(4);
+    frameCalls = 0;
+    renderer.update(0.1, (clock += 100));
+    const poses = ['4/1/1', '4/1/0', '7/1/0', '4/3/0', '4/1/0'];
+    for (const [i, pose] of poses.entries()) {
+      const visual = renderer.sprites.get(serial + i);
+      expect(visual._sprite.texture).toBe(textures.get('400/' + pose));
+      expect(visual._equipSprites.get(22).texture).toBe(textures.get('522/' + pose));
+    }
+    expect(frameCalls).toBe(4 * (1 + player.equipment.size));
+  });
   it.each(['classic', 'originals'])('reuses unchanged equipment at a crowded stop in %s', (pack) => {
     assets.graphicsVersion = pack;
     for (let i = 1; i < 72; i++) join(i);
@@ -152,6 +258,31 @@ describe('2D crowd continuity', () => {
     tick(90);
     expect(vis._mountAnim.action).toBe('idle');
     expect(vis._anim.action).toBe('idle');
+  });
+  it('prepares distinct nearby poses before gear, bounding both and keeping room for the player', async () => {
+    assets.mobilesAtlas = { bodies: {} };
+    const frame = vi.spyOn(assets, 'mobileFrameTexture').mockResolvedValue(null);
+    for (let i = 0; i < 48; i++) {
+      const m = join(i + 1);
+      m.body = [400, 401, 605, 606][Math.floor(i / 12)];
+      m.direction = i % 8;
+      bus.emit('mobile:incoming', m);
+    }
+    player.body = 606;
+    bus.emit('mobile:incoming', player);
+    await Promise.resolve();
+    const requests = frame.mock.calls;
+    const poses = requests.filter(([, , , , context]) => context === false);
+    expect(poses).toEqual(requests.slice(0, 13));
+    expect(new Set(poses.map(pose => pose.join('/'))).size).toBe(13);
+    expect(poses.some(([id]) => id === player.body)).toBe(true);
+    expect(requests.length - poses.length).toBeLessThanOrEqual(5 * player.equipment.size);
+    expect(requests.some(([, , , , wearer]) => wearer === player.body)).toBe(true);
+    // The limit on speculative outfits must not suppress a later arrival.
+    frame.mockClear();
+    bus.emit('mobile:incoming', bodies[5]);
+    await Promise.resolve();
+    expect(frame.mock.calls.some(([, , , , wearer]) => wearer === 400)).toBe(true);
   });
   it('prepares just the final arrival and the predicted resting bank before the first stop', async () => {
     assets.mobilesAtlas = { bodies: {} };

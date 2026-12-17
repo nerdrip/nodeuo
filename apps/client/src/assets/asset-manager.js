@@ -4,7 +4,7 @@ import 'pixi.js/ktx2';
 import { Assets, Texture, Rectangle, setKTXTranscoderPath } from 'pixi.js';
 import { bus } from '../core/event-bus.js';
 import { AsyncWorkPool, clientRuntimeProfile, ResourceTelemetry } from '../shared/runtime-governor.js';
-import { isDeadBody, raceForBody } from '../shared/bodies.js';
+import { canRenderWearables, isDeadBody, raceForBody } from '../shared/bodies.js';
 import { staticArtEntry, staticArtId } from '../shared/tiledata.js';
 import { fetchJsonVerified } from './asset-fetch.js';
 import { FacetAssets } from './facet-assets.js';
@@ -1810,6 +1810,14 @@ class AssetManager extends FacetAssets {
     }
     if (customLoads.length) await Promise.all(customLoads);
     if (revision !== this.mobileRevision || pack !== this.graphicsVersion) return;
+    // A town arrival can reveal dozens of outfits while terrain preloads
+    // still occupy the queue. Only the opening idle page is foreground work.
+    const first = dirFrames[0]?.page;
+    if (pack === 'classic' && (action === 4 || action === 25)
+        && (equipment !== false || canRenderWearables(body)) && pages.delete(first)) {
+      await this._loadAtlasPage('mobiles', first, 0);
+      if (revision !== this.mobileRevision || pack !== this.graphicsVersion) return;
+    }
     await this._runAtlasPreloadQueue(
       pages,
       MOBILE_CYCLE_PREFETCH_CONCURRENCY,
@@ -1896,7 +1904,10 @@ class AssetManager extends FacetAssets {
       if (afterUnload) return afterUnload;
     }
     const pending = this._atlasPageLoads.get(key);
-    if (pending) return pending;
+    if (pending) {
+      if (priority < 3) this._decodePool.promote(`atlas:${key}`, priority);
+      return pending;
+    }
     const load = this._decodePool.run(
       `atlas:${key}`, () => this._loadAtlasPageUncached(kind, pageIndex, key, priority), { priority },
     );

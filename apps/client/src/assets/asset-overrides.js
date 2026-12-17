@@ -215,7 +215,7 @@ export async function loadCustomMobileFrame(manager, info, key, mobileFrameCache
       const texture = scale
         ? await loadGfxV2Texture(manager, file, {
           scale, width: meta.w, height: meta.h,
-          mobile: true, originalFile: meta.originalFile, atlasFallback,
+          mobile: true, originalFile: meta.originalFile, atlasFallback, action: info.action,
         })
         : await Assets.load(url);
       if (!texture?.source) return null;

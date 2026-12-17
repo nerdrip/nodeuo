@@ -1,11 +1,13 @@
 // Exercise a real empty installation, manual drop-in and removal without
 // touching the developer's artwork, distribution links or Vite process.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, createServer, preview } from 'vite';
+import { originalArtShardKey, originalArtShardPath } from '../src/assets/original-art-index.js';
 
 const client = fileURLToPath(new URL('../', import.meta.url));
 const parent = resolve(client, '.generated');
@@ -20,12 +22,47 @@ const npc = 'custom/npc-dialog';
 const artwork = 'custom/ui/arcane-academy.webp';
 const out = join(root, 'dist');
 const options = { root, configFile, logLevel: 'error' };
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+
+async function mobileManifests(entries) {
+  const grouped = {}, shards = {};
+  for (const [source, replacement] of Object.entries(entries)) {
+    const key = originalArtShardKey(source);
+    assert.ok(key);
+    (grouped[key] ??= {})[source] = replacement;
+  }
+  await mkdir(join(library, 'manifests'), { recursive: true });
+  for (const [key, replacements] of Object.entries(grouped)) {
+    const json = JSON.stringify({ format: 'nodeuo.original-art-shard', schemaVersion: 1, key, replacements });
+    const file = originalArtShardPath(key, sha256(json));
+    shards[key] = { file, count: Object.keys(replacements).length };
+    await writeFile(join(root, 'public', file.slice(1)), json);
+  }
+  return shards;
+}
+
+async function checkRest(base, boot, expected) {
+  const { file, bytes, sha256: hash } = boot.mobileRestShards[8];
+  assert.match(hash, /^[a-f0-9]{64}$/);
+  assert.equal(file, '/' + originals + '/runtime/rest-8-' + hash + '.json');
+  const response = await fetch(new URL(file, base));
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control'), /immutable/);
+  const data = Buffer.from(await response.arrayBuffer());
+  assert.equal(data.length, bytes);
+  assert.equal(sha256(data), hash);
+  assert.deepEqual(JSON.parse(data.toString('utf8')), {
+    format: 'nodeuo.original-art-shard', schemaVersion: 1, key: 'rest/8', replacements: expected,
+  });
+  return file.slice(1);
+}
+
 let server;
 try {
   await copyFile(join(client, 'vite.config.js'), configFile);
   for (const file of [
     'scripts/originals-index-http.mjs', 'scripts/originals-runtime.mjs', 'scripts/originals-runtime-worker.mjs',
-    'scripts/originals-creature-catalog.mjs', 'src/assets/original-art-index.js',
+    'scripts/originals-creature-catalog.mjs', 'scripts/originals-rest-catalog.mjs', 'src/assets/original-art-index.js',
     'src/assets/originals-creature-animations.js', 'src/assets/gfxv2-imagegen-index.js', 'src/shared/bodies.js',
   ]) {
     await mkdir(dirname(join(root, file)), { recursive: true });
@@ -68,11 +105,20 @@ try {
   assert.equal((await fetch(base + catalog)).status, 204, 'unsupported packs fall back to index.json');
   const frame = { file: '/custom/nodeuo-originals/art/tile.png', scale: 4, w: 17, h: 12, cx: 8, cy: -2 };
   const dirs = Object.fromEntries([0, 1, 2, 3, 4].map(d => [d, [frame, frame, frame]]));
-  const index = JSON.stringify({
-    format: 'nodeuo.original-art', schemaVersion: 2, note: 'ż'.repeat(800),
-    shards: { 'land/00': '/custom/nodeuo-originals/manifests/land-00-0123456789abcdef.json' },
-    creatureAnimations: { 6: { type: 'MONSTER', name: 'Crow', actions: { 1: { dirs } } } },
+  const source = x => `gfxv2/ai4x/hd/mobiles/071/${x}-30-15-20.png`;
+  const pose = (bank, group, dir, dyeMode) => ({
+    file: `/${originals}/art/mobiles/${bank}/group-${group}/dir-${dir}/${sha256(bank + group + dir)}.png`,
+    w: 17, h: 22, scale: 4, cx: 8, cy: -2, dyeMode,
   });
+  const rest = { [source(12)]: pose('player/0400-human', '04', 0, 'skin') };
+  for (let dir = 0; dir < 5; dir++) rest[source(40 + dir * 20)] = pose('equipment/0490-body-sash', '25', dir, 'partial');
+  const moving = { [source(180)]: pose('player/0400-human', '00', 0, 'skin') };
+  const pack = {
+    format: 'nodeuo.original-art', schemaVersion: 2, note: 'ż'.repeat(800),
+    shards: await mobileManifests({ ...rest, ...moving }),
+    creatureAnimations: { 6: { type: 'MONSTER', name: 'Crow', actions: { 1: { dirs } } } },
+  };
+  const index = JSON.stringify(pack);
   await writeFile(join(library, 'index.json'), index);
   const [a, b] = await Promise.all([fetch(base + catalog), fetch(base + catalog)]);
   assert.equal(a.headers.get('content-encoding'), 'gzip');
@@ -80,6 +126,7 @@ try {
   assert.deepEqual(await b.json(), boot);
   assert.equal(boot.sourceBytes, Buffer.byteLength(index));
   assert.equal(boot.creatureAnimations, undefined);
+  const restShard = await checkRest(base, boot, rest);
   const shard = boot.creatureAnimationShards[6].file.slice(1);
   const body = await fetch(base + shard);
   assert.match(body.headers.get('cache-control'), /immutable/);
@@ -90,7 +137,7 @@ try {
   await build(options);
   assert.match(await readFile(join(out, 'index.html'), 'utf8'), meta);
   assert.equal(await readFile(join(out, originals, 'index.json'), 'utf8'), index);
-  for (const file of [catalog, shard]) {
+  for (const file of [catalog, shard, restShard]) {
     for (const ext of ['', '.gz', '.br']) assert.ok(existsSync(join(out, file + ext)), file + ext);
   }
   const built = await preview({ ...options, preview: { host: '127.0.0.1', port: 0, strictPort: false } });
@@ -100,6 +147,7 @@ try {
     assert.equal(response.headers.get('content-encoding'), 'br');
     assert.deepEqual(await response.json(), boot);
     assert.equal((await (await fetch(url + shard)).json()).body, 6);
+    await checkRest(url, boot, rest);
   } finally { await built.close(); }
   assert.equal(await readFile(join(out, artwork), 'utf8'), 'shared');
   assert.equal(existsSync(join(out, originals, '.sources')), false);
@@ -109,30 +157,43 @@ try {
   const firstBuild = await stat(join(out, catalog));
   await build(options);
   assert.equal((await stat(join(out, catalog))).mtimeMs, firstBuild.mtimeMs, 'unchanged build should reuse output');
+  await rm(join(out, restShard));
+  await build(options);
+  assert.ok(existsSync(join(out, restShard)), 'repair missing rest shards on incremental builds');
   await rm(join(out, shard));
   await build(options);
   assert.ok(existsSync(join(out, shard)), 'repair missing shards on incremental builds');
 
-  // Same byte count, different body. Both dev and build must see the revision.
-  await writeFile(join(library, 'index.json'), index.replace('Crow', 'Rook'));
+  // Same byte count, different creature and player anchor. Dev and build must see both revisions.
+  const revised = { ...rest, [source(12)]: { ...rest[source(12)], cy: -3 } };
+  const shards = await mobileManifests({ ...revised, ...moving });
+  const updated = JSON.stringify({ ...pack, shards }).replace('Crow', 'Rook');
+  assert.equal(Buffer.byteLength(updated), Buffer.byteLength(index));
+  await writeFile(join(library, 'index.json'), updated);
   const replacement = await (await fetch(base + catalog)).json();
+  const changedRest = await checkRest(base, replacement, revised);
+  assert.notEqual(changedRest, restShard);
+  assert.equal((await fetch(base + restShard)).status, 404);
   const changedShard = replacement.creatureAnimationShards[6].file.slice(1);
   assert.notEqual(changedShard, shard);
   assert.equal((await (await fetch(base + changedShard)).json()).animation.name, 'Rook');
   assert.equal((await fetch(base + shard)).status, 404);
   await build(options);
   assert.ok(existsSync(join(out, changedShard)));
+  assert.ok(existsSync(join(out, changedRest)));
+  for (const ext of ['', '.gz', '.br']) assert.equal(existsSync(join(out, restShard + ext)), false);
   assert.equal(existsSync(join(out, shard)), false);
   assert.equal(existsSync(join(out, shard + '.br')), false);
   await rename(library, join(root, 'uninstalled'));
   assert.equal((await head()).status, 204);
   assert.equal((await fetch(base + catalog)).status, 204);
+  assert.equal((await fetch(base + changedRest)).status, 404);
   await server.close();
   server = null;
   await build(options);
   assert.equal(await readFile(join(out, artwork), 'utf8'), 'shared');
   assert.equal(existsSync(join(out, originals, 'index.json')), false);
-  for (const file of [catalog, shard, changedShard]) {
+  for (const file of [catalog, shard, changedShard, restShard, changedRest]) {
     for (const ext of ['', '.gz', '.br']) assert.equal(existsSync(join(out, file + ext)), false);
   }
   assert.equal(existsSync(join(out, originals, 'art/tile.png')), false);

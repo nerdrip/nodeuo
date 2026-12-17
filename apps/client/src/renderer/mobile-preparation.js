@@ -14,7 +14,11 @@ export function mountBodyFor(mountItem, info) {
   return body > 0 && body < 0xffff ? body : 0;
 }
 
-function prepareRestPose(mob, direction) {
+const MAX_NEARBY = 48;
+const MAX_BODY_POSES = 12;
+const MAX_OUTFITS = 4;
+
+function prepareRestPose(mob, direction, poses, outfits) {
   const body = assets.mobileDefinitionArtBody(mob.body, mob.definitionId);
   const equipment = canRenderWearables(mob.body) ? mob.equipment : null;
   const item = equipment?.get(LAYER_MOUNT)?.itemId;
@@ -29,12 +33,25 @@ function prepareRestPose(mob, direction) {
     armed2H: !!(assets.tiledata?.statics?.[offhand?.itemId]?.flags & 2),
   };
   const group = resolveRenderableGroup(body, Action.Idle, context, direction);
-  const load = (id, bank, wearer = false) => {
-    void assets.mobileFrameTexture(id, bank, direction, 0, wearer).catch(() => {});
-  };
-  load(body, group);
-  if (!equipment?.size) return;
-  if (mount) load(mount, resolveRenderableGroup(mount, Action.Idle, null, direction));
+  const key = `${body}:${group}:${direction}`;
+  if (!poses.has(key)) {
+    if (mob !== world.player && poses.size >= MAX_BODY_POSES) return false;
+    poses.add(key);
+    void assets.mobileFrameTexture(body, group, direction, 0, false).catch(() => {});
+  }
+  if (equipment?.size) {
+    if (mob !== world.player && outfits.length >= MAX_OUTFITS) return false;
+    outfits.push({ mob, direction, body, mount, group, context });
+  }
+  return true;
+}
+
+function prepareOutfit({ mob, direction, body, mount, group, context }) {
+  const equipment = mob.equipment;
+  if (mount) {
+    const bank = resolveRenderableGroup(mount, Action.Idle, null, direction);
+    void assets.mobileFrameTexture(mount, bank, direction, 0, false).catch(() => {});
+  }
   if (assets.graphicsVersion === 'originals') {
     void warmOriginalWearableFit(assets, assets.mobileRenderBody(body), equipment);
   }
@@ -46,7 +63,7 @@ function prepareRestPose(mob, direction) {
     const wearer = assets.equipmentArtContext(animBody, mob.body, item.itemId);
     const bank =
       gargoyle && !mount ? resolveRenderableGroup(animBody, Action.Idle, context, direction, wearer) : group;
-    load(animBody, bank, wearer);
+    void assets.mobileFrameTexture(animBody, bank, direction, 0, wearer).catch(() => {});
   }
 }
 
@@ -72,15 +89,16 @@ export class MobilePreparation {
     this.art = assets.mobileRevision;
     this.offer(mob);
   }
-  // Collapse a 0x78 followed by several 0x2E packets. Let ordinary streaming
-  // handle distant actors and large bursts instead of building another queue.
+  // Collapse a 0x78 followed by several 0x2E packets. Inspect a crowd for
+  // distinct humanoid facings without preparing a full outfit for everyone.
   offer(mob) {
     if (!mob || !assets.mobilesAtlas || this.disposed || mob.isDead || !mob.body) return;
     const p = world.player;
     if (
       mob !== p &&
       (!p ||
-        this.pending.size >= 4 ||
+        this.pending.size >= MAX_NEARBY ||
+        (this.pending.size >= MAX_OUTFITS && !canRenderWearables(mob.body)) ||
         p.map !== mob.map ||
         Math.abs(p.x - mob.x) > 7 ||
         Math.abs(p.y - mob.y) > 7)
@@ -91,6 +109,7 @@ export class MobilePreparation {
   }
   flush() {
     const now = performance.now();
+    const poses = new Set(), outfits = [];
     for (const mob of this.pending) {
       if (!mob.body || mob.isDead || world.mobiles.get(mob.serial) !== mob) continue;
       // The renderer ranks streamed creatures after movement and direction
@@ -110,10 +129,10 @@ export class MobilePreparation {
       ].join('/');
       const old = this.recent.get(mob);
       if (old?.key === key && now - old.time < 3000) continue;
-      this.recent.set(mob, { key, time: now });
-      prepareRestPose(mob, direction);
+      if (prepareRestPose(mob, direction, poses, outfits)) this.recent.set(mob, { key, time: now });
     }
     this.pending.clear();
+    for (const outfit of outfits) prepareOutfit(outfit);
   }
   destroy() {
     this.disposed = true;

@@ -43,6 +43,7 @@ export function createCreatureCatalog(index) {
       !isOriginalsRecordMap(index.creatureAnimations)) return null;
 
   const { creatureAnimations, ...catalog } = index;
+  delete catalog.mobileRestShards;
   const shards = new Map();
   catalog.creatureAnimationShards = {};
   for (const [id, animation] of Object.entries(creatureAnimations)) {

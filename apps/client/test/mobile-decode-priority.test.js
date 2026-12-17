@@ -8,6 +8,26 @@ import { AsyncWorkPool } from '../src/shared/runtime-governor.js';
 afterEach(() => vi.restoreAllMocks());
 
 describe('mobile animation decode priority', () => {
+  it('promotes only the opening Classic outfit page, joining the existing load', async () => {
+    const manager = new assets.constructor();
+    const pool = manager._decodePool = new AsyncWorkPool(1);
+    const gate = Promise.withResolvers();
+    const active = pool.run('active', () => gate.promise);
+    manager.graphicsVersion = 'classic';
+    const frames = [8, 9].map(page => ({ page, u: 1, v: 1, w: 12, h: 12 }));
+    manager.configureMobileAtlas({ bodies: { 468: { actions: { 4: { dirs: { 1: frames } } } } } });
+    const order = [];
+    vi.spyOn(manager, '_loadAtlasPageUncached').mockImplementation(async (_, page) => order.push(page));
+    const terrain = pool.run('terrain', () => order.push('terrain'), { priority: 1 });
+    const queued = manager._loadAtlasPage('mobiles', 8, 3);
+    const cycle = manager.prefetchMobileCycle(468, 4, 1, 400);
+    await vi.waitFor(() => expect(pool.stats.promoted).toBe(1));
+    gate.resolve();
+    await Promise.all([active, queued, cycle, terrain]);
+    expect(order).toEqual([8, 'terrain', 9]);
+    expect(pool.stats.maxActive).toBe(1);
+  });
+
   it('continues past a full page of promoted slots after queue compaction', async () => {
     const pool = new AsyncWorkPool(1);
     const gate = Promise.withResolvers();

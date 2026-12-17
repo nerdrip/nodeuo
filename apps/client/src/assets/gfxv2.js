@@ -1,8 +1,8 @@
 import { Texture, ImageSource } from 'pixi.js';
 import { LAND_COUNT } from '../shared/tiledata.js';
-import { fetchJson } from './asset-fetch.js';
+import { fetchJson, fetchJsonVerified } from './asset-fetch.js';
 import { ORIGINALS_ROOT, ORIGINALS_FORMAT, ORIGINALS_SHARD_FORMAT, ORIGINALS_FILE,
-  isOriginalsRecordMap, originalArtShardKey, validOriginalArtShardPath } from './original-art-index.js';
+  isOriginalsRecordMap, originalArtShardKey, restBucket, validOriginalArtShardPath } from './original-art-index.js';
 import { originalCreatureDefinitionKey, parseOriginalEquipmentAnimation } from './originals-creature-animations.js';
 import { originalCreatureMap, validCreatureCatalog } from './originals-creature-stream.js';
 import { rememberOriginalPng } from './originals-texture-cache.js';
@@ -144,14 +144,18 @@ export async function initializeGfxV2(manager, kinds = ['land', 'static', 'gump'
   return index;
 }
 
-async function findShardReplacement(key, file, path, format, cache, pending) {
+async function findShardReplacement(key, file, path, cache, pending, verified = null) {
   if (cache.has(path)) {
     const shard = cache.get(path); cache.delete(path); cache.set(path, shard);
     return shard?.replacements?.[file];
   }
   if (!pending.has(path)) {
-    const request = fetchCatalog(path, shard => shard?.schemaVersion === 1 && shard.format === format
-      && shard.key === key && isOriginalsRecordMap(shard.replacements), 'force-cache').then(shard => {
+    const valid = shard => shard?.schemaVersion === 1 && shard.format === ORIGINALS_SHARD_FORMAT
+      && shard.key === key && isOriginalsRecordMap(shard.replacements);
+    const load = verified
+      ? fetchJsonVerified(path, verified).then(data => valid(data) ? data : null).catch(() => null)
+      : fetchCatalog(path, valid, 'force-cache');
+    const request = load.then(shard => {
       cache.set(path, shard);
       while (cache.size > 32) cache.delete(cache.keys().next().value);
       return shard;
@@ -162,13 +166,28 @@ async function findShardReplacement(key, file, path, format, cache, pending) {
   return shard?.replacements?.[file];
 }
 
-export async function originalArtReplacement(manager, file) {
+export async function originalArtReplacement(manager, file, action) {
   const index = manager._originalArt;
   if (index?.schemaVersion !== 2) return index?.replacements?.[file];
   const key = originalArtShardKey(file), path = index.shards?.[key]?.file;
   if (!key || !validOriginalArtShardPath(path, key)) return null;
-  return findShardReplacement(key, file, path, ORIGINALS_SHARD_FORMAT,
-    manager._originalArtShards ??= new Map(), manager._originalArtShardLoads ??= new Map());
+  const cache = manager._originalArtShards ??= new Map();
+  const pending = manager._originalArtShardLoads ??= new Map();
+  if ((action === 4 || action === 25) && index.mobileRestShards && key.startsWith('mobiles/')) {
+    // A successful ordinary manifest already contains all its idle poses.
+    // A cached transport failure must not mask a valid compact copy.
+    if (pending.has(path)) await pending.get(path);
+    if (cache.get(path)) return findShardReplacement(key, file, path, cache, pending);
+    const bucket = restBucket(key);
+    const row = index.mobileRestShards[bucket];
+    if (Number.isSafeInteger(row?.bytes) && row.bytes > 0 && row.bytes <= 8 * 1024 * 1024
+        && /^[a-f0-9]{64}$/.test(row.sha256)
+        && row.file === `${ORIGINALS_ROOT}runtime/rest-${bucket}-${row.sha256}.json`) {
+      const entry = await findShardReplacement('rest/' + bucket, file, row.file, cache, pending, row);
+      if (entry) return entry;
+    }
+  }
+  return findShardReplacement(key, file, path, cache, pending);
 }
 
 export function canPrepareGfxV2Image(manager) {
@@ -287,7 +306,7 @@ function acquireImage(manager, file, scale, width, height, foreground) {
   return image.ready;
 }
 
-export async function loadGfxV2Texture(manager, file, { scale = 4, width, height, mobile = false, originalFile, atlasFallback = false, dyeMode } = {}) {
+export async function loadGfxV2Texture(manager, file, { scale = 4, width, height, mobile = false, originalFile, atlasFallback = false, dyeMode, action } = {}) {
   if (!usesGfxV2(manager.graphicsVersion)) return null;
   const foreground = mobile || /(?:^|\/)gumps?\//.test(file);
   let image;
@@ -297,7 +316,7 @@ export async function loadGfxV2Texture(manager, file, { scale = 4, width, height
   } else {
     // Older serialized frame metadata can still carry the previous native path.
     const nativeFallback = mobile ? NATIVE_MOBILE_FILE.exec(originalFile)?.[1] : null;
-    const original = await originalArtReplacement(manager, file);
+    const original = await originalArtReplacement(manager, file, action);
     const hasMobileGeometry = mobile && Number.isSafeInteger(original?.cx) && Number.isSafeInteger(original?.cy)
       && Number.isSafeInteger(original.w) && original.w > 0 && Number.isSafeInteger(original.h) && original.h > 0;
     if (original?.scale === scale && ORIGINALS_FILE.test(original.file)
