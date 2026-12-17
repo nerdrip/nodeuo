@@ -133,7 +133,7 @@ export function applyAssetOverrideManifest(manager, manifest) {
   manager._gfxV2RetryAt?.clear();
 }
 
-export async function loadGraphicOverride(manager, kind, id, cache, limit, placement) {
+export async function loadGraphicOverride(manager, kind, id, cache, limit, placement, priority = 0) {
   const record = placement ?? manager._assetOverrides?.[kind]?.get(id | 0);
   if (!record) return null;
   const cacheKey = placement ? record.file : id | 0;
@@ -142,7 +142,10 @@ export async function loadGraphicOverride(manager, kind, id, cache, limit, place
   const key = `${kind}:${cacheKey}`;
   if (record.gfxV2 && manager._gfxV2RetryAt?.get(key) > Date.now()) return null;
   const pending = manager._overrideTextureLoads.get(key);
-  if (pending) return pending;
+  if (pending) {
+    if (!priority) manager._decodePool.promote(`override:${key}`);
+    return pending;
+  }
   const load = manager._decodePool.run(`override:${key}`, async () => {
     try {
       const url = placement ? record.file
@@ -170,7 +173,7 @@ export async function loadGraphicOverride(manager, kind, id, cache, limit, place
       console.warn(`[assets] override load failed ${key}:`, error?.message ?? error);
       return null;
     }
-  }, { priority: 0 });
+  }, { priority });
   manager._overrideTextureLoads.set(key, load);
   try {
     return await load;
@@ -179,7 +182,7 @@ export async function loadGraphicOverride(manager, kind, id, cache, limit, place
   }
 }
 
-export async function loadCustomMobileFrame(manager, info, key, mobileFrameCacheMax) {
+export async function loadCustomMobileFrame(manager, info, key, mobileFrameCacheMax, priority = 0) {
   const existing = manager._mobileTextures.get(key);
   if (existing) return existing;
   const retryKey = `mobile:${key}`;
@@ -189,13 +192,18 @@ export async function loadCustomMobileFrame(manager, info, key, mobileFrameCache
   const revision = manager.mobileRevision, pack = manager.graphicsVersion;
   const stale = () => revision !== manager.mobileRevision || pack !== manager.graphicsVersion;
   let pending = manager._customMobileTextureLoads.get(key);
-  if (!pending) {
+  const jobKey = `custom-animation:${revision}:${pack}:${key}`;
+  if (pending) {
+    // The animation clock may have reached a frame still waiting in a
+    // speculative cycle. Use its existing decode, including atlas fallback.
+    if (priority === 0) manager._decodePool.promote(jobKey);
+  } else {
     // Derive only requested frame keys. A full mobile atlas has over 860k
     // frames, and the same verified metadata also serves Classic.
     let file = meta.customFile ?? `gfxv2/ai4x/hd/mobiles/${String(meta.page).padStart(3, '0')}/${meta.u}-${meta.v}-${meta.w}-${meta.h}.png`;
     const atlasFallback = scale === 4 && file.startsWith('gfxv2/ai4x/hd/mobiles/')
       && Number.isInteger(meta.page) && Number.isInteger(meta.u) && Number.isInteger(meta.v);
-    pending = manager._decodePool.run(`custom-animation:${revision}:${pack}:${key}`, async () => {
+    pending = manager._decodePool.run(jobKey, async () => {
       if (stale()) return null;
       if (atlasFallback && !meta.customFile && manager._originalMobileKey) {
         file = await manager._originalMobileKey(info);
@@ -227,7 +235,7 @@ export async function loadCustomMobileFrame(manager, info, key, mobileFrameCache
       trackGfxV2Texture(manager, texture, manager._mobileTextures, key);
       manager._capCache(manager._mobileTextures, manager._cacheLimit('mobile', mobileFrameCacheMax));
       return wrapped;
-    }, { priority: 0 }).then(async frame => {
+    }, { priority }).then(async frame => {
       if (stale()) return null;
       if (frame || !atlasFallback) return frame;
       // Atlas loads use the same bounded decode pool. Wait until the custom

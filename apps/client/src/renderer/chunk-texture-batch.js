@@ -17,6 +17,11 @@ export function frequentStatics(rows, data, remap) {
   return ids;
 }
 
+// The closest pair of blocks changes at the midpoint of each 8-tile block.
+export function arrivalStart(tile) {
+  return Math.floor((tile - 4) / 8);
+}
+
 // Warm the four 8x8 blocks closest to the player's feet on a cold login
 // or teleport. Their shared slope corners need a 3x3 sample. Range loaders
 // coalesce adjacent requests submitted in the same turn; never create
@@ -24,7 +29,7 @@ export function frequentStatics(rows, data, remap) {
 export function warmArrival(assets, x, y, stale, remap) {
   const { blocksWide, blocksTall } = assets.mapMeta;
   const cx = Math.floor(x / 8), cy = Math.floor(y / 8);
-  const x0 = cx - ((x & 7) < 4 ? 1 : 0), y0 = cy - ((y & 7) < 4 ? 1 : 0);
+  const x0 = arrivalStart(x), y0 = arrivalStart(y);
   const jobs = [];
   for (let i = 0; i < 3; i++) {
     for (let j = 0; j < 3; j++) {

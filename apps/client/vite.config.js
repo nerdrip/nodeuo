@@ -5,6 +5,7 @@ import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import sirv from 'sirv';
+import { ORIGINALS_INDEX, precompressOriginalsIndex, serveOriginalsIndex } from './scripts/originals-index-http.mjs';
 
 const brotli = promisify(zlib.brotliCompress);
 const gzip = promisify(zlib.gzip);
@@ -16,11 +17,13 @@ const PUBLIC_MANIFEST = path.join(DIST_ROOT, '.nodeuo-public-assets.json');
 const BUNDLE_MANIFEST = path.join(DIST_ROOT, '.nodeuo-bundle-files.json');
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(HERE, 'package.json'), 'utf8')).version;
 const ORIGINALS_SUPPORT_PATH = 'assets/nodeuo-originals-support';
+const ORIGINALS_DIST_INDEX = path.join(DIST_ROOT, ORIGINALS_INDEX);
+const ORIGINALS_INDEX_ENCODINGS = new Set(['.gz', '.br'].map(ext => path.join(PUBLIC_ROOT, ORIGINALS_INDEX) + ext));
 const ORIGINALS_SUPPORT_ROOT = path.join(PUBLIC_ROOT, ORIGINALS_SUPPORT_PATH);
 const ORIGINALS_ART_PATH = 'custom/nodeuo-originals/art';
 const ORIGINALS_SOURCES = path.join(PUBLIC_ROOT, 'custom/nodeuo-originals/.sources');
 const DIALOG_DIRECTORY = path.join(PUBLIC_ROOT, 'custom/npc-dialog');
-const OPTIONAL_INDEXES = new Set(['/custom/nodeuo-originals/index.json', `/${ORIGINALS_SUPPORT_PATH}/index.json`]);
+const OPTIONAL_INDEXES = new Set([`/${ORIGINALS_INDEX}`, `/${ORIGINALS_SUPPORT_PATH}/index.json`]);
 const ORIGINALS_ASSET_PATHS = [ORIGINALS_SUPPORT_PATH, ORIGINALS_ART_PATH];
 const ORIGINALS_PUBLIC_ROOTS = new Set(ORIGINALS_ASSET_PATHS.map(relative => path.join(PUBLIC_ROOT, relative)));
 const ORIGINALS_OUTPUT_ROOTS = ORIGINALS_ASSET_PATHS.map(relative => path.join(DIST_ROOT, relative));
@@ -66,6 +69,7 @@ function precompressPlugin() {
         const entries = fs.readdirSync(dir, { withFileTypes: true });
         for (const e of entries) {
           const full = path.join(dir, e.name);
+          if (full === ORIGINALS_DIST_INDEX) continue; // Stream after public sync.
           if (LINK_ORIGINALS_ASSETS && ORIGINALS_OUTPUT_ROOTS.includes(full)) continue;
           if (e.isDirectory()) { queue.push(full); continue; }
           if (!e.isFile()) continue;
@@ -163,6 +167,10 @@ function readManifest(file, fallback) {
 // through the preview compression middleware. Missing packs are normal.
 function serveIndexHeaders(root, url, request, response) {
   if (!OPTIONAL_INDEXES.has(url) || (request.method !== 'HEAD' && request.method !== 'GET')) return false;
+  if (url === `/${ORIGINALS_INDEX}`) {
+    serveOriginalsIndex(root, request, response, root === DIST_ROOT);
+    return true;
+  }
   const entry = fs.statSync(path.join(root, url), { throwIfNoEntry: false });
   response.setHeader('Cache-Control', 'no-store');
   if (!entry?.isFile() || !entry.size) {
@@ -227,6 +235,7 @@ function publicFiles() {
     const directory = queue.pop();
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
       const full = path.join(directory, entry.name);
+      if (ORIGINALS_INDEX_ENCODINGS.has(full)) continue;
       if (full === ORIGINALS_SOURCES || (directory === DIALOG_DIRECTORY && !entry.name.endsWith('.webp'))) continue;
       if (full === LEGACY_GFX_ROOT || (LINK_ORIGINALS_ASSETS && ORIGINALS_PUBLIC_ROOTS.has(full))) continue;
       // Portable builds include the native mobile frames used on an Originals miss.
@@ -382,6 +391,7 @@ function incrementalPublicPlugin() {
       }
       fs.writeFileSync(PUBLIC_MANIFEST, JSON.stringify({ schema: 1, files: current }));
       fs.writeFileSync(BUNDLE_MANIFEST, JSON.stringify({ schema: 1, files: [...emitted] }));
+      await precompressOriginalsIndex(DIST_ROOT);
       console.log(`[public-assets] copied ${copied}, reused ${skipped}, removed ${removed}`);
       if (prunedBundles) console.log(`[public-assets] pruned ${prunedBundles} obsolete bundle files`);
     },

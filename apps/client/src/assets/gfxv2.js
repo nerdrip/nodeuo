@@ -221,8 +221,6 @@ async function decodeGfxV2Bitmap(manager, file, scale, width, height, foreground
     const request = requestGfxImage(manager, file, foreground).finally(() => pending.delete(file));
     pending.set(file, request);
   }
-  // Several adjacent terrain IDs can intentionally refer to the same painted
-  // PNG. Share the immutable response bytes, but keep each bitmap independently owned.
   const blob = await pending.get(file);
   const bitmap = await globalThis.createImageBitmap(blob, { premultiplyAlpha: 'premultiply' });
   if (bitmap.width !== width * scale || bitmap.height !== height * scale) {
@@ -231,15 +229,52 @@ async function decodeGfxV2Bitmap(manager, file, scale, width, height, foreground
   return bitmap;
 }
 
-// These textures own their image and GPU source. They deliberately bypass
-// Pixi's global Assets cache, which would retain every separate sprite forever.
+// Adjacent IDs often name exactly the same published terrain painting.
+// Only content-addressed world art can share its GPU allocation. Wrappers
+// retain independent dye, placement and sprite lifetimes. Reserve a reference
+// before awaiting so a cache eviction cannot close a source about to be used.
+const WORLD_PNG = /^\/custom\/nodeuo-originals\/art\/(?:lands|texmaps|statics)\/[a-f0-9]{2,6}\/[a-f0-9]{64}\.png$/;
+function acquireImage(manager, file, scale, width, height, foreground) {
+  const shared = !foreground && WORLD_PNG.test(file);
+  const images = shared ? (manager._originalWorldImages ??= new Map()) : null;
+  const key = shared ? `${scale}:${width}:${height}:${file}` : null;
+  const previous = images?.get(key);
+  if (previous) {
+    previous.refs++;
+    manager.gfxV2Stats.shared = (manager.gfxV2Stats.shared ?? 0) + 1;
+    return previous.ready ?? Promise.resolve(previous);
+  }
+  const image = { refs: 1, key };
+  image.ready = decodeGfxV2Bitmap(manager, file, scale, width, height, foreground).then(bitmap => {
+    try {
+      image.source = new ImageSource({ resource: bitmap, resolution: scale, scaleMode: 'linear',
+        alphaMode: 'premultiplied-alpha', autoGenerateMipmaps: false });
+    } catch (error) {
+      bitmap.close?.();
+      throw error;
+    }
+    image.ready = null;
+    image.bytes = bitmap.width * bitmap.height * 4;
+    const stats = manager.gfxV2Stats;
+    stats.decoded++;
+    stats.liveBytes += image.bytes;
+    stats.peakBytes = Math.max(stats.peakBytes, stats.liveBytes);
+    return image;
+  }).catch(error => {
+    images?.delete(key);
+    throw error;
+  });
+  images?.set(key, image);
+  return image.ready;
+}
+
 export async function loadGfxV2Texture(manager, file, { scale = 4, width, height, mobile = false, originalFile, atlasFallback = false, dyeMode } = {}) {
   if (!usesGfxV2(manager.graphicsVersion)) return null;
   const foreground = mobile || /(?:^|\/)gumps?\//.test(file);
-  let bitmap;
+  let image;
   let mobileGeometry;
   if (ORIGINALS_FILE.test(file)) {
-    bitmap = await decodeGfxV2Bitmap(manager, file, scale, width, height, foreground);
+    image = await acquireImage(manager, file, scale, width, height, foreground);
   } else {
     // Older serialized frame metadata can still carry the previous native path.
     const nativeFallback = mobile ? NATIVE_MOBILE_FILE.exec(originalFile)?.[1] : null;
@@ -248,44 +283,47 @@ export async function loadGfxV2Texture(manager, file, { scale = 4, width, height
       && Number.isSafeInteger(original.w) && original.w > 0 && Number.isSafeInteger(original.h) && original.h > 0;
     if (original?.scale === scale && ORIGINALS_FILE.test(original.file)
       && (hasMobileGeometry || (original.w === width && original.h === height))) {
-      bitmap = await decodeGfxV2Bitmap(manager, original.file, scale, original.w, original.h, foreground).catch(error => {
+      image = await acquireImage(manager, original.file, scale, original.w, original.h, foreground).catch(error => {
         // Keep timeout recovery on the caller's retry path.
         if ((!nativeFallback && !atlasFallback) || error instanceof GfxV2TransportTimeoutError) throw error;
         return null;
       });
-      if (bitmap) {
+      if (image) {
         file = original.file;
         dyeMode = original.dyeMode;
         if (hasMobileGeometry) mobileGeometry = { w: original.w, h: original.h, cx: original.cx, cy: original.cy };
       }
     }
-    if (!bitmap && nativeFallback && !atlasFallback) {
+    if (!image && nativeFallback && !atlasFallback) {
       file = `${ORIGINALS_SUPPORT}/${nativeFallback}`;
       scale = 1;
-      bitmap = await decodeGfxV2Bitmap(manager, file, scale, width, height, foreground);
+      image = await acquireImage(manager, file, scale, width, height, foreground);
     }
   }
-  if (!bitmap) return null;
-  const stats = manager.gfxV2Stats;
-  const source = new ImageSource({ resource: bitmap, resolution: scale, scaleMode: 'linear',
-    alphaMode: 'premultiplied-alpha', autoGenerateMipmaps: false });
-  const texture = new Texture({ source });
+  if (!image) return null;
+  const texture = new Texture({ source: image.source });
   texture._uoGfxV2 = true;
-  texture._uoGfxV2Bytes = bitmap.width * bitmap.height * 4;
+  texture._uoGfxV2Image = image;
+  texture._uoGfxV2Bytes = image.bytes;
   texture._uoGfxV2File = file;
   if (dyeMode === 'skin' || dyeMode === 'partial' || dyeMode === 'full') texture._uoDyeMode = dyeMode;
   if (mobileGeometry) texture._uoOriginalMobileGeometry = mobileGeometry;
-  stats.decoded++; stats.liveTextures++; stats.liveBytes += texture._uoGfxV2Bytes;
-  stats.peakBytes = Math.max(stats.peakBytes, stats.liveBytes);
+  manager.gfxV2Stats.liveTextures++;
   return texture;
 }
 export function disposeGfxV2Texture(manager, texture) {
   if (!texture?._uoGfxV2 || texture.destroyed) return;
+  const image = texture._uoGfxV2Image;
+  const last = !image || --image.refs === 0;
   const resource = texture.source?.resource;
-  texture.destroy(true);
-  resource?.close?.();
+  texture._uoGfxV2Image = null;
+  texture.destroy(last);
+  if (last) {
+    if (image?.key) manager._originalWorldImages.delete(image.key);
+    resource?.close?.();
+    manager.gfxV2Stats.liveBytes -= texture._uoGfxV2Bytes;
+  }
   manager.gfxV2Stats.liveTextures--;
-  manager.gfxV2Stats.liveBytes -= texture._uoGfxV2Bytes;
   manager._gfxV2Owners?.delete(texture);
 }
 export function trackGfxV2Texture(manager, texture, cache, key) {

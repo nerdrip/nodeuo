@@ -1,7 +1,28 @@
 import { assets } from '../assets/asset-manager.js';
 import { clientPerformanceGovernor, clientRuntimeProfile } from '../shared/runtime-governor.js';
-import { frequentStatics, prepareMultiTextures } from './chunk-texture-batch.js';
+import { arrivalStart, frequentStatics, prepareMultiTextures } from './chunk-texture-batch.js';
 import { _profileStaticGraphic } from './chunk-visual.js';
+import { staticEntry } from '../shared/tiledata.js';
+
+export function loadingArrival(renderer) {
+  const arrival = renderer._arrival;
+  if (!arrival) return null;
+  const centre = renderer.visuals.get(((arrival.y >> 3) << 16) | (arrival.x >> 3));
+  return centre && centre._visibleStamp === renderer._visibleChunkStamp && !centre.ready &&
+    !centre._destroyed && !centre._populateError && !centre._populateFinishedAt ? centre : null;
+}
+
+// Map blocks are stored column-first. Restrict early I/O to one contiguous
+// run containing the nearest missing corner, never bridging a cached gap.
+function firstColumn(land) {
+  if (!land.size) return [];
+  let key = land.values().next().value;
+  const stride = 0x10000;
+  while (land.has(key - stride)) key -= stride;
+  const column = [];
+  for (; land.has(key); key += stride) column.push(key);
+  return column;
+}
 
 // Stage only data for the next visible chunks. Atlas decoding, sprite
 // creation and activation still belong exclusively to the populate queue.
@@ -11,23 +32,21 @@ export function scheduleVisibleLookahead(renderer, centerX, centerY) {
   if (count < 2 || globalThis.document?.hidden) return;
   const epoch = renderer._prefetchEpoch, facet = assets.activeFacet;
   const cx = Math.floor(centerX / 8), cy = Math.floor(centerY / 8);
-  // warmArrival already requests the four nearest blocks. Leave the HTTP
-  // slots to the first atlas pages until the player has ground underfoot.
-  const arrival = renderer._arrival;
-  if (arrival && (arrival.x >> 3) === cx && (arrival.y >> 3) === cy) {
-    const centre = renderer.visuals.get((cy << 16) | cx);
-    if (centre && !centre.ready && !centre._populateError) return;
-  }
+  // ChunkVisual publishes textureBatch and starts the land texture loads
+  // in the same turn. Keep the centre's network head start until then.
+  const centre = loadingArrival(renderer);
+  if (centre && !centre.textureBatch) return;
+  const early = !!centre;
   const previous = renderer._visibleReadWindow;
-  if (previous && previous.epoch === epoch && previous.facet === facet &&
+  if (previous && previous.epoch === epoch && previous.facet === facet && previous.early === early &&
       (previous.pending || (previous.count === count && previous.cx === cx && previous.cy === cy))) return;
 
   renderer._streamScheduler.schedule('prefetch:visible', () => {
     // frame:tick drains before TileRenderer.update processes a teleport.
-    if (globalThis.document?.hidden || renderer._arrivalPending ||
+    if (globalThis.document?.hidden || renderer._arrivalPending || loadingArrival(renderer) !== centre ||
         epoch !== renderer._prefetchEpoch || facet !== assets.activeFacet) return;
     const batch = renderer._visibleReadWindow = {
-      epoch, facet, cx, cy, count: renderer._chunkPopulateQueue.length,
+      epoch, facet, cx, cy, early, count: renderer._chunkPopulateQueue.length,
     };
     // A zoomed-out viewport can have hundreds of queued chunks. Check
     // only the central 7×7, keeping the priority already computed for
@@ -44,25 +63,61 @@ export function scheduleVisibleLookahead(renderer, centerX, centerY) {
     const reads = [], land = new Set();
     const { blocksWide, blocksTall } = assets.mapMeta;
     const limit = clientRuntimeProfile.tier === 'low' ? 2 : 4;
+    // warmArrival owns these nine blocks even before they reach the cache.
+    const x0 = early && arrivalStart(renderer._arrival.x);
+    const y0 = early && arrivalStart(renderer._arrival.y);
     let started = 0;
     for (const { cx: x, cy: y } of nearest.slice(0, limit * 2)) {
-      const before = reads.length;
-      if (!assets.staticsAt(x, y, facet)) reads.push(assets.fetchStatics(x, y, facet));
+      const before = land.size + reads.length;
+      if (!early && !assets.staticsAt(x, y, facet)) reads.push(assets.fetchStatics(x, y, facet));
       for (let bx = x; bx <= x + 1 && bx < blocksWide; bx++) {
         for (let by = y; by <= y + 1 && by < blocksTall; by++) {
+          if (early && bx >= x0 && bx < x0 + 3 && by >= y0 && by < y0 + 3) continue;
           const key = (by << 16) | bx;
           if (land.has(key) || assets.isMapRegionLoaded(bx, by, bx, by, facet)) continue;
           land.add(key);
-          reads.push(assets.fetchBlock(bx, by, facet));
         }
       }
-      if (reads.length !== before && ++started === limit) break;
+      if (land.size + reads.length !== before && ++started === limit) break;
     }
+    for (const key of early ? firstColumn(land) : land)
+      reads.push(assets.fetchBlock(key & 0xffff, key >>> 16, facet));
     // A late completion only releases its own window, never a new facet's.
     if (reads.length) {
       batch.pending = Promise.allSettled(reads).then(() => { batch.pending = null; });
     }
+    if (!early && assets.graphicsVersion === 'originals' && facet !== 5) {
+      const start = () => {
+        if (renderer._visibleReadWindow !== batch || epoch !== renderer._prefetchEpoch
+            || renderer._arrivalPending || facet !== assets.activeFacet || globalThis.document?.hidden) return;
+        prepareVisibleArt(renderer, nearest);
+      };
+      if (batch.pending) void batch.pending.then(start);
+      else start();
+    }
   }, { priority: 1, owner: renderer });
+}
+
+// Overlap individual PNG reads with construction of the preceding blocks.
+// The normal decode queue owns the work. Live sprites and terrain overtake
+// these jobs and can promote them without requesting the same ID twice.
+export function prepareVisibleArt(renderer, nearest) {
+  if (renderer._visibleArtBusy || assets._decodePool.stats.queued > 0) return;
+  const jobs = [];
+  const limit = assets._decodePool.limit;
+  for (const chunk of nearest.slice(0, 2)) {
+    if (!chunk._populateQueued || chunk._destroyed || chunk._populateTier !== 0 ||
+        chunk._visibleStamp !== renderer._visibleChunkStamp) continue;
+    const rows = assets.staticsAt(chunk.cx, chunk.cy);
+    if (!rows) continue;
+    for (let i = 0; i < Math.min(rows.length, 96) && jobs.length < limit; i++) {
+      const raw = rows[i].id;
+      const id = _profileStaticGraphic(raw, staticEntry(assets.tiledata, raw)?.flags ?? 0);
+      const job = id && assets.prepareOriginalStatic(id);
+      if (job) jobs.push(job);
+    }
+  }
+  if (jobs.length) renderer._visibleArtBusy = Promise.allSettled(jobs).then(() => { renderer._visibleArtBusy = null; });
 }
 
 export function scheduleDataPrefetch(renderer, cx, cy, priority) {
@@ -98,7 +153,8 @@ export function scheduleDataPrefetch(renderer, cx, cy, priority) {
     if (renderer.visuals.has(key) || globalThis.document?.hidden || renderer._streamFrameEma >= (moving ? 20 : 24)
         || (moving && lead && (lead.dx !== renderer._streamLead?.dx || lead.dy !== renderer._streamLead?.dy
           || renderer._streamLead?.until < performance.now()))
-        || (!moving && (renderer._streamLead?.until > performance.now() || windowKey !== renderer._prefetchKey))) {
+        || (!moving && (renderer._arrivalPending || loadingArrival(renderer) || renderer._streamLead?.until > performance.now()
+          || windowKey !== renderer._prefetchKey))) {
       renderer._prefetchDataKeys.delete(key);
       return;
     }

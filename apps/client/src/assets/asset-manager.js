@@ -88,7 +88,7 @@ class AssetManager extends FacetAssets {
   constructor() {
     super();
     this.graphicsVersion = graphicsVersion();
-    this.gfxV2Stats = { requests: 0, decoded: 0, failures: 0, liveTextures: 0, liveBytes: 0, peakBytes: 0 };
+    this.gfxV2Stats = { requests: 0, decoded: 0, shared: 0, prepared: 0, failures: 0, liveTextures: 0, liveBytes: 0, peakBytes: 0 };
     this._gfxV2RetryAt = new Map();
     /** @type {{count:number,width:number,height:number,hues:any[]} | null} */
     this.huesMeta = null;
@@ -819,6 +819,7 @@ class AssetManager extends FacetAssets {
       missing: this.missingAssetStats,
       telemetry: this.resourceTelemetry.snapshot(),
       preload: { ...this.assetPreloadStats },
+      originals: { ...this.gfxV2Stats },
       decodePool: { ...this._decodePool.stats, limit: this._decodePool.limit },
     };
   }
@@ -960,6 +961,15 @@ class AssetManager extends FacetAssets {
 
   async _loadGraphicOverride(kind, id, cache, limit) {
     return loadGraphicOverride(this, kind, id, cache, limit);
+  }
+
+  // Only paintings which are already on the visible queue. Never start a
+  // fallback atlas, a custom shard override or a placement-specific roof.
+  prepareOriginalStatic(id) {
+    if (this.graphicsVersion !== 'originals' || !this._assetOverrides.static.get(id)?.gfxV2
+        || this._staticTextures.has(id) || this._overrideTextureLoads.has(`static:${id}`)) return null;
+    this.gfxV2Stats.prepared++;
+    return loadGraphicOverride(this, 'static', id, this._staticTextures, this._cacheLimit('static', 4096), null, 1);
   }
 
   /** Audit #46 P2 — VerData applier. CUO `VerdataLoader.cs` reads each
@@ -1529,8 +1539,8 @@ class AssetManager extends FacetAssets {
     return !!dirs[dirKey]?.length;
   }
 
-  async _loadCustomMobileFrame(info, key) {
-    return loadCustomMobileFrame(this, info, key, MOBILE_FRAME_CACHE_MAX);
+  async _loadCustomMobileFrame(info, key, priority = 0) {
+    return loadCustomMobileFrame(this, info, key, MOBILE_FRAME_CACHE_MAX, priority);
   }
 
   /** Synchronous variant — returns `{ texture, cx, cy, w, h, frameCount }`
@@ -1700,7 +1710,9 @@ class AssetManager extends FacetAssets {
       }
       const info = { realBody, action: resolvedAction, direction, frame, meta, frameCount: dirFrames.length };
       const key = mobileFrameCacheKey(realBody, resolvedAction, direction, frame, entry.artSource);
-      customLoads.push(this._loadCustomMobileFrame(info, key));
+      // Start each pose promptly. Future PNGs can wait behind visible
+      // terrain and actors until the renderer asks for their exact frame.
+      customLoads.push(this._loadCustomMobileFrame(info, key, frame === 0 ? 0 : 2));
     }
     if (customLoads.length) await Promise.all(customLoads);
     if (revision !== this.mobileRevision || pack !== this.graphicsVersion) return;

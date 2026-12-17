@@ -60,6 +60,7 @@ async function login() {
       localStorage.setItem('uo.viewport.v2', JSON.stringify({ w: 1380, h: 720 }));
     }
   }, pack);
+  if (stream) await page.addInitScript(() => performance.setResourceTimingBufferSize(5000));
   const session = {
     token: randomUUID(),
     account: 'fieldkit',
@@ -459,7 +460,7 @@ try {
   await lab.request('climate', { hour: 13, weather: 254, intensity: 0 });
   if (stream) {
     const { fieldStream } = await import('./field-stream.mjs');
-    await fieldStream({ page, report, shot });
+    await fieldStream({ page, report, shot, walk: process.argv.includes('--walk') });
   } else if (siege) {
     const { minocExercise } = await import('./minoc-exercise.mjs');
     await minocExercise({ page, shot, visit, lab, out, report, camera: process.argv.includes('--camera') });

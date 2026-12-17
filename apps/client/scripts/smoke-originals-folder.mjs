@@ -21,6 +21,8 @@ const options = { root, configFile, logLevel: 'error' };
 let server;
 try {
   await copyFile(join(client, 'vite.config.js'), configFile);
+  await mkdir(join(root, 'scripts'));
+  await copyFile(join(client, 'scripts/originals-index-http.mjs'), join(root, 'scripts/originals-index-http.mjs'));
   await copyFile(join(client, 'package.json'), join(root, 'package.json'));
   const ktx = join(root, 'node_modules/pixi.js/transcoders/ktx');
   await mkdir(ktx, { recursive: true });

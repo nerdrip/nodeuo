@@ -151,11 +151,11 @@ export class FrameTaskScheduler {
 
   _take() {
     for (let priority = 0; priority < this._queues.length; priority++) {
-      const queue = this._queues[priority];
+      let queue = this._queues[priority];
       while (this._heads[priority] < queue.length) {
         const task = queue[this._heads[priority]++];
         if (this._heads[priority] > 1024 && this._heads[priority] * 2 >= queue.length) {
-          this._queues[priority] = queue.slice(this._heads[priority]);
+          queue = this._queues[priority] = queue.slice(this._heads[priority]);
           this._heads[priority] = 0;
         }
         if (!task.cancelled) return task;
@@ -326,7 +326,7 @@ export class AsyncWorkPool {
     this._queues = [[], [], [], []];
     this._heads = [0, 0, 0, 0];
     this._byKey = new Map();
-    this.stats = { queued: 0, active: 0, completed: 0, failed: 0, cancelled: 0, maxActive: 0 };
+    this.stats = { queued: 0, active: 0, completed: 0, failed: 0, cancelled: 0, promoted: 0, maxActive: 0 };
   }
 
   run(key, job, { priority = 2 } = {}) {
@@ -342,6 +342,17 @@ export class AsyncWorkPool {
     this._refreshStats();
     this._pump();
     return promise;
+  }
+
+  /** Raise a queued job's priority without cancelling its existing waiters. */
+  promote(key, priority = 0) {
+    const entry = this._byKey.get(String(key));
+    const target = Math.max(0, Math.min(3, priority | 0));
+    if (!entry || entry.started || entry.priority <= target) return false;
+    entry.priority = target;
+    this._queues[target].push(entry);
+    this.stats.promoted++;
+    return true;
   }
 
   cancel(key) {
@@ -386,7 +397,9 @@ export class AsyncWorkPool {
           this._queues[priority] = queue.slice(this._heads[priority]);
           this._heads[priority] = 0;
         }
-        if (!entry.cancelled) return entry;
+        // A promotion leaves the original slot behind. Skip it even if
+        // another worker is still processing the higher-priority copy.
+        if (!entry.cancelled && entry.priority === priority) return entry;
       }
       queue.length = 0;
       this._heads[priority] = 0;

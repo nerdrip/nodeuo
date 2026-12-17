@@ -8,7 +8,7 @@ import { caveBed, caveCeiling, cutCaveLand } from './cave-cut.js';
 import { Graphics, Text } from 'pixi.js';
 import { aheadChunks, checkStream, scorePending, streamSample, strideLead } from './stream-health.js';
 import { prepareMultiTextures, warmArrival } from './chunk-texture-batch.js';
-import { scheduleDataPrefetch, scheduleVisibleLookahead } from './terrain-prefetch.js';
+import { loadingArrival, scheduleDataPrefetch, scheduleVisibleLookahead } from './terrain-prefetch.js';
 import { CHUNK_SIZE } from '../world/map.js';
 import { TILE_W, TILE_H, TILE_HALF_W, TILE_HALF_H, worldToScreenX, worldToScreenY, screenToWorld,
          depthKey, LAYER_ITEM } from './iso.js';
@@ -1924,7 +1924,7 @@ export class TileRenderer {
       this._prefetchKey = null;
     }
     if (!lead && !viewport?.zooming && !this._prefetchScheduled && this._prefetchKey !== prefetchKey
-        && this._streamFrameEma < 24 && typeof ric === 'function') {
+        && this._streamFrameEma < 24 && typeof ric === 'function' && !loadingArrival(this)) {
       this._prefetchScheduled = true;
       this._prefetchKey = prefetchKey;
       const prefetchGeneration = this._prefetchEpoch;
@@ -1934,7 +1934,7 @@ export class TileRenderer {
         if (prefetchGeneration !== this._prefetchEpoch) return;
         this._prefetchScheduled = false;
         if (this._streamLead?.until > performance.now() || this._prefetchKey !== prefetchKey) return;
-        if (this._streamFrameEma >= 24) {
+        if (this._streamFrameEma >= 24 || loadingArrival(this)) {
           this._prefetchKey = null;
           return;
         }

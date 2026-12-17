@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 
 // Use a real server teleport and the normal adaptive settings. Measure
 // visible terrain separately from idle ring requests and loaded art.
-export async function fieldStream({ page, report, shot }) {
+export async function fieldStream({ page, report, shot, walk = false }) {
   report.stream = [];
+  report.index = await page.evaluate(() => performance.getEntriesByType('resource')
+    .filter(r => new URL(r.name).pathname === '/custom/nodeuo-originals/index.json' && r.decodedBodySize)
+    .map(r => ({ encoded: r.encodedBodySize, decoded: r.decodedBodySize, ms: Math.round(r.duration) })));
+  if (report.index.length) console.log('index', JSON.stringify(report.index));
   for (const [site, x, y, z] of [
     ['mine', 2564, 486, 0],
     ['bank', 1444, 1698, 0],
@@ -24,6 +28,10 @@ export async function fieldStream({ page, report, shot }) {
         peakQueue, active: decode.active, queued: decode.queued,
         requests: assets.gfxV2Stats.requests - base.requests,
         failures: assets.gfxV2Stats.failures - base.failures,
+        decoded: assets.gfxV2Stats.decoded - base.decoded,
+        shared: (assets.gfxV2Stats.shared ?? 0) - (base.shared ?? 0),
+        prepared: (assets.gfxV2Stats.prepared ?? 0) - (base.prepared ?? 0),
+        liveMiB: +(assets.gfxV2Stats.liveBytes / 1048576).toFixed(1),
       });
       const start = performance.now();
       let prev = start, arrived, centre, complete, peak = 0;
@@ -91,4 +99,46 @@ export async function fieldStream({ page, report, shot }) {
     assert.equal(sample.cave, site.startsWith('mine'));
     await shot(site);
   }
+  if (walk) await walkMine(page, report);
+}
+
+// Cross a block boundary on foot with the normal walk pump and server acks.
+async function walkMine(page, report) {
+  const before = await page.evaluate(async () => {
+    const { movementStats } = await import('/src/managers/walker.js');
+    const { x, y } = window.__uo.world.player;
+    return { x, y, acks: movementStats.acks, rejects: movementStats.rejects };
+  });
+  const key = 'ArrowRight';
+  await page.keyboard.down(key);
+  try {
+    report.walk = await page.evaluate(async start => {
+      const { world, gc } = window.__uo;
+      const { clientPerfStats } = await import('/src/core/game-controller.js');
+      const { movementStats } = await import('/src/managers/walker.js');
+      const frames = [], updates = [];
+      let prev = performance.now(), gaps = 0;
+      const until = prev + 6500;
+      while (performance.now() < until) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const now = performance.now();
+        frames.push(now - prev);
+        prev = now;
+        updates.push(clientPerfStats.updateMs);
+        const { x, y } = world.player;
+        if (!gc.scene._tiles.visuals.get(((y >> 3) << 16) | (x >> 3))?.ready) gaps++;
+        if (x - start.x >= 4 && movementStats.pending === 0) break;
+      }
+      const p95 = values => +values.sort((a,b) => a-b)[Math.ceil(values.length * .95)-1].toFixed(2);
+      return {
+        steps: world.player.x - start.x, acks: movementStats.acks - start.acks,
+        rejects: movementStats.rejects - start.rejects, gaps, samples: frames.length,
+        frameP95: p95(frames), updateP95: p95(updates),
+      };
+    }, before);
+  } finally { await page.keyboard.up(key); }
+  console.log('walk', JSON.stringify(report.walk));
+  assert.ok(report.walk.steps >= 4 && report.walk.acks >= 4);
+  assert.equal(report.walk.rejects, 0);
+  assert.equal(report.walk.gaps, 0);
 }
