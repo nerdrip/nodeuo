@@ -1,8 +1,10 @@
 # Movement visibility under crowd load
 
-Run `node tools/audit/movement-visibility.mjs` from the repository root. To measure an older checkout, copy the same benchmark there. No shard, database or art assets are needed.
+Run `node tools/audit/movement-visibility.mjs` from the repository root. Add `--compare` to run a reference encoder that builds a packet for each viewer. The comparison checks the individual client stream signatures, packet count and number of unique buffers for the first movement. No shard, database or art assets are needed.
 
 The benchmark uses 128 connected players with alternating 18 and 24 tile windows. Each sample moves 64 NPCs across a sector boundary. The first scene runs AI movement broadcasts with real UO packet builders, viewer-specific notoriety and a per-viewer byte checksum. The second moves 64 players as well and exercises the exact neighbor query and range predicate used by player movement. It counts eligible recipients without measuring player packet serialization. Neither scene includes network I/O.
+
+The AI calculates notoriety for each viewer. During one NPC step it reuses movement and entry packets for viewers with the same result and reads equipment once if someone needs an entry packet. The neutral crowd fixture creates 64 distinct buffers for each opcode (0x77 and 0x78) instead of 4,710 each on the first step. The per-viewer checks still cover 503,300 packets over the measured run.
 
 ## Results
 

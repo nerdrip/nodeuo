@@ -15,6 +15,7 @@ const protocol = {
   rx: new Map(), tx: new Map(),
 };
 const sessions = new Map();
+const opcodeLabels = Array.from({ length: 256 }, (_, n) => '0x' + n.toString(16).padStart(2, '0'));
 const audit = [];
 const AUDIT_MAX = 2000;
 const gumps = {
@@ -46,12 +47,15 @@ function opcodeEntry(map, opcode) {
 
 export function connectionOpened(state) {
   protocol.connectionsOpened++;
-  sessions.set(state.id, { id: state.id, openedAt: Date.now(),
+  const entry = { id: state.id, openedAt: Date.now(),
     transport: state.nodeUOTransportVersion || (state.transportKind === 'tcp' ? 'uo.tcp' : 'uo.websocket'), stage: state.stage,
-    packets: [], rxPackets: 0, txPackets: 0, rxBytes: 0, txBytes: 0 });
+    packets: [], rxPackets: 0, txPackets: 0, rxBytes: 0, txBytes: 0 };
+  // Only inspection needs the full feature map, queue and bandwidth snapshot.
+  // Never expose or keep a disconnected peer alive through the public entry.
+  sessions.set(state.id, { entry, owner: new WeakRef(state) });
 }
 export function connectionUpdated(state) {
-  const entry = sessions.get(state.id);
+  const entry = sessions.get(state.id)?.entry;
   if (!entry) return;
   Object.assign(entry, { stage: state.stage, account: state.accountName ?? undefined, mobileSerial: state.mobile?.serial,
     clientVersion: state.clientVersionString ?? undefined,
@@ -90,8 +94,7 @@ export function packet(direction, opcode, bytes, handlerMs = 0, error = false, s
   // world entity without turning the global structured log into a firehose.
   // It contains metadata only (never credentials/chat packet payloads).
   if (state?.id != null) {
-    connectionUpdated(state);
-    const session = sessions.get(state.id);
+    const session = sessions.get(state.id)?.entry;
     if (session) {
       const size = Math.max(0, bytes | 0);
       session[incoming ? 'rxPackets' : 'txPackets']++;
@@ -100,9 +103,9 @@ export function packet(direction, opcode, bytes, handlerMs = 0, error = false, s
       session.packets.push({
         at: session.lastPacketAt,
         direction: incoming ? 'rx' : 'tx',
-        opcode: `0x${(opcode & 0xff).toString(16).padStart(2, '0')}`,
+        opcode: opcodeLabels[opcode & 0xff],
         bytes: size,
-        handlerMs: Number(Math.max(0, Number(handlerMs) || 0).toFixed(3)),
+        handlerMs: handlerMs > 0 ? Number(Number(handlerMs).toFixed(3)) : 0,
         error: !!error,
       });
       if (session.packets.length > 256) session.packets.splice(0, session.packets.length - 256);
@@ -154,8 +157,11 @@ export function protocolSnapshot() {
     rxOpcodes: rows(protocol.rx), txOpcodes: rows(protocol.tx) };
 }
 export function compatibilitySnapshot() {
-  const list = [...sessions.values()], byTransport = {}, byVersion = {};
-  for (const session of list) {
+  const list = [], byTransport = {}, byVersion = {};
+  for (const { entry: session, owner } of sessions.values()) {
+    const state = owner.deref();
+    if (state) connectionUpdated(state);
+    list.push(session);
     byTransport[session.transport] = (byTransport[session.transport] ?? 0) + 1;
     const version = session.clientVersion ?? 'unknown'; byVersion[version] = (byVersion[version] ?? 0) + 1;
   }

@@ -21,10 +21,11 @@ function ensureCenter(center) {
   };
 }
 
-function* childrenOf(world, parentOrSerial) {
+export function* childrenOf(world, parentOrSerial) {
   const parent = serialOf(parentOrSerial);
   if (!parent) return;
-  const bucket = world._childrenByParent?.get?.(parent);
+  const complete = world.parentIndexComplete?.();
+  const bucket = complete !== false && world._childrenByParent?.get?.(parent);
   if (bucket) {
     for (const serial of bucket) {
       const it = world.items.get(serial);
@@ -32,6 +33,7 @@ function* childrenOf(world, parentOrSerial) {
     }
     return;
   }
+  if (complete) return;
   for (const it of world.items.values()) {
     if (it.parent === parent) yield it;
   }

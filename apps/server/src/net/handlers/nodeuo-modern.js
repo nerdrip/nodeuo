@@ -30,6 +30,7 @@ import {
 } from '@uo/nodeuo-protocol';
 import { nearbyClients, inRange, clientUpdateRange, inWorldLayer } from '../../world/visibility.js';
 import { EntityDirty } from '../../world/interest-management.js';
+import { crowdedView } from '../crowd-movement.js';
 import { PositionBacklog } from '../position-backlog.js';
 import { dispatchNodeUORpc } from './nodeuo-rpc.js';
 import {
@@ -592,8 +593,10 @@ function sendEntityChunk(state, subscribed, subscription, repair = false) {
     // A vitals update must not discard an unsent change in position.
     if (entry.mask & NodeUOWorldField.Position) state._nodeUOReplicationPending?.delete(entry.serial);
   }
-  if (positionOnly && subscription) {
-    state._nodeUOReplicationNextAt = Date.now() + Math.ceil(1000 / Math.max(1, subscription.rateHz));
+  // A slow peer must still be able to drain several chunks and recover
+  // evicted positions. The default cadence only applies to live traffic.
+  if (positionOnly && (subscription || (!repair && !state._nodeUOReplicationPending?.active && crowdedView(state)))) {
+    state._nodeUOReplicationNextAt = Date.now() + Math.ceil(1000 / Math.max(1, subscription?.rateHz ?? 30));
   }
   const sequence = sync.sequence++;
   const delivery = positionOnly && !repair ? NodeUODelivery.Latest : NodeUODelivery.Reliable;
@@ -1360,12 +1363,18 @@ export function broadcastNodeUOSettings(connections, settings) {
   return sent;
 }
 
-export function trySendNodeUOCombatDamage(state, { target, source = null, amount, damageType, impact } = {}) {
-  if (!target) return false;
-  return !!sendNodeUOChannel(state, {
-    channel: NodeUOChannel.Combat, namespace: 'nodeuo.combat',
-    kind: NodeUOChannelMessage.Event, flags: NodeUOChannelFlag.LossTolerant,
-    payload: {
+// A hit has a single time and payload. Sequence numbers and negotiated
+// versions belong to the observer. Share an immutable envelope only among
+// matching recipients of this synchronous broadcast.
+export function trySendNodeUOCombatDamage(state, feedback = {}, emission = {}) {
+  if (!state?.nodeUOJsonTransport || !feedback.target) return false;
+  const seq = sequenceFor(state, 'nodeuo.combat');
+  const feature = NodeUOFeature.CombatTimeline;
+  if (!state.supportsNodeUO?.(feature)) return false;
+  const featureVersion = state.nodeUOFeatures.get(feature) ?? 1;
+  if (!emission.payload) {
+    const { target, source, amount, damageType, impact } = feedback;
+    emission.payload = Object.freeze({
       ...(impact?.critical ? { critical: true } : {}),
       ...(impact?.resisted ? { resisted: true } : {}),
       ...(impact?.bleed ? { bleed: true } : {}),
@@ -1373,8 +1382,22 @@ export function trySendNodeUOCombatDamage(state, { target, source = null, amount
       amount: Math.max(0, amount | 0), hp: Math.max(0, target.hp | 0),
       hpMax: Math.max(1, target.hpMax | 0), damageType: String(damageType ?? 'physical').slice(0, 32),
       at: Date.now(),
-    },
-  });
+    });
+    emission.envelopes = new Map();
+  }
+  let entry = emission.envelopes.get(seq);
+  if (entry?.message.featureVersion !== featureVersion) {
+    const context = currentNodeUORequestContext();
+    const message = Object.freeze(createNodeUOMessage({
+      feature, featureVersion, kind: NodeUOJsonKind.Event, seq, payload: emission.payload,
+      delivery: NodeUODelivery.LossTolerant, ttlMs: 1000, sentAt: emission.payload.at,
+      traceId: context?.traceId, correlationId: context?.correlationId,
+      causationId: context?.requestId ?? context?.causationId, transactionId: context?.transactionId,
+    }));
+    entry = { message };
+    emission.envelopes.set(seq, entry);
+  }
+  return !!state.sendNodeUOMessage(entry.message, { combatFrame: entry });
 }
 
 function containerRow(item) {

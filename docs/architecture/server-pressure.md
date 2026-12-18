@@ -24,6 +24,31 @@ The first group buys an item, enters PvP, teleports, spawns a crimson dragon, at
 
 `artifacts/audit/mixed-shard.json` contains per-transport round-trip percentiles in milliseconds. Responses are timestamped on packet receipt. The script waits between rounds, so the results measure a paced workload. One round per group runs after reconnect. The profiler section summarizes samples from `nodeuo.runtime.sample`, including startup and shutdown. Its event loop and GC percentiles are rolling server metrics. A percentile of those samples is not a percentile over individual GC events. Look at sample counts before comparing tails. For short runs, use the functional assertions and treat timings as descriptive only. Repeat longer runs on equivalent idle hardware before setting thresholds. This loopback test does not estimate WAN latency or maximum shard capacity.
 
+## Combat delivery
+
+Run `node tools/audit/combat-delivery.mjs` for 32 hits on distinct targets with 96 observers. It exercises damage, visibility, serialization, bandwidth decisions and socket writes in memory. It checks the decoded Classic packet stream and each NodeUO recipient's sequence, target, amount and HP. The reported median includes the final microtask. The socket records unframed bytes before WebSocket compression. On the same fixture the write counts were as follows.
+
+| Audience | e89726e | With grouping |
+| --- | ---: | ---: |
+| Classic, raw or Huffman | 6,144 | 3,072 |
+| NodeUO with combat timeline alone | 3,072 | 3,072 |
+| NodeUO with combat timeline and batching | 3,072 | 96 |
+| Equal thirds raw, Huffman and batched NodeUO | 5,120 | 2,080 |
+
+Classic observers get damage and HP in order in one write when the pair fits. A Classic victim still receives only HP. Byte reuse ends with the hit and depends on the client-specific encoding. NodeUO admission, feature versions and sequence counters remain per connection. Only consecutive damage events on a connection that negotiated `combat.timeline` and `protocol.batch` share a JSON array. Each batch ends at 32 messages, 16 KiB, the next microtask or an intervening write, whichever comes first. The connection budget includes array delimiters. A singleton uses a normal envelope.
+
+Run `node tools/audit/combat-websocket.mjs` for an actual loopback WebSocket, one observer and 32 hits. It checks the order, packet content, frame count and both ends' byte counters after negotiation. The measured bytes include framing and negotiated compression. They exclude setup, probes, TLS and TCP/IP headers. Compare three animation cadences. Consecutive hits compress well together. An animation after every hit requires a separate damage frame each time. Timestamps can affect compressed sizes.
+
+The inventory index is built during world initialization. Use the item creation, movement and destruction APIs to keep it current. Changing a parent directly or replacing a map entry without changing the map size bypasses index maintenance. `apps/server/test/spell-inventory-index.test.js` covers spell damage, armour and ammunition lookups, including empty containers.
+
+### Movement in a crowd
+
+At 24 visible mobiles, Classic keeps up to 32 spectator movement packets in order within a 25 ms window. The first step after an idle period goes out immediately. Another packet, including the player's own movement ACK, drains the group first. This applies only to already visible actors and leaves the existing slow-client policy in place.
+
+For the same crowd size, an enhanced client without a subscription gets the protocol default of 30 Hz for position-only deltas. Explicit rates still win. The server keeps the latest coordinates per serial and checks visibility again. Vitals, removals and recovery of an overloaded queue retain their separate scheduling.
+
+Run `node tools/audit/mixed-shard.mjs --groups 16 --seconds 40 --events --max-waiting 64` to exercise 48 connections, 47 independent walkers, an event actor, a save and a restart. The larger login queue is specific to this simultaneous arrival test. Check `stage.missed`, `stage.late` and per-transport movement tails even after a successful exit. The movement metric measures the actor's round trip. It does not include spectator presentation time.
+
 ## Hot paths
 
 - The verification suite consumes the interest FIFO in chunks of 2,048. Lowering its budget trims it immediately. Removal revisions expire on consumption or eviction. Live revisions stay available across drains. The mutation journal and replication subscribe at mark time, so `dropped` counts evictions from this FIFO only.

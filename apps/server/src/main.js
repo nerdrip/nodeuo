@@ -39,6 +39,7 @@ import { bindWorldGeometry } from './world/live-geometry.js';
 import { staticHeightFor, tileDataTable, preloadTileData } from './world/movement.js';
 import { invalidateLosCache } from './world/los.js';
 import { AIScheduler, wanderBehavior } from './world/ai.js';
+import { npcMovementPackets } from './world/ai-movement-packets.js';
 import { idleBehavior } from './world/ai-binding.js';
 import { loadScripts } from './scripts.js';
 import {
@@ -314,11 +315,7 @@ world._protocol = protocol;
 // to re-thread it.
 extendTargeting(targeting, { world });
 
-// AI scheduler: drives NPC mobiles (those without a `client`). Uses protocol
-// packet builders to broadcast movement and overhead speech. The
-// `mobileMovingPacketFor(mob, viewer)` form lets the AI scheduler use
-// per-viewer notoriety colours so a tamer's pet shows green to the
-// tamer and orange to a faction enemy at the same instant.
+// AI scheduler: drives NPC mobiles (those without a `client`).
 const ai = new AIScheduler(world, {
   onFocus: notifyEnemyFocus,
   // A persisted shard can contain 10k+ NPCs. Do not simulate them before a
@@ -326,62 +323,8 @@ const ai = new AIScheduler(world, {
   // startup while gameplay scripts are still being imported.
   pauseWhenNoPlayers: true,
   scheduler: runtimeScheduler,
-  mobileMovingPacket: (m) => protocol.mobileMoving({
-    serial: m.serial, body: m.body, x: m.x, y: m.y, z: m.z,
-    direction: m.direction, hue: m.hue, flags: m.flags, notoriety: m.notoriety,
-  }),
-  mobileMovingPacketFor: (m, viewer) => {
-    const v = viewer?.mobile ?? viewer;
-    // Pass `world` so the pet-inheritance branch in viewerNotoriety can
-    // resolve `controlMaster` → master mobile without reading a phantom
-    // `.world` field (BUGFIX #1).
-    const noto = notoriety.viewerNotoriety(m, v, world);
-    return protocol.mobileMoving({
-      serial: m.serial, body: m.body, x: m.x, y: m.y, z: m.z,
-      direction: m.direction, hue: m.hue, flags: m.flags, notoriety: noto,
-    });
-  },
-  // Audit 2026-05-19 #9 — when an AI mob walks INTO a stationary
-  // player's visibility window, `_broadcastMove` previously sent only
-  // 0x77 mobileMoving. The client auto-creates a mobile from 0x77 but
-  // never gets the equipment list (renders naked) and never gets the
-  // initial `healthUpdate` (no overhead HP bar). The seeder below
-  // mirrors `streamVisibilityDelta`'s mobileIncoming + healthUpdate
-  // pair on the mob-movement side.
-  mobileIncomingPacketFor: (m, viewer) => {
-    const v = viewer?.mobile ?? viewer;
-    const noto = notoriety.viewerNotoriety(m, v, world);
-    // Equipment payload — same as the streamVisibilityDelta path. We
-    // skip the `buildEquipByOwner` precompute since this is a single
-    // mob, not a bulk pass.
-    const equipment = [];
-    const children = world._childrenByParent?.get?.(m.serial);
-    if (children) {
-      for (const serial of children) {
-        const it = world.items.get(serial);
-        if (!it?.layer) continue;
-        equipment.push({
-          serial: it.serial, itemId: it.itemId,
-          layer: it.layer, hue: it.hue ?? 0,
-        });
-      }
-    } else {
-      // Compatibility fallback for tests/legacy loaders that bypassed the
-      // parent index. Runtime worlds use the O(equipment) branch above.
-      for (const it of world.items.values()) {
-        if (it.parent !== m.serial || !it.layer) continue;
-        equipment.push({
-          serial: it.serial, itemId: it.itemId,
-          layer: it.layer, hue: it.hue ?? 0,
-        });
-      }
-    }
-    return protocol.mobileIncoming({
-      serial: m.serial, body: m.body, x: m.x, y: m.y, z: m.z,
-      direction: m.direction, hue: m.hue,
-      flags: m.flags, notoriety: noto, equipment,
-    });
-  },
+  mobileMovingPacket: protocol.mobileMoving,
+  movementPackets: (mob) => npcMovementPackets(world, query, mob),
   healthUpdatePacket: (m) => protocol.healthUpdate({
     serial: m.serial,
     current: m.hp ?? m.hpMax ?? 1,

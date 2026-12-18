@@ -191,12 +191,31 @@ export class World {
     this.spatial = new TypedSpatialRegistry();
     this._spatialTypesByItem.clear();
     this._groundItemCount = 0;
+    // Loaders can insert items directly. Establish complete parent coverage
+    // in the same boot pass, including the world with no worn items.
+    const parents = this._childrenByParent ??= new Map();
+    parents.clear();
     for (const item of this.items.values()) {
       if (!item.parent) this._groundItemCount++;
+      if (item.parent != null) {
+        let bucket = parents.get(item.parent);
+        if (!bucket) parents.set(item.parent, bucket = new Set());
+        bucket.add(item.serial);
+      }
       this.syncSpatialItem(item);
     }
+    this._inventoryIndex = { items: this.items, parents, count: this.items.size, buckets: parents.size };
     this._sectorIndexAuthoritative = true;
     return this.spatial.validate();
+  }
+
+  // Undefined keeps the legacy fixture behaviour (use a bucket if present).
+  // A mismatch after boot means raw writes may also have bypassed existing
+  // buckets. In that case even a positive lookup needs the compatibility walk.
+  parentIndexComplete() {
+    const index = this._inventoryIndex;
+    return index && index.items === this.items && index.parents === this._childrenByParent
+      && index.count === this.items.size && index.buckets === this._childrenByParent.size;
   }
 
   syncSpatialItem(item) {
@@ -507,9 +526,10 @@ export class World {
     // serial that no longer exists.
     // An empty bucket is a normal leaf. Falling back to a full scan for
     // every leaf made despawning an equipped NPC O(world size × inventory).
-    const childrenByParent = this._childrenByParent ?? new Map();
-    if (!this._childrenByParent) {
+    let childrenByParent = this._childrenByParent;
+    if (!childrenByParent || this.parentIndexComplete() === false) {
       // Legacy fixtures can populate world.items directly without an index.
+      childrenByParent = new Map();
       for (const item of this.items.values()) {
         if (item.parent == null) continue;
         let children = childrenByParent.get(item.parent);

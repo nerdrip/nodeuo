@@ -50,6 +50,10 @@ import {
 } from './handlers/nodeuo-modern.js';
 import { ConnectionBandwidthBudget, nodeUOTrafficClass } from './connection-bandwidth.js';
 import { classicPacketForClient } from './classic-packet-compatibility.js';
+import { crowdedView, flushClassicMoves, queueClassicMove } from './crowd-movement.js';
+import { combatFrameCost, enqueueCombatFrame, flushCombatFrames } from './combat-frames.js';
+
+const combatEncoding = Symbol('combatEncoding');
 
 const safeLog = (value, fallbackValue) => String(value ?? fallbackValue)
   .replace(/[\u0000-\u001f\u007f]/g, '?').slice(0, 160);
@@ -144,6 +148,21 @@ export const Stage = Object.freeze({
   CharList: 'charList',
   InWorld: 'inWorld',
 });
+
+// Owned by one broadcast. Compare the adapted bytes, since both client
+// versions and mutable packet views can change between recipients.
+const compressedBatch = Symbol('compressedBatch');
+const rawBatch = Symbol('rawBatch');
+function matchesBatch(rows, bytes, snapshot) {
+  if (bytes !== snapshot.length) return false;
+  let offset = 0;
+  for (const packet of rows) {
+    for (let i = 0; i < packet.length; i++) {
+      if (packet[i] !== snapshot[offset++]) return false;
+    }
+  }
+  return true;
+}
 
 const peerOpened = channel('nodeuo.net.peer-opened');
 export class NetState {
@@ -464,8 +483,13 @@ export class NetState {
    *
    * @param {Uint8Array} packet
    */
-  send(packet, { priority = 'normal', coalesceKey = null, draining = false } = {}) {
+  send(packet, { priority = 'normal', coalesceKey = null, draining = false, crowdMove = false } = {}) {
     if (this._closed || this.ws.readyState !== 1 /* OPEN */) return;
+    if (this._combatFrames) flushCombatFrames(this);
+    if (!crowdMove && this._classicMoves) {
+      flushClassicMoves(this);
+      if (this._closed || this.ws.readyState !== 1) return;
+    }
     const pending = Number(this.ws.bufferedAmount) || 0;
     if (pending > this.backpressureLimits.hard) {
       console.warn(`[net#${this.id}] slow client buffered ${pending}B → closing`);
@@ -492,6 +516,7 @@ export class NetState {
       return;
     }
     if (cosmeticKey != null && this._deferredCosmetic.delete(cosmeticKey)) this.backpressureStats.superseded++;
+    if (crowdMove && queueClassicMove(this, packet)) return;
     if (packet[0] === 0x1d || packet[0] === 0x78
         || (packet[0] === 0x77 && cosmeticKey == null && !draining)) classicBoundary(this, packet);
     packet = classicPacketForClient(this, packet);
@@ -506,7 +531,6 @@ export class NetState {
     if (packet[0] === 0x78 && this.nodeUOJsonTransport) queueAppearance(this, packet);
     diagnostics.recordPacketReplay('tx', packet, this);
     diagnostics.packet('tx', packet[0], payload.length, 0, false, this);
-    diagnostics.connectionUpdated(this);
   }
 
   sendCosmetic(packet, coalesceKey = null) {
@@ -515,7 +539,7 @@ export class NetState {
 
   /** Send one NodeUO v2 text envelope. This never writes to raw TCP and never
    * puts private bytes inside the UO opcode stream. */
-  sendNodeUOMessage(message, { allowBeforeNegotiation = false, deferredSince } = {}) {
+  sendNodeUOMessage(message, { allowBeforeNegotiation = false, deferredSince, combatFrame } = {}) {
     if (!this.nodeUOJsonTransport || this._closed || this.ws.readyState !== 1) return false;
     if (!allowBeforeNegotiation && !this.nodeUOProtocol) return false;
     if (!allowBeforeNegotiation && message?.feature !== 'protocol.session'
@@ -525,21 +549,34 @@ export class NetState {
       this.nodeUOJsonStats.expired++;
       return this._recordNodeUOCost(message?.feature, 0, costStarted, 'rejected', false);
     }
-    let text;
-    try { text = serializeNodeUOMessage(message); }
-    catch (error) {
+    // Only the immutable damage envelope is shared. Transport decisions,
+    // accounting and rejection fallbacks still run for every connection.
+    const shared = combatFrame && combatFrame.message === message ? combatFrame : null;
+    const batch = shared && this.supportsNodeUO('protocol.batch');
+    if (!batch && this._combatFrames) flushCombatFrames(this);
+    let text, bytes;
+    try {
+      const encoded = shared?.[combatEncoding];
+      if (encoded) {
+        ({ text, bytes } = encoded);
+      } else {
+        text = serializeNodeUOMessage(message);
+        bytes = Buffer.byteLength(text);
+        if (shared) shared[combatEncoding] = { text, bytes };
+      }
+    } catch (error) {
       this.nodeUOJsonStats.rejected++;
       if (this.ctx.config?.logPackets) console.warn(`[net#${this.id}] NodeUO JSON rejected: ${error.message}`);
       return this._recordNodeUOCost(message?.feature, 0, costStarted, 'rejected', false);
     }
-    const pending = Number(this.ws.bufferedAmount) || 0;
-    if (pending + Buffer.byteLength(text) > this.backpressureLimits.hard) {
+    const textBytes = batch ? combatFrameCost(this, bytes) : bytes;
+    const pending = (Number(this.ws.bufferedAmount) || 0) + (this._combatFrames?.bytes ?? 0);
+    if (pending + textBytes > this.backpressureLimits.hard) {
       this.close('NodeUO send queue overflow');
-      return this._recordNodeUOCost(message?.feature, Buffer.byteLength(text), costStarted, 'dropped', false);
+      return this._recordNodeUOCost(message?.feature, textBytes, costStarted, 'dropped', false);
     }
     const delivery = message.delivery ?? NodeUODelivery.Reliable;
     const priority = message.priority ?? NodeUOPriority.Normal;
-    const textBytes = Buffer.byteLength(text);
     const trafficClass = nodeUOTrafficClass(message);
     if (delivery === NodeUODelivery.Reliable && priority !== NodeUOPriority.Critical
         && this._nodeUOJsonReliableHead < this._nodeUOJsonReliableQueue.length) {
@@ -576,6 +613,10 @@ export class NetState {
     }
     if (delivery === NodeUODelivery.Latest && this._nodeUOJsonDeferred.size
         && this._nodeUOJsonDeferred.delete(replacementKey(message))) this.backpressureStats.superseded++;
+    if (batch) {
+      enqueueCombatFrame(this, text, textBytes);
+      return this._recordNodeUOCost(message.feature, textBytes, costStarted, 'handled', true);
+    }
     const sent = this._writeNodeUOText(text, textBytes, 1);
     return this._recordNodeUOCost(message.feature, textBytes, costStarted, sent ? 'handled' : 'dropped', sent);
   }
@@ -590,6 +631,7 @@ export class NetState {
   /** Send a bounded group in one JSON text frame. Every member remains an
    * independently versioned/validated envelope. */
   sendNodeUOBatch(messages) {
+    if (this._combatFrames) flushCombatFrames(this);
     if (!this.nodeUOJsonTransport || !this.nodeUOProtocol || this._closed
         || this.ws.readyState !== 1 || !this.supportsNodeUO('protocol.batch')) return false;
     const active = (messages ?? []).filter((message) => !isNodeUOMessageExpired(message)
@@ -647,13 +689,13 @@ export class NetState {
   }
 
   _writeNodeUOText(text, bytes, count = 1) {
+    if (this._combatFrames) flushCombatFrames(this);
     if (this._closed || this.ws.readyState !== 1) return false;
     this.ws.send(text, { binary: false, compress: text.length > 1024 });
     this.nodeUOJsonStats.sent += count;
     this.nodeUOJsonStats.framesSent++;
     if (count > 1) this.nodeUOJsonStats.batchedMessages += count;
     this.nodeUOJsonStats.bytesSent += bytes;
-    diagnostics.connectionUpdated(this);
     return true;
   }
 
@@ -753,15 +795,22 @@ export class NetState {
   }
 
   /** Encode several already-built UO packets into one transport write. Packet
-   * boundaries remain in the UO byte stream; only WS/syscall overhead changes. */
-  sendBatch(packets, draining = false) {
-    let rows = (packets ?? []).filter((packet) => packet?.length);
-    if (rows.length === 0) return false;
+   * boundaries remain in the UO byte stream. Pass the same fresh emission
+   * object to recipients of one broadcast to reuse identical wire bytes. */
+  sendBatch(packets, draining = false, emission = null) {
+    if (this._classicMoves) flushClassicMoves(this);
+    if (this._combatFrames) flushCombatFrames(this);
+    const rows = [];
+    for (const packet of packets ?? []) if (packet?.length) rows.push(packet);
+    if (!rows.length) return false;
     if (rows.length === 1) { this.send(rows[0], { draining }); return true; }
     if (this._closed || this.ws.readyState !== 1) return false;
-    rows = rows.map((packet) => classicPacketForClient(this, packet));
+    let bytes = 0;
+    for (let i = 0; i < rows.length; i++) {
+      rows[i] = classicPacketForClient(this, rows[i]);
+      bytes += rows[i].length;
+    }
     const pending = Number(this.ws.bufferedAmount) || 0;
-    const bytes = rows.reduce((sum, packet) => sum + packet.length, 0);
     if (pending + bytes > this.backpressureLimits.hard) {
       this.close('send queue overflow');
       return false;
@@ -773,10 +822,16 @@ export class NetState {
       // framing remains byte-for-byte identical and Buffer.concat disappears.
       this.ws.sendBatch(rows);
     } else {
-      const joined = Buffer.concat(
-        rows.map((packet) => Buffer.from(packet.buffer, packet.byteOffset, packet.byteLength)), bytes,
-      );
-      const payload = useHuffman ? huffmanCompress(joined) : joined;
+      const key = useHuffman ? compressedBatch : rawBatch;
+      const cached = emission?.[key];
+      let payload;
+      if (cached && matchesBatch(rows, bytes, cached.snapshot)) {
+        payload = cached.payload;
+      } else {
+        const joined = Buffer.concat(rows, bytes);
+        payload = useHuffman ? huffmanCompress(joined) : joined;
+        if (emission) emission[key] = { snapshot: joined, payload };
+      }
       this.ws.send(payload, { binary: true, compress: false });
     }
     for (const packet of rows) {
@@ -784,7 +839,6 @@ export class NetState {
       diagnostics.recordPacketReplay('tx', packet, this);
       diagnostics.packet('tx', packet[0], packet.length, 0, false, this);
     }
-    diagnostics.connectionUpdated(this);
     return true;
   }
 
@@ -807,7 +861,10 @@ export class NetState {
       return false;
     }
     rememberDelta(this, serial, Number(fieldMask) >>> 0, key, signature);
-    this.sendCosmetic(packet, `entity:${key}`);
+    const crowdMove = !this.nodeUOJsonTransport && this.stage === Stage.InWorld && !this.ctx.config.logPackets
+      && fieldMask === 1 && packet[0] === 0x77 && packet.length === 17 && serial !== this.mobile?.serial
+      && crowdedView(this) && this._visibleMobiles.has(serial);
+    this.send(packet, { priority: 'cosmetic', coalesceKey: `entity:${key}`, crowdMove });
     return true;
   }
 
@@ -863,6 +920,12 @@ export class NetState {
   close(reason) {
     if (this._closing || this._cleanupDone) return;
     this._closing = true;
+    if (this._classicMoves) {
+      try { flushClassicMoves(this); } catch { /* broken transport */ }
+    }
+    if (this._combatFrames) {
+      try { flushCombatFrames(this); } catch { /* broken transport */ }
+    }
     this._closed = true;
     try { this.ws.close(1000, reason); } catch { /* ignore */ }
     // WebSocket 'close' can be delayed (or never arrive for a broken
@@ -1028,6 +1091,11 @@ export class NetState {
   _onClose() {
     if (this._cleanupDone) return;
     this._cleanupDone = true;
+    if (this._classicMoves) flushClassicMoves(this, true);
+    if (this._combatFrames) {
+      this.nodeUOJsonStats.dropped += this._combatFrames.rows.length;
+      this._combatFrames = null;
+    }
     entryClosed(this);
     this._classicMenus?.clear();
     this._classicTips = null;

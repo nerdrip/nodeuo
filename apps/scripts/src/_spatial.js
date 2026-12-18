@@ -7,21 +7,12 @@ function worldOf(apiOrWorld) {
 
 function apiOf(apiOrWorld) {
   const world = worldOf(apiOrWorld);
-  if (apiOrWorld?.world || apiOrWorld?.game || apiOrWorld?.query) {
-    return {
-      ...apiOrWorld,
-      game: apiOrWorld.game ?? world?._scriptGame,
-      query: apiOrWorld.query ?? world?._scriptQuery,
-    };
-  }
-  if (world?._scriptGame || world?._scriptQuery) {
-    return {
-      world,
-      game: world._scriptGame,
-      query: world._scriptQuery,
-    };
-  }
-  return null;
+  // A spell may ask once per target. Never enumerate unrelated script
+  // capabilities (including getters) to resolve these two facades.
+  return {
+    game: apiOrWorld?.game ?? world?._scriptGame,
+    query: apiOrWorld?.query ?? world?._scriptQuery,
+  };
 }
 
 export function inRange(a, b, range = UPDATE_RANGE) {

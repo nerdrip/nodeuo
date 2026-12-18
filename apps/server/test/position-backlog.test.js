@@ -40,6 +40,29 @@ function fixture(count) {
 }
 
 describe('bounded position recovery', () => {
+  it('coalesces crowded movement before subscription while delivering vitals and removals immediately', () => {
+    const { state, world, sent, q } = fixture(48);
+    state.ws.bufferedAmount = 0;
+    vi.advanceTimersByTime(50);
+    expect(sent).toHaveLength(1);
+    const update = (serial, mask = NodeUOWorldField.Position) =>
+      trySendNodeUOEntityBatch(state, [{ serial, mask }]);
+    for (let i = 1; i < 48; i++) update(i);
+    world.mobiles.get(1).x = 21;
+    update(1);
+    update(1, NodeUOWorldField.Vitals);
+    trySendNodeUOEntityRemoved(state, 2);
+    state._visibleMobiles.delete(3);
+    expect(sent).toHaveLength(3);
+    expect(sent[1].payload.entities[0].components.vitals).toBeDefined();
+    expect(sent[2].payload.entities[0].removed).toBe(true);
+    vi.advanceTimersByTime(34);
+    expect(sent).toHaveLength(4);
+    expect(sent[3].payload.entities.map(e => e.serial)).toEqual([1, ...Array.from({ length: 44 }, (_, i) => 4 + i)]);
+    expect(sent[3].payload.entities[0].components.position.x).toBe(21);
+    expect(q.active).toBe(false);
+  });
+
   it('keeps actors distinct when the bandwidth governor defers a frame on an empty socket', () => {
     const { state, world, sent, q } = fixture(2);
     state.ws.bufferedAmount = 0;

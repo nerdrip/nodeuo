@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { NetState } from '../src/net/net-state.js';
+import { NetState, Stage } from '../src/net/net-state.js';
 import {
   LatestQueue,
   outboundSnapshot,
@@ -37,6 +37,75 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('transport recovery', () => {
+  it('keeps every Classic crowd step and flushes before a personal ACK, removal or timeout', () => {
+    const { s, calls } = viewer();
+    s.stage = Stage.InWorld;
+    s.mobile = { serial: 1 };
+    s._visibleMobiles = new Set(Array.from({ length: 23 }, (_, i) => i + 2));
+    s.sendEntityDelta(7, 1, motion(7, 1));
+    expect(calls()).toHaveLength(1);
+    s._visibleMobiles.add(25);
+    s.sendEntityDelta(8, 1, motion(8, 1));
+    expect(calls()).toHaveLength(2);
+    s.ws.send.mockClear();
+    s.sendEntityDelta(1, 1, motion(1, 1));
+    const step = motion(7, 2);
+    s.sendEntityDelta(7, 1, step);
+    step[6] = 4;
+    s.sendEntityDelta(7, 1, step);
+    s.sendEntityDelta(8, 1, motion(8, 5));
+    vi.advanceTimersByTime(24);
+    expect(calls()).toHaveLength(1);
+    const ack = new Uint8Array([0x22, 1, 1]);
+    s.send(ack);
+    expect(calls()[1]).toEqual(Buffer.concat([motion(7, 2), motion(7, 4), motion(8, 5)]));
+    expect(calls()[2]).toBe(ack);
+    s.sendEntityDelta(7, 1, motion(7, 6));
+    s.sendRemove(7);
+    expect(calls().slice(-2).map(p => p[0])).toEqual([0x77, 0x1d]);
+    s.sendEntityDelta(8, 1, motion(8, 7));
+    vi.advanceTimersByTime(25);
+    expect(calls()).toHaveLength(6);
+    expect(calls().at(-1)).toEqual(motion(8, 7));
+  });
+
+  it('bounds Classic bursts and never queues the player or bypasses existing pressure limits', () => {
+    const { s, calls, hold, free } = viewer();
+    s.stage = Stage.InWorld;
+    s.mobile = { serial: 1 };
+    s._visibleMobiles = new Set(Array.from({ length: 48 }, (_, i) => i + 1));
+    s.sendEntityDelta(1, 1, motion(1, 1));
+    expect(calls()).toHaveLength(1);
+    s.sendEntityDelta(34, 1, motion(34, 2));
+    expect(calls()).toHaveLength(2);
+    for (let id = 2; id < 34; id++) s.sendEntityDelta(id, 1, motion(id, 2));
+    expect(calls()[2]).toHaveLength(32 * 17);
+    hold();
+    s.sendEntityDelta(8, 1, motion(8, 3));
+    s.sendEntityDelta(8, 1, motion(8, 4));
+    expect(s._deferredCosmetic.size).toBe(1);
+    free();
+    vi.advanceTimersByTime(25);
+    expect(calls()[3]).toEqual(motion(8, 4));
+    s.sendEntityDelta(8, 1, motion(8, 5));
+    s.sendEntityDelta(8, 1, motion(8, 6));
+    s.ws.emit('close');
+    vi.advanceTimersByTime(50);
+    expect(calls()).toHaveLength(5);
+  });
+
+  it('stops writing when a queued movement burst crosses the hard limit during an ACK', () => {
+    const { s, ws, calls } = viewer();
+    s.stage = Stage.InWorld;
+    s._visibleMobiles = new Set(Array.from({ length: 24 }, (_, i) => i + 2));
+    for (let id = 2; id <= 4; id++) s.sendEntityDelta(id, 1, motion(id, 1));
+    expect(calls()).toHaveLength(1);
+    ws.bufferedAmount = s.backpressureLimits.hard - 10;
+    s.send(new Uint8Array([0x22, 1, 1]));
+    expect(s._closed).toBe(true);
+    expect(calls()).toHaveLength(1);
+  });
+
   it('cancels every queued mask when one actor leaves and accepts re-entry at the same position', () => {
     const { s, calls, hold, free } = viewer();
     hold();

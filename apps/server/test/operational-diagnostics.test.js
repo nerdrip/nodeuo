@@ -23,6 +23,23 @@ describe('operational diagnostics', () => {
     expect(JSON.stringify(after)).not.toContain('payload');
   });
 
+  it('reads current peer telemetry on inspection without enumerating features for every packet', () => {
+    let reads = 0;
+    const state = { id: 987656, ws: { bufferedAmount: 0 }, get nodeUOFeatures() {
+      reads++;
+      return new Map([['combat.timeline', 1]]);
+    } };
+    connectionOpened(state);
+    try {
+      for (let i = 0; i < 32; i++) packet('tx', 0x77, 17, 0, false, state);
+      expect(reads).toBe(0);
+      state.ws.bufferedAmount = 800;
+      const entry = compatibilitySnapshot().sessions.find(s => s.id === state.id);
+      expect(entry).toMatchObject({ txPackets: 32, txBytes: 544, pendingBytes: 800, features: { 'combat.timeline': 1 } });
+      expect(entry).not.toHaveProperty('owner');
+    } finally { connectionClosed(state); }
+  });
+
   it('counts only unsent frames after a partial reliable drain', () => {
     const state = {
       id: 987655, nodeUOJsonStats: {}, _nodeUOJsonReliableQueue: [undefined, undefined, { bytes: 42 }],

@@ -49,22 +49,22 @@ export const HUFFMAN_TABLE = Object.freeze([
 
 // Index of the terminator entry inside the flat table.
 const TERMINATOR_INDEX = 0x200; // == 256 * 2
+const MAX_CODE_BITS = Math.max(...HUFFMAN_TABLE.filter((_, i) => i % 2 === 0));
 
 /**
  * Huffman-compress `input` into a new Uint8Array.
  *
- * The caller is responsible for ensuring `input.length` does not exceed the
- * worst-case compression buffer (64 KiB - terminal bits) / 2 bits per byte.
- * Oversized inputs return an empty array, matching ServUO's `length = 0`
+ * The stream ends with a byte-aligned terminator. Encoded output above
+ * the 64 KiB limit returns an empty array, matching ServUO's `length = 0`
  * overflow contract.
  *
  * @param {Uint8Array} input raw payload (server -> client)
  * @returns {Uint8Array} compressed bytes, or zero-length on overflow
  */
 export function huffmanCompress(input) {
-  // ServUO caps the output at exactly 64 KiB; any packet compressing to more
-  // than that is considered an error and produces length = 0.
-  const MAX_OUT = 0x10000;
+  // Queued socket writes retain the whole backing store of the returned view.
+  const bits = input.length * MAX_CODE_BITS + HUFFMAN_TABLE[TERMINATOR_INDEX];
+  const MAX_OUT = Math.min(0x10000, Math.ceil(bits / 8));
   const output = new Uint8Array(MAX_OUT);
   const table = HUFFMAN_TABLE;
 

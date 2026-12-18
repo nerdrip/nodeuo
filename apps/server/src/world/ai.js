@@ -72,6 +72,7 @@ export class AIScheduler {
    * @param {import('./world.js').World} world
    * @param {Object} deps
    * @param {(mob: import('./world.js').Mobile) => Uint8Array} deps.mobileMovingPacket   build 0x77 for mob
+   * @param {(mob: object) => (viewer: object) => { moving: Uint8Array, incoming: () => Uint8Array }} [deps.movementPackets]
    * @param {(serial: number) => Uint8Array} [deps.removeEntityPacket]
    * @param {(sender: import('./world.js').Mobile, text: string, hue: number) => Uint8Array} deps.unicodeSpeechPacket
    */
@@ -772,11 +773,6 @@ export class AIScheduler {
   }
 
   _broadcastMove(mob) {
-    // Per-viewer notoriety — each observer may see a different colour
-    // (party-mate vs faction enemy vs murderer). Build a fresh packet
-    // per observer when the deps support it; fall back to the shared
-    // one-byte form for older callers.
-    //
     // Audit 2026-05-19 #9 — when this mob just stepped INTO a viewer's
     // 18-tile window, the viewer's `_visibleMobiles` set won't contain
     // its serial yet (`streamVisibilityDelta` only runs on player
@@ -787,7 +783,7 @@ export class AIScheduler {
     const mobSerial = mob.serial >>> 0;
     const seedIncoming = this.deps.mobileIncomingPacketFor;
     const seedHealth   = this.deps.healthUpdatePacket;
-    let removePacket, sharedMove, health;
+    let removePacket, sharedMove, health, packetsFor;
     const previous = mob._lastAiMoveFrom ?? this._lastBroadcastPositions.get(mobSerial);
     mob._lastAiMoveFrom = null;
     this._lastBroadcastPositions.set(mobSerial, {
@@ -799,16 +795,19 @@ export class AIScheduler {
     });
     visitMovementViewers(this.world, mob, previous, (other) => {
       const state = other.client;
-      if (seedIncoming && state._visibleMobiles && !state._visibleMobiles.has(mobSerial)) {
-        try { state.send(seedIncoming(mob, other)); } catch { /* disconnected viewer */ }
+      // Allocate variants only after the first viewer passes the visibility gates.
+      if (!packetsFor && this.deps.movementPackets) packetsFor = this.deps.movementPackets(mob);
+      const variant = packetsFor?.(other);
+      if ((variant || seedIncoming) && state._visibleMobiles && !state._visibleMobiles.has(mobSerial)) {
+        try { state.send(variant ? variant.incoming() : seedIncoming(mob, other)); } catch { /* disconnected viewer */ }
         if (seedHealth) {
           try { state.send(health ??= seedHealth(mob)); } catch { /* disconnected viewer */ }
         }
         state._visibleMobiles.add(mobSerial);
       }
-      const packet = this.deps.mobileMovingPacketFor
+      const packet = variant?.moving ?? (this.deps.mobileMovingPacketFor
         ? this.deps.mobileMovingPacketFor(mob, other)
-        : (sharedMove ??= this.deps.mobileMovingPacket(mob));
+        : (sharedMove ??= this.deps.mobileMovingPacket(mob)));
       if (typeof state.sendEntityDelta === 'function') state.sendEntityDelta(mobSerial, 1, packet);
       else state.send(packet);
     }, (other) => {

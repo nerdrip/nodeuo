@@ -11,27 +11,17 @@ function worldOf(apiOrWorld) {
 
 function apiOf(apiOrWorld) {
   const world = worldOf(apiOrWorld);
-  if (apiOrWorld?.world || apiOrWorld?.game || apiOrWorld?.query) {
-    return {
-      ...apiOrWorld,
-      world,
-      game: apiOrWorld.game ?? world?._scriptGame,
-      query: apiOrWorld.query ?? world?._scriptQuery,
-    };
-  }
-  if (world?._scriptGame || world?._scriptQuery) {
-    return {
-      world,
-      game: world._scriptGame,
-      query: world._scriptQuery,
-    };
-  }
-  return { world };
+  return {
+    world,
+    game: apiOrWorld?.game ?? world?._scriptGame,
+    query: apiOrWorld?.query ?? world?._scriptQuery,
+  };
 }
 
 export function hasChildren(apiOrWorld, parentOrSerial) {
-  const index = worldOf(apiOrWorld)?._childrenByParent;
-  if (index?.get) return !!index.get(serialOf(parentOrSerial))?.size;
+  const world = worldOf(apiOrWorld);
+  const index = world?._childrenByParent;
+  if (index?.get && world.parentIndexComplete?.() !== false) return !!index.get(serialOf(parentOrSerial))?.size;
   return !childrenOf(apiOrWorld, parentOrSerial).next().done;
 }
 
@@ -47,7 +37,8 @@ export function* childrenOf(apiOrWorld, parentOrSerial) {
     yield* api.query.childrenOf(parent);
     return;
   }
-  const idx = api?.world?._childrenByParent?.get?.(parent);
+  const complete = api.world?.parentIndexComplete?.();
+  const idx = complete !== false && api.world?._childrenByParent?.get?.(parent);
   if (idx) {
     for (const serial of idx) {
       const it = itemBySerial(api, serial);
@@ -55,6 +46,7 @@ export function* childrenOf(apiOrWorld, parentOrSerial) {
     }
     return;
   }
+  if (complete) return;
   if (api?.game?.allItems) {
     for (const it of api.game.allItems()) {
       if ((it.parent >>> 0) === parent) yield it;

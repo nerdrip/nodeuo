@@ -67,6 +67,7 @@ import {
   useItem as useTemplateItem, spawn as spawnTemplate, getTemplate,
 } from '../world/templates.js';
 import * as itemsMod from '../world/items.js';
+import { childrenOf } from '../world/query-api.js';
 import { tryTurnInBod } from '../systems/economy/bods.js';
 import { trackTradeContainer } from '../world/character-inventory.js';
 import { enclosingTrade, tradeProblem, validateTradeCommit } from './trade-session.js';
@@ -173,13 +174,13 @@ import {
   handleUnequipMacro,
 } from './handlers/client-extensions.js';
 import { _findBankRoot, _isInsideBank } from './handlers/bank-containers.js';
+import { broadcastDamage } from './handlers/combat-feedback.js';
 import { createNpcDialogController } from './handlers/npc-dialog.js';
 import { pushCommandCatalogue, pushCommandCatalogueToAll } from './handlers/command-catalogue.js';
 import {
   broadcastNodeUOSemanticAnimation,
   sendNodeUOEvent,
   sendNodeUOFeature,
-  trySendNodeUOCombatDamage,
   trySendNodeUOContainer,
 } from './handlers/nodeuo-modern.js';
 import { cleanupNodeUOFeatureState, handleNodeUOFeatureRequest as handleAdvancedNodeUOFeatureRequest } from './handlers/nodeuo-features.js';
@@ -1956,20 +1957,12 @@ function finishEnterWorld(state, mob) {
   // first login during that window drops the matching gift basket.
   try {
     const gg = state.ctx?.systems?.giftGiving;
-    if (gg?.tryDeliver) {
-      const gift = gg.tryDeliver(state.ctx.world, mob);
+    if (gg?.tryDeliver && world.createItem) {
+      const pack = backpackOf(world, mob);
+      const gift = pack && gg.tryDeliver(world, mob);
       if (gift) {
-        const pack = mob && state.ctx.world.items.values
-          ? Array.from(state.ctx.world.items.values()).find(
-              (it) => it.parent === mob.serial && it.layer === 21,
-            )
-          : null;
-        if (pack && state.ctx.world.createItem) {
-          state.ctx.world.createItem({
-            itemId: 0x09AA, name: gift.gift, parent: pack.serial,
-          });
-          mob.client?.sendSystemMessage?.(`A seasonal gift has been placed in your backpack: ${gift.gift}.`);
-        }
+        world.createItem({ itemId: 0x09AA, name: gift.gift, parent: pack.serial });
+        mob.client?.sendSystemMessage?.(`A seasonal gift has been placed in your backpack: ${gift.gift}.`);
       }
     }
   } catch (e) {
@@ -6404,25 +6397,9 @@ export const combat = {
         }
       }
     }
-    // BUGFIX #55 (PHASE CM): broadcast 0xA1 healthUpdate to nearby
-    // observers as well as the victim — earlier code only sent it to
-    // mob.client, so overhead bars and dragged-out status bars on
-    // other players' screens kept the previous HP value while the
-    // floating "-15" damage number flew up. The result was bars that
-    // updated only on the next combat tick (0x77 mobileMoving carries
-    // body/hue but no HP). Now the bar sync is monotonic with damage.
-    const hp = healthUpdate({
-      serial: mob.serial, current: mob.hp, max: mob.hpMax ?? 50,
+    broadcastDamage(world, {
+      target: mob, source: attacker, amount, damageType: damageTypeName, impact: damageOptions.impact,
     });
-    const dmg = damagePacket({ serial: mob.serial, amount });
-    const feedback = { target: mob, source: attacker, amount, damageType: damageTypeName, impact: damageOptions.impact };
-    for (const c of nearbyClients(world, mob, mob, MAX_UPDATE_RANGE)) {
-      if (!inRange(c, mob, clientUpdateRange(c.client))) continue;
-      if (!trySendNodeUOCombatDamage(c.client, feedback)) {
-        c.client.send(dmg); c.client.send(hp);
-      }
-    }
-    if (mob.client && !trySendNodeUOCombatDamage(mob.client, feedback)) mob.client.send(hp);
     // ServUO `Mobile.OnDamage` calls `Kill()` from inside the Hits
     // setter whenever HP drops to ≤0. We have no setter-driven hook —
     // every call site of `combat.damage` would otherwise need to
@@ -6514,14 +6491,7 @@ export const combat = {
     if (Math.random() < 0.25) {
       const armorLayers = [4, 5, 6, 7, 13, 17, 19, 22, 23, 24]; // pants/shirt/helm/gloves/torso/tunic/arms/robe/skirt/legs
       const candidates = [];
-      // Server parity #12 #3: was full world.items walk per armor-decay
-      // roll (25% per hit). Use reverse parent index.
-      const idx = world._childrenByParent?.get?.(defender.serial);
-      const iter = idx
-        ? Array.from(idx, (s) => world.items.get(s)).filter(Boolean)
-        : (function* () { for (const it of world.items.values()) yield it; })();
-      for (const it of iter) {
-        if (!idx && it.parent !== defender.serial) continue;
+      for (const it of childrenOf(world, defender)) {
         if (it.durability == null) continue;
         if (!armorLayers.includes(it.layer | 0)) continue;
         candidates.push(it);
@@ -6630,56 +6600,18 @@ export const combat = {
             && (mob._movingShotUntil ?? 0) <= now) continue;
         const ammoId = mob._weapon.ammoId ?? 0x0F3F;   // arrow default
         let ammo = null;
-        // Find arrows / bolts. ServUO BaseWeapon.OnSwing pulls ammo
-        // from the wielder's backpack — NOT from worn equipment. Look
-        // up the backpack via reverse index, then walk its children.
-        // Bug-hunt #2 A7 — previously walked only mob's direct
-        // children which misses everything inside the pack.
-        const idx = world._childrenByParent;
+        // Worn quivers take priority over the backpack and never nest.
         let packSerial = null;
         let quiver = null;
-        if (idx) {
-          const set = idx.get(mob.serial);
-          if (set) {
-            for (const s of set) {
-              const it = world.items.get(s);
-              if (!it) continue;
-              if (it.layer === 21 && packSerial == null) packSerial = it.serial;
-              // Audit #35 P3 #15 — ServUO `BaseRanged.OnSwing` consults
-              // the cloak/quiver layer (22) BEFORE the backpack. A
-              // worn quiver loaded with arrows was dead weight; loot
-              // and dragged stacks went to the pack, but the combat
-              // tick never read them.
-              if (it.layer === 22 && (it.tagId === 'elven-quiver'
-                                   || it.tagId === 'quiver-of-infinity')) {
-                quiver = it;
-              }
-            }
-          }
-        } else {
-          for (const it of world.items.values()) {
-            if (it.parent !== mob.serial) continue;
-            if (it.layer === 21 && packSerial == null) packSerial = it.serial;
-            if (it.layer === 22 && (it.tagId === 'elven-quiver'
-                                 || it.tagId === 'quiver-of-infinity')) {
-              quiver = it;
-            }
+        for (const it of childrenOf(world, mob)) {
+          if (it.layer === 21 && packSerial == null) packSerial = it.serial;
+          if (it.layer === 22 && (it.tagId === 'elven-quiver' || it.tagId === 'quiver-of-infinity')) {
+            quiver = it;
           }
         }
-        // Quiver-first ammo pull. Walk its contents (immediate
-        // children only — quivers don't nest).
         if (quiver) {
-          const qset = idx?.get?.(quiver.serial);
-          if (qset) {
-            for (const s of qset) {
-              const it = world.items.get(s);
-              if (it?.itemId === ammoId && (it.amount | 0) > 0) { ammo = it; break; }
-            }
-          } else {
-            for (const it of world.items.values()) {
-              if (it.parent !== quiver.serial) continue;
-              if (it.itemId === ammoId && (it.amount | 0) > 0) { ammo = it; break; }
-            }
+          for (const it of childrenOf(world, quiver)) {
+            if (it.itemId === ammoId && (it.amount | 0) > 0) { ammo = it; break; }
           }
         }
         if (!ammo && packSerial != null) {
@@ -7533,20 +7465,8 @@ function backpackOf(world, mob) {
     if (cached && cached.parent === mob.serial && cached.layer === 21) return cached;
     mob._packSerial = 0;
   }
-  // Reverse parent index walks only worn slots (~10 items).
-  const idx = world._childrenByParent?.get?.(mob.serial);
-  if (idx) {
-    for (const s of idx) {
-      const it = world.items.get(s);
-      if (it?.parent === mob.serial && it.layer === 21) {
-        mob._packSerial = it.serial;
-        return it;
-      }
-    }
-    return null;
-  }
-  for (const it of world.items.values()) {
-    if (it.parent === mob.serial && it.layer === 21) {
+  for (const it of childrenOf(world, mob)) {
+    if (it.layer === 21) {
       mob._packSerial = it.serial;
       return it;
     }

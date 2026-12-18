@@ -4,7 +4,8 @@ import {
   resolveStep as resolveWorldStep,
   resolveStandingZ as resolveWorldStandingZ,
 } from './world/movement.js';
-import { createItem as createWorldItem } from './world/items.js';
+import { createItem as createWorldItem, updateItemParentIndex } from './world/items.js';
+import { childrenOf as worldChildrenOf } from './world/query-api.js';
 
 function serialOf(v) {
   return typeof v === 'number' ? v >>> 0 : v?.serial >>> 0;
@@ -47,20 +48,7 @@ function directSetItemParent(world, item, newParent) {
   if (!item) return null;
   const oldParent = item.parent;
   item.parent = newParent ?? null;
-  const idx = world?._childrenByParent;
-  if (!idx || oldParent === item.parent) return item;
-  if (oldParent != null) {
-    const set = idx.get(oldParent);
-    if (set) {
-      set.delete(item.serial);
-      if (set.size === 0) idx.delete(oldParent);
-    }
-  }
-  if (item.parent != null) {
-    let set = idx.get(item.parent);
-    if (!set) { set = new Set(); idx.set(item.parent, set); }
-    set.add(item.serial);
-  }
+  if (world && oldParent !== item.parent) updateItemParentIndex(world, item, oldParent);
   return item;
 }
 
@@ -366,17 +354,7 @@ export function createScriptGameApi({
       yield* query.childrenOf(parent);
       return;
     }
-    const bucket = world._childrenByParent?.get?.(parent);
-    if (bucket) {
-      for (const serial of bucket) {
-        const it = world.items.get(serial);
-        if (it && it.parent === parent) yield it;
-      }
-      return;
-    }
-    for (const it of world.items.values()) {
-      if (it.parent === parent) yield it;
-    }
+    yield* worldChildrenOf(world, parent);
   }
 
   function* descendantsOf(parentOrSerial) {

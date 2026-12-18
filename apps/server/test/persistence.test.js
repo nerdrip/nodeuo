@@ -5,10 +5,36 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { World } from '../src/world/world.js';
 import { createItem } from '../src/world/items.js';
+import { tryDeliver } from '../src/systems/events/gift-giving.js';
 import { snapshotWorld, restoreWorld, saveWorldSync, loadWorldSync } from '../src/world/persistence.js';
 import { migrateSnapshot, planSnapshotMigration } from '../src/world/persistence-migrations.js';
 
 describe('world persistence', () => {
+  it('keeps seasonal gift claims per character across a SQLite restart and allows next year’s Yule', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodeuo-gift-claims-'));
+    try {
+      const source = new World();
+      const player = source.createMobile({ name: 'Recipient' });
+      const other = source.createMobile({ name: 'Other' });
+      const yule = Date.UTC(2026, 11, 18);
+      const halloween = Date.UTC(2026, 9, 31);
+      expect(tryDeliver(source, player, halloween)?.event).toBe('halloween');
+      expect(tryDeliver(source, player, yule)?.event).toBe('yule');
+      saveWorldSync(source, dir);
+
+      const restored = new World();
+      expect(loadWorldSync(restored, dir)).toBe(true);
+      const recipient = restored.mobiles.get(player.serial);
+      expect(recipient._giftsClaimed).toEqual(new Set(['halloween', 'yule:2026']));
+      expect(tryDeliver(restored, recipient, halloween)).toBeNull();
+      expect(tryDeliver(restored, recipient, yule)).toBeNull();
+      expect(tryDeliver(restored, restored.mobiles.get(other.serial), yule)?.event).toBe('yule');
+      expect(tryDeliver(restored, recipient, Date.UTC(2027, 11, 18))).toMatchObject({ event: 'yule', year: 2027 });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('round-trips CreateWorld and runtime XmlSpawner restoration markers', () => {
     const w1 = new World();
     w1._createWorldDone = true;

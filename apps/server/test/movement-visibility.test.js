@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import { healthUpdate, mobileIncoming, mobileMoving, removeEntity } from '@uo/protocol';
 import { World } from '../src/world/world.js';
 import { AIScheduler } from '../src/world/ai.js';
+import { npcMovementPackets } from '../src/world/ai-movement-packets.js';
+import { createWorldQueryApi } from '../src/world/query-api.js';
 import { nearbyClients, inRange, inWorldLayer } from '../src/world/visibility.js';
 
 function setup() {
@@ -37,6 +40,63 @@ function setup() {
 }
 
 describe('movement visibility', () => {
+  it('shares NPC packets only for the same step and viewer colour, including pet inheritance', () => {
+    const { world, spawn, player, move } = setup();
+    const mob = spawn(64, 64);
+    const master = spawn(80, 80);
+    mob.controlMaster = master.serial;
+    master.faction = 'blue';
+    Object.assign(mob, { direction: 6, flags: 0x40, hue: 53, notoriety: 3, hp: 17 });
+    const helm = world.createItem({ parent: mob.serial, itemId: 0x140a, layer: 6, hue: 15 });
+    const sword = world.createItem({ parent: mob.serial, itemId: 0x13b9, layer: 1 });
+    world.createItem({ parent: mob.serial, itemId: 0x0eed });
+    const childrenOf = vi.fn(createWorldQueryApi(world).childrenOf);
+    const packets = vi.fn((actor) => npcMovementPackets(world, { childrenOf }, actor));
+    const ai = new AIScheduler(world, {
+      movementPackets: packets,
+      healthUpdatePacket: (m) => healthUpdate({ serial: m.serial, current: m.hp, max: m.hpMax }),
+      removeEntityPacket: removeEntity,
+    });
+    ai._broadcastMove(mob);
+    expect(packets).not.toHaveBeenCalled();
+
+    const viewers = ['blue', 'red', null, 'blue'].map((faction) => {
+      const m = player(66, 66);
+      m.faction = faction;
+      m.client.send = (p) => m.client.packets.push(p);
+      m.client.sendEntityDelta = vi.fn((serial, mask, p) => m.client.send(p));
+      return m;
+    });
+    ai._broadcastMove(mob);
+    expect(childrenOf).toHaveBeenCalledTimes(1);
+    for (const [i, viewer] of viewers.entries()) {
+      const fields = { ...mob, notoriety: [2, 5, 3, 2][i] };
+      expect(viewer.client.packets).toEqual([
+        mobileIncoming({ ...fields, equipment: [helm, sword] }),
+        healthUpdate({ serial: mob.serial, current: 17, max: mob.hpMax }),
+        mobileMoving(fields),
+      ]);
+      expect(viewer.client.sendEntityDelta).toHaveBeenCalledWith(mob.serial, 1, mobileMoving(fields));
+    }
+    const first = viewers[0].client.packets;
+    expect(first[0]).toBe(viewers[3].client.packets[0]);
+    expect(first[2]).toBe(viewers[3].client.packets[2]);
+
+    master.faction = 'red';
+    move(mob, 65, 64);
+    ai._broadcastMove(mob);
+    expect(first[3]).toEqual(mobileMoving({ ...mob, notoriety: 5 }));
+    expect(childrenOf).toHaveBeenCalledTimes(1);
+    mob.hidden = true;
+    ai._broadcastMove(mob);
+    expect(first[4]).toEqual(removeEntity(mob.serial));
+    world.destroyItem(helm.serial);
+    mob.hidden = false;
+    ai._broadcastMove(mob);
+    expect(childrenOf).toHaveBeenCalledTimes(2);
+    expect(first[5]).toEqual(mobileIncoming({ ...mob, notoriety: 5, equipment: [sword] }));
+  });
+
   it('ignores item and NPC churn but rechecks exact range, layers and live sessions', () => {
     const { world, player, spawn, move } = setup();
     const origin = spawn(64, 64);

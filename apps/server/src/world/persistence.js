@@ -426,6 +426,8 @@ const MOBILE_EXT_KEYS = [
   // and the account would log in as the spawned NPC. `resolvePlayerMobile`
   // validates BOTH fields before accepting a binding.
   'isPlayer', 'accountName', 'race', 'spellcraft', 'labWave', 'atelierKey',
+  // Keep the event's original claim keys (e.g. halloween, yule:2026).
+  '_giftsClaimed',
   // Cross-restart activity tokens, completion counts, and earned titles.
   // Live instances are stored once in worldMeta; only personal progression
   // belongs on the mobile row.
@@ -1261,6 +1263,9 @@ export function restoreWorld(world, snap) {
       value: world, writable: true, configurable: true, enumerable: false,
     });
     trackRegenEffects(restoredMob);
+    if (Array.isArray(restoredMob._giftsClaimed)) {
+      restoredMob._giftsClaimed = new Set(restoredMob._giftsClaimed);
+    }
     // Wave 13: re-wrap vendor Maps that copyExtensions flattened to
     // plain objects on save. Without this, `_customerHistory.get` and
     // `_haggledBy.get` on a vendor that survived a save→load throw

@@ -325,12 +325,7 @@ export function createItem(world, data) {
   // (corpse.killMobile, insurance.collectInsuredItems, bank cap check,
   // archery ammo lookup, container weight) can read in O(|children|)
   // instead of walking 110k world.items. Lazy-initialised here.
-  if (item.parent != null) {
-    world._childrenByParent ||= new Map();
-    let set = world._childrenByParent.get(item.parent);
-    if (!set) { set = new Set(); world._childrenByParent.set(item.parent, set); }
-    set.add(serial);
-  }
+  registerItemParent(world, item);
   // Item-history advisory log — best-effort, swallows missing module.
   try {
     _historyMod ??= maybeLoadHistory();
@@ -473,19 +468,48 @@ export function destroyItem(world, serial) {
   world._xmlAttachmentEntities?.delete?.(serial);
   world._corpses?.delete?.(serial);
   world.clearPropertySubject?.(serial);
-  // Reverse parent index — drop this serial from the bucket it lived in
-  // AND drop any children bucket where this serial was the parent
-  // (would otherwise leak a dangling Set keyed by a stale serial).
-  if (it?.parent != null) {
-    const set = world._childrenByParent?.get(it.parent);
-    if (set) {
-      set.delete(serial);
-      if (set.size === 0) world._childrenByParent.delete(it.parent);
-    }
-  }
-  world._childrenByParent?.delete?.(serial);
+  if (it) unregisterItemParent(world, serial, it.parent);
+  // A live child still refers to this serial until moved or destroyed.
+  // Keep the complete index usable for everyone else during that interval.
+  // unregisterItemParent drops the bucket with its last child.
+  if (!world._inventoryIndex) world._childrenByParent?.delete?.(serial);
   if (it) world.events?.emit?.('item:destroyed', { item:it, serial });
   try { _historyMod?.record?.(serial, 'destroy'); } catch { /* ignore */ }
+}
+
+// Count managed items, not just children. This distinguishes an empty
+// bucket from a raw items.set() without walking the shard on every miss.
+function registerItemParent(world, item) {
+  const index = world._inventoryIndex;
+  if (item.parent != null) {
+    const parents = world._childrenByParent ??= new Map();
+    let set = parents.get(item.parent);
+    if (!set) {
+      parents.set(item.parent, set = new Set());
+      if (index) index.buckets++;
+    }
+    set.add(item.serial);
+  }
+  if (index) index.count++;
+}
+
+function unregisterItemParent(world, serial, parent) {
+  const index = world._inventoryIndex;
+  if (parent != null) {
+    const set = world._childrenByParent?.get(parent);
+    if (!set?.delete(serial)) return;
+    if (!set.size) {
+      world._childrenByParent.delete(parent);
+      if (index) index.buckets--;
+    }
+  }
+  if (index) index.count--;
+}
+
+export function updateItemParentIndex(world, item, oldParent) {
+  if (!world._childrenByParent) return;
+  unregisterItemParent(world, item.serial, oldParent);
+  registerItemParent(world, item);
 }
 
 /**
@@ -507,23 +531,15 @@ export function setItemParent(world, item, newParent) {
   world.sectors?.moveItem?.(item);
   world.interest?.mark?.(item.serial, EntityDirty.Parent | EntityDirty.Position, 'item');
   world.syncSpatialItem?.(item);
-  const idx = world._childrenByParent;
-  if (!idx) return;
-  if (oldParent != null) {
-    const set = idx.get(oldParent);
-    if (set) {
-      set.delete(item.serial);
-      if (set.size === 0) idx.delete(oldParent);
-    }
+  if (!world._childrenByParent) return;
+  updateItemParentIndex(world, item, oldParent);
+  if (newParent != null && item._legend && oldParent !== newParent) {
+    world.events?.emit?.('legend:transfer', { item, parent: newParent });
   }
-  if (newParent != null) {
-    let set = idx.get(newParent);
-    if (!set) { set = new Set(); idx.set(newParent, set); }
-    set.add(item.serial);
-    if (item._legend && oldParent !== newParent) {
-      world.events?.emit?.('legend:transfer', { item, parent: newParent });
-    }
-  }
+}
+
+function availableChildIndex(world) {
+  return world.parentIndexComplete?.() === false ? null : world._childrenByParent;
 }
 
 /**
@@ -534,7 +550,7 @@ export function setItemParent(world, item, newParent) {
  * against stale entries persistence might leave behind.
  */
 export function* childrenOf(world, parentSerial) {
-  const idx = world._childrenByParent;
+  const idx = availableChildIndex(world);
   if (idx) {
     const set = idx.get(parentSerial);
     if (!set) return;
@@ -559,7 +575,7 @@ export function* containerChildren(world, containerSerial) {
   // Reverse parent index — walks ~|children| instead of all 110k items.
   // Hot path: corpse decay, vendor stock, trade transfer, BOD crafting,
   // stealing, container deserialize.
-  const idx = world._childrenByParent;
+  const idx = availableChildIndex(world);
   if (idx) {
     const set = idx.get(containerSerial);
     if (!set) return;
@@ -588,7 +604,7 @@ export function* containerChildren(world, containerSerial) {
 export function* containerChildrenRecursive(world, containerSerial) {
   const seen = new Set([containerSerial >>> 0]);
   const stack = [containerSerial >>> 0];
-  const idx = world._childrenByParent;
+  const idx = availableChildIndex(world);
   while (stack.length) {
     const cur = stack.pop();
     if (idx) {
