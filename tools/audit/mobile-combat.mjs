@@ -16,7 +16,19 @@ async function observe({ group, packet }) {
   const live = sp => actor.container.visible && actor.container.renderable && actor.container.alpha > 0
     && sp?.visible && sp.renderable && sp.alpha > 0
     && sp.parent === actor.container && !sp.destroyed && sp.texture && !sp.texture.destroyed && !sp.texture.source.destroyed;
-  const layers = WORN_LAYERS.filter(layer => player.equipment.has(layer) && !(actor._coveredLayers & (1 << layer)));
+  // As the fighting stance streams in, a late outer layer can cover
+  // another garment. Capture the expected outfit only once it has settled.
+  const exposed = () => WORN_LAYERS.filter(layer => player.equipment.has(layer) && !(actor._coveredLayers & (1 << layer)));
+  const idle = () => player.offsetEndAt <= performance.now() && anim.action === 'idle'
+    && anim._currentTex === actor._sprite?.texture && live(actor._sprite)
+    && exposed().every(layer => {
+      const sp = actor._equipSprites.get(layer);
+      return live(sp) && sp._uoMobileItem === player.equipment.get(layer).itemId;
+    });
+  const deadline = performance.now() + 5000;
+  while (!idle() && performance.now() < deadline) await next();
+  if (!idle()) throw Error('Expected dressed player at rest before group ' + group);
+  const layers = exposed();
   const tracks = [0, ...layers].map(layer => ({
     layer, item: player.equipment.get(layer)?.itemId, frames: new Set(), pages: new Set(),
     compact: 0, strip: 0, native: 0, missing: 0, cachedFrames: 0,
@@ -26,11 +38,6 @@ async function observe({ group, packet }) {
     const sp = actor._equipSprites.get(track.layer);
     return sp?._uoMobileItem === track.item ? sp : null;
   }
-  const idle = () => player.offsetEndAt <= performance.now() && anim.action === 'idle'
-    && anim._currentTex === actor._sprite?.texture && tracks.every(track => live(sprite(track)));
-  const deadline = performance.now() + 5000;
-  while (!idle() && performance.now() < deadline) await next();
-  if (!idle()) throw Error('Expected dressed player at rest before group ' + group);
 
   // The first play may benefit from other groups sharing an atlas page.
   // Measure actual residency instead of assuming every first play is cold.
@@ -68,6 +75,7 @@ async function observe({ group, packet }) {
       const type = info.url?.startsWith('/assets/classic-poses/') ? 'compact' : info.compact ? 'strip' : 'native';
       track[type]++;
       track.pages.add(key);
+      if (!track.frames.size) track.firstCached = cached.has(tex.uid);
       if (!track.frames.has(tex.uid) && cached.has(tex.uid)) track.cachedFrames++;
       track.frames.add(tex.uid);
     }
@@ -101,22 +109,32 @@ async function observe({ group, packet }) {
   };
 }
 
-export async function mobileCombat(page, report) {
+export async function mobileCombat(page, report, prediction = false) {
   assert.equal(report.pack, 'classic');
   const serial = await page.evaluate(() => window.__uo.world.player.serial);
   const actions = [];
-  report.combatPoses = {
-    simulation: 'Local 0x6E packets for the GM Land player. No server combat, damage or spell effects. Natural cache and clock.',
-    actions,
-  };
-  for (const [action, group, frameCount] of [['attack', 9, 7], ['cast', 16, 7], ['hit', 20, 5]]) {
+  const attack = ['attack', 9, 7], cast = ['cast', 16, 7], hit = ['hit', 20, 5];
+  const simulation = 'Local 0x6E packets for the GM Land player. No server combat, damage or spell effects. Natural cache and clock.';
+  let cue;
+  if (prediction) {
+    const probe = await import('./mobile-combat-prediction.mjs');
+    const result = report.combatPrediction = {
+      simulation: simulation + ' Real walk, hover over a pinned Heal shortcut and Tab. Packets sent locally after observed readiness.',
+      signals: [], actions,
+    };
+    result.walk = await probe.peacefulStep(page);
+    cue = spell => probe.cue(page, spell, result.signals);
+  } else report.combatPoses = { simulation, actions };
+  for (const [action, group, frameCount] of prediction ? [cast, attack, hit] : [attack, cast, hit]) {
+    if (prediction && group !== 20) await cue(group === 16);
     const packet = [...playerAnimation({ serial, action: group, frameCount })];
-    for (const pass of ['first', 'repeat']) {
+    for (const pass of prediction ? ['predicted'] : ['first', 'repeat']) {
       const row = { action, pass, frameCount, ...await page.evaluate(observe, { group, packet }) };
       actions.push(row);
       const { tracks, ...summary } = row;
       const sums = keys => Object.fromEntries(keys.map(key => [key, tracks.reduce((n, track) => n + track[key], 0)]));
       console.log('Combat pose', JSON.stringify({ ...summary, layers: tracks.map(t => t.layer),
+        firstCachedLayers: tracks.filter(t => t.firstCached).map(t => t.layer),
         ...sums(['cachedFrames', 'compact', 'strip', 'native']) }));
     }
   }
@@ -132,6 +150,13 @@ export async function mobileCombat(page, report) {
     assert.deepEqual(row.dressedFrames, row.frames, label + ' incomplete poses');
     const expected = Array.from({ length: row.frameCount }, (_, i) => i);
     assert.deepEqual(row.frames, expected.slice(row.pass === 'first' ? row.firstFrame : 0), label + ' frame sequence');
+    if (prediction) {
+      assert.equal(row.waiting, 0, label + ' held the previous pose');
+      for (const t of row.tracks) {
+        assert.deepEqual(t.residentBefore, t.pages, label + ' cold page on layer ' + t.layer);
+        if (t.compact) assert.ok(t.firstCached, label + ' cold first frame on layer ' + t.layer);
+      }
+    }
     for (const track of row.tracks) assert.equal(track.frames, row.frames.length, label + ' frozen layer ' + track.layer);
   }
 }

@@ -109,6 +109,31 @@ async function loadCycleIndex(atlas, id, row, sheets, prefix) {
   } catch { /* Missing shards fall back once per atlas, not once per frame. */ }
 }
 
+// The packer places a complete direction on a single PNG, even when its
+// original rectangles span multiple atlases. Verify that contract before
+// speculating. A visible draw still has its ordinary per-page fallback.
+export async function prepareCombatSheet(manager, body, action, frames, current) {
+  if (!manager._classicPoses) await manager._classicPoseReady;
+  const index = manager._classicCombat?.get(CLASSIC_COMBAT_BANK[action]);
+  if (!index || !current()) return null;
+  const ids = [...new Set(frames.map(frame => frame.page))];
+  const nativeActive = id => {
+    const key = manager._atlasPageKey('mobiles', id);
+    return manager._atlasPages.has(key) || manager._atlasPageLoads.has(key);
+  };
+  if (ids.some(id => !index.shards.has(id) || nativeActive(id))) return null;
+  await Promise.all(ids.map(id => {
+    const row = index.shards.get(id);
+    return row.ready ??= loadCycleIndex(manager.mobilesAtlas, id, row, index.sheets, index.prefix);
+  }));
+  if (!current() || ids.some(nativeActive)) return null;
+  const first = classicPose(manager, body, action, frames.length, frames[0]);
+  if (!first || !frames.every(meta => classicPose(manager, body, action, frames.length, meta)?.page === first.page))
+    return null;
+  const loaded = await manager._loadAtlasPage('poses', first.page, 3);
+  return loaded ? first : null;
+}
+
 // Remove a native page from the caller's queue only when the entire
 // requested part of its cycle is available. A cycle can span multiple
 // native pages, and two shards can both reference the same compact sheet.

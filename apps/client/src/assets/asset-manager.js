@@ -10,12 +10,14 @@ import { fetchJsonVerified } from './asset-fetch.js';
 import { FacetAssets } from './facet-assets.js';
 import { trimClassicAtlases } from './classic-atlas-cache.js';
 import { mobileStrip, prepareMobileStrip } from './classic-mobile-atlas.js';
-import { classicPose, loadClassicPosePage, prepareClassicPoses, usesClassicCycle, warmClassicCycle } from './classic-poses.js';
+import {
+  classicPose, loadClassicPosePage, prepareClassicPoses, prepareCombatSheet, usesClassicCycle, warmClassicCycle,
+} from './classic-poses.js';
 import { applyAssetOverrideManifest, loadCustomMobileFrame, loadGraphicOverride } from './asset-overrides.js';
 import { canPrepareGfxV2Image, graphicsVersion, disposeGfxV2Texture, trimOriginalTextures } from './gfxv2.js';
 import { leafRoofPlacement } from './originals-roof-placements.js';
 import { BODY_FALLBACK, genericMobileBody, idleAction, resolvedMobileBody } from './mobile-atlas.js';
-import { animationAction } from '@uo/protocol/animation';
+import { animationAction, CLASSIC_COMBAT_BANK } from '@uo/protocol/animation';
 import { equipmentAnimationBody, resolveEquipmentConversion } from './equipment-art.js';
 import { originalCreatureDefinitionKey, originalTribalPaintReferenceBody } from './originals-creature-animations.js';
 import { loadOriginalCreature } from './originals-creature-stream.js';
@@ -1863,6 +1865,47 @@ class AssetManager extends FacetAssets {
     if (!pages.size && revision === this.mobileRevision && this.graphicsVersion === 'classic') {
       this.mobileFrameTextureSync(body, action, direction, 0, equipment);
     }
+  }
+
+  // Predict only an exact combat pose on a known body. Never resolve a
+  // missing attack to an idle, another facing or a substitute creature.
+  async prepareClassicCombat(body, group, direction, equipment = false, current) {
+    if (this.graphicsVersion !== 'classic' || !this.mobilesAtlas || this._originalsFromClassic
+        || !Number.isInteger(body) || body < 1 || body > 65535 || this._customMobileBodies.has(body)
+        || !Number.isInteger(group) || group < 0 || group > 255
+        || !Number.isInteger(direction) || direction < 0 || direction > 4) return false;
+    const atlas = this.mobilesAtlas, revision = this.mobileRevision;
+    const active = () => this.mobilesAtlas === atlas && this.mobileRevision === revision
+      && this.graphicsVersion === 'classic' && (!current || current());
+    // A just-equipped weapon can still be waiting on its visible pose's
+    // metadata. Join that request without starting a speculative body load.
+    if (!this.isMobileBodyMetadataReady(body, equipment)) {
+      const pending = this._mobileShardLoads.get(this._mobileShardRow(body)?.file);
+      if (!pending) return false;
+      await pending;
+      if (!active() || !this.isMobileBodyMetadataReady(body, equipment)) return false;
+    }
+    const realBody = resolvedMobileBody(atlas, body);
+    const entry = atlas.bodies?.[realBody];
+    const action = animationAction(entry, group);
+    if (!entry || CLASSIC_COMBAT_BANK[action] == null || !usesClassicCycle(this, realBody, action)) return false;
+    const frames = entry.actions?.[action]?.dirs?.[direction];
+    if (!Array.isArray(frames) || !frames.length) return false;
+    for (const meta of frames) {
+      if (!meta || meta.customFile || !Number.isInteger(meta.page) || mobileStrip(this, realBody, meta)) return false;
+    }
+    if (!active()) return false;
+    const key = mobileFrameCacheKey(realBody, action, direction, 0);
+    const cached = this._mobileTextures.get(key);
+    if (cached) return !!cached.texture && !cached.texture.destroyed;
+    const pose = await prepareCombatSheet(this, realBody, action, frames, active);
+    if (!pose || !active()) return false;
+    const page = this._atlasPages.get(pose.page.key);
+    if (!page || page.destroyed) return false;
+    // A visible request or another wearer may have completed meanwhile.
+    const info = { realBody, meta: frames[0], frameCount: frames.length };
+    const ready = this._mobileTextures.get(key) ?? this._cacheMobileAtlasFrame(info, key, page, pose);
+    return !!ready?.texture && !ready.texture.destroyed;
   }
 
   async _loadMobileFramePage(body, action, count, meta, priority) {

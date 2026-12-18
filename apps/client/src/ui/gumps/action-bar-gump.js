@@ -121,6 +121,7 @@ class ActionSlot extends Control {
       .rect(2, 34 - height, SLOT - 4, 1).fill(JADE);
   }
   onMouseEnter(e) {
+    if (this.spell && !this._cooldown) bus.emit('spell:aim', { id: this.spell.id });
     this._draw(true);
     tooltips.showText(e.global.x, e.global.y, this.spell
       ? `${this.spell.name}\nMana ${this.spell.mana ?? 0}\nKey ${this.index === 9 ? 0 : this.index + 1}` +
@@ -129,7 +130,7 @@ class ActionSlot extends Control {
         ? `${this.action.name || this.action.type}\nKey ${this.index === 9 ? 0 : this.index + 1}\nDrag to move/remove · RMB to clear`
         : 'Drag a spell, active skill or saved macro here. Alt-drag an item from your bag.');
   }
-  onMouseLeave() { this._draw(false); tooltips.hide(); }
+  onMouseLeave() { if (this.spell) bus.emit('spell:aim', null); this._draw(false); tooltips.hide(); }
   onClick(btn = 0) {
     if (btn === 2) { clearActionBarSlot(this.index); return; }
     if (btn !== 0) return;

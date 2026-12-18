@@ -211,12 +211,13 @@ class SpellIcon extends Control {
     super.dispose?.();
   }
   onMouseEnter(e) {
+    if (this.known) bus.emit('spell:aim', { id: this.spell.id });
     this._drawFrame(true);
     const tip = `${this.spell.name}\nMana ${this.spell.mana}` +
       `${this.known ? '' : '\n(not learned)'}`;
     tooltips.showText(e?.global?.x ?? 0, e?.global?.y ?? 0, tip);
   }
-  onMouseLeave() { this._drawFrame(false); tooltips.hide(); }
+  onMouseLeave() { bus.emit('spell:aim', null); this._drawFrame(false); tooltips.hide(); }
   onDoubleClick(btn) {
     if (btn !== 0) return;
     if (!this.known) {

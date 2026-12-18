@@ -37,6 +37,7 @@ import { profile } from '../managers/profile-manager.js';
 import { acquireSprite, releaseSprite, retainTexture, releaseTexture } from './sprite-pool.js';
 import { MobilePreparation, mountBodyFor } from './mobile-preparation.js';
 import { MobileFrameBatch, PENDING_LAYER } from './mobile-frame-batch.js';
+import { CombatPreparation } from './combat-preparation.js';
 import { CreatureEncounters } from './creature-encounters.js';
 import { mountInfoForItem } from '../shared/mount-data.js';
 import { originalTribalPaintReferenceBody } from '../assets/originals-creature-animations.js';
@@ -815,13 +816,13 @@ class MobileSprite {
     if (!transition && (mob.warMode || (action !== Action.Idle && action !== Action.Walk && action !== Action.Run)))
       return false;
     // A cosmetic fidget can start on the tick a hit ends. It can expire
-    // unseen if its outfit never arrives. During a combat one-shot extend
-    // the short grace period only for a download already in flight.
+    // unseen if its outfit never arrives. A swing or a change to combat
+    // stance can wait longer only for a download already in flight.
     this._waitStarted ??= now;
     const elapsed = now - this._waitStarted;
     if (!transition && elapsed >= 64) return false;
     const streamingOnly = transition && action !== Action.Fidget && elapsed >= 100;
-    if (streamingOnly && !this._anim._oneShot) return false;
+    if (streamingOnly && !this._anim._oneShot && !(action === Action.Idle && mob.warMode)) return false;
     if (mountBody && !transition) {
       const group = resolveRenderableGroup(mountBody, action, { run: action === Action.Run }, direction);
       if (!frames.read(mountBody, group, direction, frame)?.texture) return true;
@@ -829,7 +830,7 @@ class MobileSprite {
     if (fitted) return false;
     for (const [layer, item] of mob.equipment) {
       if (layer <= 0 || layer === LAYER_BACKPACK || layer >= LAYER_MOUNT) continue;
-      if (transition && !(this._readyLayers & (1 << layer))) continue;
+      if (transition && !(this._readyLayers & ~this._coveredLayers & (1 << layer))) continue;
       const { animBody } = assets.resolveEquipAnim(mob.body, item.itemId, item.hue);
       if (!animBody) continue;
       if (streamingOnly) {
@@ -1230,6 +1231,7 @@ export class MobileRenderer {
     this.party = new Set();
 
     this.preparation = new MobilePreparation();
+    this.combat = new CombatPreparation(this.sprites);
     this.encounters = new CreatureEncounters();
     this._unsubs = [
       bus.on('mobile:incoming', mob => this.preparation.offer(mob)),
@@ -1321,6 +1323,7 @@ export class MobileRenderer {
     // without changing visible behaviour.
     const player = world.player;
     this.preparation.observe(player);
+    this.combat.observe(player);
     this.encounters.begin(now, lead);
     const px = player ? player.x : 0;
     const py = player ? player.y : 0;
@@ -1431,6 +1434,7 @@ export class MobileRenderer {
 
   destroy() {
     this.preparation.destroy();
+    this.combat.destroy();
     this.encounters.destroy();
     for (const u of this._unsubs) u();
     this._unsubs.length = 0;

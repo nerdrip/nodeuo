@@ -18,7 +18,7 @@ const MAX_NEARBY = 48;
 const MAX_BODY_POSES = 12;
 const MAX_OUTFITS = 4;
 
-function prepareRestPose(mob, direction, poses, outfits) {
+export function mobileAppearance(mob) {
   const body = assets.mobileDefinitionArtBody(mob.body, mob.definitionId);
   const equipment = canRenderWearables(mob.body) ? mob.equipment : null;
   const item = equipment?.get(LAYER_MOUNT)?.itemId;
@@ -32,6 +32,11 @@ function prepareRestPose(mob, direction, poses, outfits) {
     armed: !!(equipment?.has(1) || offhand),
     armed2H: !!(assets.tiledata?.statics?.[offhand?.itemId]?.flags & 2),
   };
+  return { body, equipment, mount, context };
+}
+
+function prepareRestPose(mob, direction, poses, outfits) {
+  const { body, equipment, mount, context } = mobileAppearance(mob);
   const group = resolveRenderableGroup(body, Action.Idle, context, direction);
   const key = `${body}:${group}:${direction}`;
   let rest;

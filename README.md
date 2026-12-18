@@ -334,6 +334,9 @@ Run `node tools/audit/enhanced-2d-browser.mjs --strides` to check a real
 walk and run in a disposable GM Land session after a full extraction.
 Use `node tools/audit/enhanced-2d-browser.mjs --combat-poses` to check
 equipped attack, spell and hit animations on first play and replay.
+Run `node tools/audit/enhanced-2d-browser.mjs --combat-prediction` to check
+a peaceful step, a spell shortcut hover and the switch into war mode before
+the corresponding animation packets arrive.
 
 ### Upgrade an existing mobile atlas
 

@@ -737,6 +737,12 @@ export class NetClient {
       ? bytes
       : bytes.slice();
     this.ws.send(frame);
+    // Only a sent AttackReq identifies combat intent. Selecting a health
+    // bar or cycling party members also changes the regular target.
+    if (opcode === 0x05 && frame.length === 5) {
+      const serial = new DataView(frame.buffer, frame.byteOffset, frame.byteLength).getUint32(1);
+      bus.emit('combat:attack-request', { serial });
+    }
     // Game-login is the one standard phase boundary at which classic
     // shards start compressing. Bridges may keep sending raw bytes, so
     // probe once again on the first reply instead of guessing per frame.

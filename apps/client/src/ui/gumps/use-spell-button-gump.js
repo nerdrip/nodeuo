@@ -107,11 +107,12 @@ class HotbarIcon extends Control {
   }
   dispose() { this._unsubToggle?.(); super.dispose?.(); }
   onMouseEnter(e) {
+    bus.emit('spell:aim', { id: this.spell.id });
     this._draw(true);
     tooltips.showText(e.global.x, e.global.y,
       `${this.spell.name}\nMana ${this.spell.mana}${this.spell.reagents ? '\n' + this.spell.reagents : ''}`);
   }
-  onMouseLeave() { this._draw(false); tooltips.hide(); }
+  onMouseLeave() { bus.emit('spell:aim', null); this._draw(false); tooltips.hide(); }
   onClick() {
     try {
       if (net.send(buildTextCommand(0x56, String(this.spell.id))) !== false)

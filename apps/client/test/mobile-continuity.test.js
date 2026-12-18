@@ -278,6 +278,23 @@ describe('2D crowd continuity', () => {
     expect(vis._equipGroup).toBe(21);
   });
 
+  it('keeps the previous outfit during a slow war stance download without blocking a ready swing', () => {
+    const vis = tick();
+    const before = vis._sprite.texture;
+    waiting.add(522);
+    vi.spyOn(assets, 'isMobileCycleLoading').mockImplementation((id, group) => id === 522 && group === 7);
+    player.warMode = true;
+    tick();
+    tick(225);
+    expect(vis._sprite.texture).toBe(before);
+    expect(vis._equipSprites.get(22).visible).toBe(true);
+    waiting.clear();
+    bus.emit('anim:custom', { serial, action: 9, frameCount: 7 });
+    tick();
+    expect(vis._sprite.texture).toBe(textures.get('400/9/1/0'));
+    expect(vis._equipSprites.get(22).texture).toBe(textures.get('522/9/1/0'));
+  });
+
   it('waits past the grace period only for an active combat download and joins the current frame', () => {
     const vis = tick();
     const before = vis._sprite.texture;

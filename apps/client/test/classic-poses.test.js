@@ -140,6 +140,138 @@ describe('compact Classic cycles', () => {
     expect(nativeLoad).toHaveBeenCalledTimes(2);
   });
 
+  it('prepares just the opening frame, sharing one low-priority combat sheet across actors and layers', async () => {
+    const nativeLoad = install();
+    const run = vi.spyOn(manager._decodePool, 'run');
+    expect(await Promise.all([
+      manager.prepareClassicCombat(901, 60, 0), manager.prepareClassicCombat(400, 16, 0),
+      manager.prepareClassicCombat(529, 17, 1, 400),
+    ])).toEqual([true, true, true]);
+    expect(fetchJsonVerified.mock.calls.slice(1).map(([url]) => url.slice(-7))).toEqual(['16.json', '16.json']);
+    expect(request).toHaveBeenCalledOnce();
+    expect(run).toHaveBeenCalledOnce();
+    expect(run).toHaveBeenCalledWith('atlas:mobiles:' + file, expect.any(Function), { priority: 3 });
+    expect(manager._mobileTextures.size).toBe(2);
+    expect(manager.mobileFrameStats.created).toBe(2);
+    const touch = vi.spyOn(manager, '_touchCache');
+    expect(await manager.prepareClassicCombat(400, 16, 0)).toBe(true);
+    expect(touch).not.toHaveBeenCalled();
+    expect(manager.mobileFrameTextureSync(400, 16, 0, 0)).toMatchObject({ cx: 9, cy: -2, frameCount: 3 });
+    expect(manager.mobileFrameTextureSync(529, 17, 1, 0, 400).texture.frame.x).toBe(41);
+    expect(manager.mobileFrameTextureSync(901, 60, 0, 2).texture.frame.x).toBe(41);
+    expect(nativeLoad).not.toHaveBeenCalled();
+  });
+
+  it('joins a pending weapon metadata request without fetching a second copy', async () => {
+    const nativeLoad = install();
+    await manager._classicPoseReady;
+    const atlas = manager.mobilesAtlas;
+    atlas.shardSize = 64;
+    atlas.shards = { 8: { file: 'weapon.json' } };
+    const pending = Promise.withResolvers();
+    manager._mobileShardLoads.set('weapon.json', pending.promise);
+    const preparation = manager.prepareClassicCombat(529, 9, 0, 400);
+    expect(fetchJsonVerified).toHaveBeenCalledOnce();
+    expect(request).not.toHaveBeenCalled();
+    manager._mobileLoadedShards.add('weapon.json');
+    pending.resolve(true);
+    expect(await preparation).toBe(true);
+    expect(request).toHaveBeenCalledOnce();
+    expect(fetchJsonVerified.mock.calls.some(([url]) => url.includes('weapon.json'))).toBe(false);
+    expect(nativeLoad).not.toHaveBeenCalled();
+  });
+
+  it('never guesses the body, action or direction or requests cold native metadata', async () => {
+    const nativeLoad = install();
+    await manager._classicPoseReady;
+    const atlas = manager.mobilesAtlas;
+    atlas.bodies[400] = {
+      ...mobile.bodies[400],
+      actions: { ...mobile.bodies[400].actions, 9: { dirs: {
+        0: [meta, null], 1: [meta, { ...meta, customFile: '/custom/armour.png' }],
+      } } },
+      actionAliases: { 10: 0 },
+    };
+    for (const [body, group, direction] of [
+      [211, 9, 0], [400, 0, 0], [400, 9, 0], [400, 9, 1], [400, 10, 0], [400, 16, 2],
+      [400, 16, 5], [400, 16, -1], [999, 9, 0],
+    ]) expect(await manager.prepareClassicCombat(body, group, direction)).toBe(false);
+    manager._customMobileBodies.set(901, mobile.bodies[400]);
+    expect(await manager.prepareClassicCombat(901, 16, 0)).toBe(false);
+    manager._customMobileBodies.clear();
+    nativePage();
+    expect(await manager.prepareClassicCombat(400, 16, 0)).toBe(false);
+    manager._unloadAtlasPage('mobiles:4');
+    atlas.shardSize = 64;
+    atlas.shards = { 6: { file: 'cold.json' } };
+    expect(await manager.prepareClassicCombat(400, 16, 0)).toBe(false);
+    delete atlas.shards;
+    manager.graphicsVersion = 'originals';
+    expect(await manager.prepareClassicCombat(400, 16, 0)).toBe(false);
+    expect(fetchJsonVerified).toHaveBeenCalledOnce();
+    expect(request).not.toHaveBeenCalled();
+    expect(nativeLoad).not.toHaveBeenCalled();
+  });
+
+  it.each(['missing', 'digest', 'partial', 'split', 'png'])('does not fall back while predicting a %s combat sheet', async failure => {
+    const nativeLoad = install(async () => {
+      if (failure === 'digest') throw Error('digest mismatch');
+      const partial = structuredClone(shard4);
+      if (failure === 'partial') partial.sources[4].frames.pop();
+      if (failure === 'split') partial.pages[0].file = 'poses-' + 'f'.repeat(64) + '.png';
+      return partial;
+    });
+    await manager._classicPoseReady;
+    if (failure === 'missing') manager._classicCombat.get(9).shards.delete(5);
+    if (failure === 'png') request.mockRejectedValue(new Error('offline'));
+    expect(await manager.prepareClassicCombat(400, 9, 0)).toBe(false);
+    expect(await manager.prepareClassicCombat(529, 10, 0, 400)).toBe(false);
+    expect(fetchJsonVerified).toHaveBeenCalledTimes(failure === 'missing' ? 1 : 3);
+    expect(request).toHaveBeenCalledTimes(failure === 'png' ? 1 : 0);
+    expect(nativeLoad).not.toHaveBeenCalled();
+    expect(manager._mobileTextures.size).toBe(0);
+  });
+
+  it.each(['cancelled', 'revision', 'atlas'])('stops a %s prediction after combat metadata and before the PNG', async reason => {
+    const gate = Promise.withResolvers();
+    const nativeLoad = install(() => gate.promise);
+    let active = false;
+    await manager._classicPoseReady;
+    const prepare = () => manager.prepareClassicCombat(400, 9, 0, false, () => active);
+    expect(await prepare()).toBe(false);
+    expect(fetchJsonVerified).toHaveBeenCalledOnce();
+    active = true;
+    const pending = prepare();
+    await vi.waitFor(() => expect(fetchJsonVerified).toHaveBeenCalledTimes(3));
+    if (reason === 'cancelled') active = false;
+    if (reason === 'revision') manager._invalidateMobileArt();
+    if (reason === 'atlas') manager.configureMobileAtlas(native);
+    gate.resolve(shard4);
+    expect(await pending).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+    expect(nativeLoad).not.toHaveBeenCalled();
+    expect(manager._mobileTextures.size).toBe(0);
+  });
+
+  it('lets a foreground cycle promote and use a queued prediction after its first caller leaves', async () => {
+    const nativeLoad = install();
+    const gate = Promise.withResolvers();
+    const busy = manager._decodePool.run('busy', () => gate.promise);
+    let active = true;
+    const pending = manager.prepareClassicCombat(529, 9, 0, 400, () => active);
+    await vi.waitFor(() => expect(manager._decodePool.stats.queued).toBe(1));
+    const visible = manager.prefetchMobileCycle(400, 9, 0);
+    await vi.waitFor(() => expect(manager._decodePool.stats.promoted).toBe(1));
+    active = false;
+    gate.resolve();
+    await Promise.all([visible, busy]);
+    expect(await pending).toBe(false);
+    expect(manager._mobileTextures.size).toBe(0);
+    expect(manager.mobileFrameTextureSync(400, 9, 0, 2).texture.frame.x).toBe(41);
+    expect(request).toHaveBeenCalledOnce();
+    expect(nativeLoad).not.toHaveBeenCalled();
+  });
+
   it.each(['index', 'image'])('falls back after a broken combat %s and does not retry each frame', async failure => {
     const nativeLoad = install(async () => {
       if (failure === 'index') throw Error('digest mismatch');
