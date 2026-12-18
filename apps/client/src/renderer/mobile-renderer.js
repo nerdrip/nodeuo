@@ -8,6 +8,7 @@
 //   - mobile:idle (synthesized after a short movement grace) → Idle
 //   - mobile:anim (0x6E / 0xE2 from server) → setAction(custom, oneShot=true)
 
+import { CLASSIC_COMBAT_BANK } from '@uo/protocol/animation';
 import { Container, Graphics, Text, TextStyle, MeshSimple, ColorMatrixFilter } from 'pixi.js';
 import { UI_FONT_FAMILY, UI_TEXT_RESOLUTION } from '../ui/text-quality.js';
 
@@ -521,11 +522,22 @@ class MobileSprite {
     if (fitted && (!resolved || !tribalPaint)) {
       resolved = { texture: fitted.body.texture, meta: fitted.body, mirror: this._anim.mirror };
     }
-    const awaitingPose = resolved && wearsGear && mob.equipment?.size
-      && (!this._sprite || (riding && this._mountSprite && this._drawnMount === mountBody
-        && this._equipRevision === mob._equipmentRevision && this._drawnBody === renderBody
-        && (this._mountDir !== (mob.direction & 7) || this._equipGroup !== this._anim._currentGroupId)))
-      && profile.get('video.enhanced2D') === true && this._posePending(mob, mountBody, fitted, now, frames);
+    let awaitingPose = false;
+    if (resolved && wearsGear && mob.equipment?.size && !mob.isDead) {
+      const sameOutfit = this._equipRevision === mob._equipmentRevision && this._drawnBody === renderBody;
+      const changedGroup = this._equipGroup !== this._anim._currentGroupId;
+      // A resident body strip can beat the clothing PNGs. Keep the last
+      // dressed pose briefly, without stopping the server animation clock.
+      const transition = changedGroup && sameOutfit && this._readyLayers && this._sprite?.visible
+        && assets.graphicsVersion === 'classic' && this._drawnPack === 'classic'
+        && this._drawnRiding === riding && (!riding || this._drawnMount === mountBody)
+        && (CLASSIC_COMBAT_BANK[this._anim._currentGroupId] != null
+          || (this._anim.action === Action.Fidget && this._anim._priority === ANIMATION_PRIORITY.Fidget));
+      const arrival = !this._sprite || (riding && sameOutfit && this._mountSprite && this._drawnMount === mountBody
+        && (this._mountDir !== (mob.direction & 7) || changedGroup));
+      awaitingPose = (transition || (arrival && profile.get('video.enhanced2D') === true))
+        && this._posePending(mob, mountBody, fitted, now, frames, transition);
+    }
     if (awaitingPose) resolved = null;
     if (!resolved) {
       this._handleColdPose(mob, renderBody, wearsGear, riding ? mountBody : 0, frames);
@@ -797,23 +809,34 @@ class MobileSprite {
     this._riderOffsetY = 0;
   }
 
-  // Give streaming layers one short window to arrive together. Do not
-  // delay combat, transformations, the simulation clock or later frames.
-  _posePending(mob, mountBody, fitted, now, frames) {
+  // Only wait on streaming layers. Missing artwork never blocks display.
+  _posePending(mob, mountBody, fitted, now, frames, transition) {
     const { action, direction, frame } = this._anim;
-    if (mob.warMode || mob.isDead || (action !== Action.Idle && action !== Action.Walk && action !== Action.Run))
+    if (!transition && (mob.warMode || (action !== Action.Idle && action !== Action.Walk && action !== Action.Run)))
       return false;
+    // A cosmetic fidget can start on the tick a hit ends. It can expire
+    // unseen if its outfit never arrives. During a combat one-shot extend
+    // the short grace period only for a download already in flight.
     this._waitStarted ??= now;
-    if (now - this._waitStarted >= 64) return false;
-    if (mountBody) {
+    const elapsed = now - this._waitStarted;
+    if (!transition && elapsed >= 64) return false;
+    const streamingOnly = transition && action !== Action.Fidget && elapsed >= 100;
+    if (streamingOnly && !this._anim._oneShot) return false;
+    if (mountBody && !transition) {
       const group = resolveRenderableGroup(mountBody, action, { run: action === Action.Run }, direction);
       if (!frames.read(mountBody, group, direction, frame)?.texture) return true;
     }
     if (fitted) return false;
     for (const [layer, item] of mob.equipment) {
       if (layer <= 0 || layer === LAYER_BACKPACK || layer >= LAYER_MOUNT) continue;
+      if (transition && !(this._readyLayers & (1 << layer))) continue;
       const { animBody } = assets.resolveEquipAnim(mob.body, item.itemId, item.hue);
-      if (animBody && this._equipmentFrame(mob, item, animBody, frames) === PENDING_LAYER) return true;
+      if (!animBody) continue;
+      if (streamingOnly) {
+        const context = assets.equipmentArtContext?.(animBody, mob.body, item.itemId) ?? mob.body;
+        if (!assets.isMobileCycleLoading(animBody, this._anim._currentGroupId, direction, context)) continue;
+      }
+      if (this._equipmentFrame(mob, item, animBody, frames) === PENDING_LAYER) return true;
     }
     return false;
   }

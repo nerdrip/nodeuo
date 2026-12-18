@@ -206,7 +206,7 @@ if (only.has('anim')) {
     const r = await extractAnim(src, out);
     const poses = await publishClassicPoses(out);
     if (!poses) throw new Error('Missing published animation index');
-    console.log(`[classic-poses] ${poses.reused ? 'reused' : 'built'} ${poses.idlePages} idle and ${poses.movementPages} movement pages`);
+    console.log(`[classic-poses] ${poses.reused ? 'reused' : 'built'} ${poses.idlePages} idle, ${poses.movementPages} movement and ${poses.combatPages} combat pages`);
     console.log(`[anim]    ${r.count} bodies → ${r.pages} atlas page(s), ${r.shards} metadata shard(s), revision ${r.revision?.slice(0, 12)}`);
     any = true;
   }

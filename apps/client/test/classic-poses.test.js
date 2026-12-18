@@ -61,21 +61,33 @@ afterEach(() => {
   fetchJsonVerified.mockReset();
 });
 
-describe('compact Classic movement', () => {
+describe('compact Classic cycles', () => {
   const secondFile = 'mobiles-atlas-page-005-1234567890abcdef.png';
   const stride = [meta, { ...meta, u: 32, cx: 11, cy: -5 }, { ...meta, page: 5, u: 10 }];
   const action = { dirs: { 0: stride, 1: [...stride].reverse() } };
+  const combat = Object.fromEntries([7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 26, 27, 28, 29, 64, 71, 76, 77]
+    .map(group => [group, action]));
   const mobile = {
     ...native, pages: { ...native.pages, 5: { file: secondFile } },
     bodies: {
-      400: { actions: { 0: action, 2: action, 15: action, 23: action, 24: action }, actionAliases: { 1: 0, 3: 2 } },
-      529: { actions: { 0: { dirs: { 0: stride.slice(0, 2) } } } },
+      400: { actions: { 0: action, 2: action, 15: action, 23: action, 24: action, ...combat },
+        actionAliases: { 1: 0, 3: 2, 60: 16 } },
+      529: { actions: { 0: { dirs: { 0: stride.slice(0, 2) } }, ...combat } },
+      211: { actions: { 9: action } },
     },
   };
   const index = { ...poses, pages: [], sources: {}, movement: {
     4: { file: sourceFile, sha256: 'b'.repeat(64), bytes: 201 },
     5: { file: secondFile, sha256: 'c'.repeat(64), bytes: 180 },
   } };
+  function banks(prefix) {
+    return Object.fromEntries([7, 9, 12, 16, 18, 20, 26, 64].map(bank =>
+      [bank, { sha256: prefix.repeat(62) + bank.toString().padStart(2, '0'), bytes: 190 }]));
+  }
+  index.combat = {
+    4: { file: sourceFile, banks: banks('d') },
+    5: { file: secondFile, banks: banks('e') },
+  };
   const shard4 = { ...poses, sources: { 4: { file: sourceFile, frames: [
     [10, 51, 17, 23, 0, 1, 2], [32, 51, 17, 23, 0, 21, 2],
   ] } } };
@@ -88,7 +100,7 @@ describe('compact Classic movement', () => {
     document.head.appendChild(tag);
     fetchJsonVerified.mockImplementation(async url => {
       if (url.includes('/index-')) return index;
-      return url.includes('/movement-b') ? part() : shard5;
+      return /\/(movement-b|combat-d)/.test(url) ? part() : shard5;
     });
     manager.configureMobileAtlas(mobile);
     const load = manager._loadAtlasPageUncached.bind(manager);
@@ -97,6 +109,51 @@ describe('compact Classic movement', () => {
       kind === 'mobiles' ? nativeLoad(id) : load(kind, id, ...args));
     return nativeLoad;
   }
+
+  it('keeps combat lookups off the walking path and shares identical PNGs across groups and outfits', async () => {
+    const nativeLoad = install();
+    await manager.prefetchMobileCycle(400, 0, 0);
+    const combatFetches = () => fetchJsonVerified.mock.calls.filter(([url]) => url.includes('/combat-'));
+    expect(combatFetches()).toHaveLength(0);
+    await Promise.all([
+      manager.mobileFrameTexture(901, 60, 0, 1),
+      manager.prefetchMobileCycle(400, 16, 0),
+      manager.prefetchMobileCycle(529, 9, 1, 400),
+    ]);
+    expect(combatFetches()).toHaveLength(4);
+    expect(combatFetches().map(([url]) => url.slice(-7))).toEqual(['16.json', '16.json', '09.json', '09.json']);
+    for (const id of Object.keys(combat).map(Number)) {
+      await manager.prefetchMobileCycle(400, id, 1);
+      expect(manager.mobileFrameTextureSync(400, id, 1, 0).texture.frame.x).toBe(41);
+      expect(manager.mobileFrameTextureSync(529, id, 0, 1, 400)).toMatchObject({ cx: 11, cy: -5, frameCount: 3 });
+    }
+    expect(combatFetches()).toHaveLength(16);
+    expect(request).toHaveBeenCalledOnce();
+    expect(nativeLoad).not.toHaveBeenCalled();
+  });
+
+  it('uses native data for overlapping creature groups and never probes combat shards for them', async () => {
+    const nativeLoad = install();
+    await manager.prefetchMobileCycle(211, 9, 0);
+    expect(fetchJsonVerified).toHaveBeenCalledOnce();
+    expect(request).not.toHaveBeenCalled();
+    expect(nativeLoad).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['index', 'image'])('falls back after a broken combat %s and does not retry each frame', async failure => {
+    const nativeLoad = install(async () => {
+      if (failure === 'index') throw Error('digest mismatch');
+      return shard4;
+    });
+    if (failure === 'image') request.mockResolvedValue(new Response('bad!'));
+    await manager.prefetchMobileCycle(901, 9, 0);
+    expect(nativeLoad).toHaveBeenCalledWith(4);
+    expect(nativeLoad).toHaveBeenCalledTimes(failure === 'index' ? 1 : 2);
+    manager._unloadAtlasPage('mobiles:4');
+    expect((await manager.mobileFrameTexture(400, 10, 0, 1)).texture.frame.x).toBe(32);
+    expect(fetchJsonVerified).toHaveBeenCalledTimes(3);
+    expect(request).toHaveBeenCalledOnce();
+  });
 
   it('only reads moving shards on demand, sharing a sheet across a page boundary, turns and wearers', async () => {
     const nativeLoad = install();

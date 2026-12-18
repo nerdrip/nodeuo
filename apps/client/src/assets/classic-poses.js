@@ -1,11 +1,12 @@
 import { ImageSource, Texture } from 'pixi.js';
-import { animationBank } from '@uo/protocol/animation';
+import { animationBank, CLASSIC_COMBAT_BANK, CLASSIC_MOVEMENT_GROUPS } from '@uo/protocol/animation';
 import { fetchJsonVerified } from './asset-fetch.js';
 
 const root = '/assets/classic-poses/';
 const digest = /^[a-f0-9]{64}$/;
 const dimension = n => Number.isInteger(n) && n > 0 && n <= 1024;
-const movement = new Set([0, 1, 2, 3, 15, 23, 24]);
+const movement = new Set(CLASSIC_MOVEMENT_GROUPS);
+const combatBanks = new Set(Object.values(CLASSIC_COMBAT_BANK));
 const validRef = row => digest.test(row?.sha256) && Number.isSafeInteger(row.bytes)
   && row.bytes > 0 && row.bytes <= 4 * 1024 * 1024;
 
@@ -41,6 +42,22 @@ export function classicPoseIndex(atlas, data, sheets = new Map()) {
   return sources;
 }
 
+function cycleIndex(atlas, entries, sheets, bank) {
+  const shards = new Map();
+  for (const [id, row] of Object.entries(entries ?? {})) {
+    const ref = bank == null ? row : row?.banks?.[bank];
+    if (row?.file && row.file === atlas.pages[id]?.file && validRef(ref)) {
+      shards.set(Number(id), { sha256: ref.sha256, bytes: ref.bytes });
+    }
+  }
+  return { sheets, shards, prefix: bank == null ? 'movement' : 'combat' };
+}
+
+function cycles(manager, action) {
+  if (movement.has(action)) return manager._classicMovement;
+  return manager._classicCombat?.get(CLASSIC_COMBAT_BANK[action]);
+}
+
 // Never gate world initialization on the optional index. An early request
 // can still use the ordinary atlas and its existing frame cache.
 export async function prepareClassicPoses(manager, atlas) {
@@ -56,14 +73,13 @@ export async function prepareClassicPoses(manager, atlas) {
       const sheets = new Map();
       const poses = classicPoseIndex(atlas, data, sheets);
       if (!poses) return;
-      const shards = new Map();
-      for (const [id, row] of Object.entries(data.movement ?? {})) {
-        if (row?.file && row.file === atlas.pages[id]?.file && validRef(row)) {
-          shards.set(Number(id), { sha256: row.sha256, bytes: row.bytes });
-        }
-      }
       manager._classicPoses = poses;
-      manager._classicMovement = { sheets, shards };
+      manager._classicMovement = cycleIndex(atlas, data.movement, sheets);
+      manager._classicCombat = new Map();
+      for (const bank of combatBanks) {
+        const lookup = cycleIndex(atlas, data.combat, sheets, bank);
+        if (lookup.shards.size) manager._classicCombat.set(bank, lookup);
+      }
     }
   } catch { /* Older deployments and partial updates retain the native path. */ }
 }
@@ -72,40 +88,43 @@ export function classicPose(manager, body, action, count, meta) {
   if (!manager._classicPoses || manager.graphicsVersion !== 'classic' || manager._customMobileBodies.has(body)) return null;
   const frames = count === 1 && (action === 4 || action === 25)
     ? manager._classicPoses.get(meta.page)
-    : movement.has(action) && manager._classicMovement?.shards.get(meta.page)?.frames;
+    : cycles(manager, action)?.shards.get(meta.page)?.frames;
   if (!frames) return null;
   const pose = frames.get(meta.v * manager.mobilesAtlas.atlasW + meta.u);
-  return pose && !pose.page.failed && pose.w === meta.w && pose.h === meta.h ? pose : null;
+  if (!pose || pose.page.failed || pose.w !== meta.w || pose.h !== meta.h) return null;
+  return animationBank(body, manager.mobilesAtlas.mobTypes?.[body]) === 'people' ? pose : null;
 }
 
-export function usesClassicMovement(manager, body, action) {
-  return manager.graphicsVersion === 'classic' && movement.has(action) && !manager._customMobileBodies.has(body)
+export function usesClassicCycle(manager, body, action) {
+  return manager.graphicsVersion === 'classic' && (movement.has(action) || CLASSIC_COMBAT_BANK[action] != null)
+    && !manager._customMobileBodies.has(body)
     && animationBank(body, manager.mobilesAtlas?.mobTypes?.[body]) === 'people';
 }
 
-async function loadMovementIndex(atlas, id, row, sheets) {
+async function loadCycleIndex(atlas, id, row, sheets, prefix) {
   try {
     const { sha256, bytes } = row;
-    const data = await fetchJsonVerified(root + 'movement-' + sha256 + '.json', { sha256, bytes, timeoutMs: 2000 });
+    const data = await fetchJsonVerified(root + prefix + '-' + sha256 + '.json', { sha256, bytes, timeoutMs: 2000 });
     row.frames = classicPoseIndex(atlas, data, sheets)?.get(id);
   } catch { /* Missing shards fall back once per atlas, not once per frame. */ }
 }
 
 // Remove a native page from the caller's queue only when the entire
-// requested part of its cycle is available. Movement can span multiple
+// requested part of its cycle is available. A cycle can span multiple
 // native pages, and two shards can both reference the same compact sheet.
-export async function warmClassicMovement(manager, body, action, frames, pages, priority) {
+export async function warmClassicCycle(manager, body, action, frames, pages, priority) {
   const atlas = manager.mobilesAtlas, revision = manager.mobileRevision;
   const current = () => atlas === manager.mobilesAtlas && manager.graphicsVersion === 'classic'
     && revision === manager.mobileRevision;
-  if (!manager._classicMovement) await manager._classicPoseReady;
-  if (!current() || !manager._classicMovement) return;
-  const { shards, sheets } = manager._classicMovement;
+  if (!manager._classicPoses) await manager._classicPoseReady;
+  const index = cycles(manager, action);
+  if (!current() || !index) return;
+  const { shards, sheets, prefix } = index;
   await Promise.all([...pages].map(async id => {
     const row = shards.get(id);
     const nativeKey = manager._atlasPageKey('mobiles', id);
     if (!row || manager._atlasPages.has(nativeKey) || manager._atlasPageLoads.has(nativeKey)) return;
-    row.ready ??= loadMovementIndex(atlas, id, row, sheets);
+    row.ready ??= loadCycleIndex(atlas, id, row, sheets, prefix);
     await row.ready;
     if (!current() || !row.frames || manager._atlasPages.has(nativeKey) || manager._atlasPageLoads.has(nativeKey)) return;
     const needed = new Set();

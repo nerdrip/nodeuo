@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { packClassicMovement, packClassicPoses } from '../classic-pose-pack.js';
+import { packClassicCombat, packClassicMovement, packClassicPoses } from '../classic-pose-pack.js';
 import sharp from '../safe-sharp.js';
 
 const frame = (page, u, v, w = 5, h = 7) => ({ page, u, v, w, h });
@@ -189,4 +189,63 @@ test('limits unrelated downloads even when more garments would physically fit', 
   const { pages, sources } = await pack(packClassicMovement);
   assert.equal(pages.length, 2);
   assert.deepEqual(sources[0].frames.map(row => row[4]), [0, 0, 1, 1]);
+});
+
+test('packs People stances, attacks, spells, recoil, mounted and flying combat separately from travel', async () => {
+  const combat = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 26, 27, 28, 29, 64, 71, 76, 77];
+  const actions = (offset) => Object.fromEntries(combat.map((group, i) => {
+    const u = i * 12;
+    return [group, { dirs: [
+      [frame(0, u, offset), frame(1, u + 6, offset)],
+      [frame(0, u, offset + 8), frame(0, u + 6, offset + 8)],
+    ] }];
+  }));
+  const other = Object.fromEntries([4, 5, 6, 15, 21, 22, 23, 24, 25, 30, 62].map((id, i) =>
+    [id, pose(frame(0, 252 + i * 6, 0))]));
+  const { pack, reads, index } = await fixture({
+    400: { actions: { ...actions(0), ...other } },
+    409: { actions: actions(16) },
+    777: { actions: { 9: pose(frame(0, 252, 8)), 64: pose(frame(0, 252, 16)) } },
+  }, 320);
+  index.mobTypes[409] = { type: 'EQUIPMENT' };
+  const { pages, sources } = await pack(packClassicCombat);
+  assert.deepEqual(reads, ['a.png', 'b.png']);
+  const rows = Object.values(sources).flatMap(source => source.frames);
+  assert.equal(rows.length, combat.length * 8);
+  assert.equal(pages.length, combat.length);
+  for (const [i, group] of combat.entries()) {
+    const owners = rows.filter(([u]) => Math.floor(u / 12) === i).map(row => row[4]);
+    assert.deepEqual(owners, Array(8).fill(i), 'body, gear and turns for group ' + group);
+  }
+  const withoutCombat = await fixture({ 400: { actions: other } }, 320);
+  assert.deepEqual(await pack(packClassicMovement), await withoutCombat.pack(packClassicMovement));
+  assert.deepEqual(await pack(), await withoutCombat.pack());
+});
+
+test('combat uses smaller downloads than sustained locomotion without splitting a swing', async () => {
+  const gear = u => {
+    const cycle = { dirs: [[frame(0, u, 0, 180, 210), frame(0, u + 180, 0, 180, 210)]] };
+    return { actions: { 1: cycle, 9: cycle } };
+  };
+  const { pack } = await fixture({ 527: gear(0), 528: gear(360) }, 720, 210);
+  const movement = await pack(packClassicMovement);
+  const combat = await pack(packClassicCombat);
+  assert.deepEqual(movement.pages.map(p => p.w), [728]);
+  assert.deepEqual(combat.pages.map(p => p.w), [364, 364]);
+  assert.deepEqual(combat.sources[0].frames.map(row => row[4]), [0, 0, 1, 1]);
+});
+
+test('widens large combat sheets before splitting and skips invalid or aliased clips', async () => {
+  const unused = frame(1, 0, 0);
+  const { pack, reads } = await fixture({
+    400: { actions: {
+      12: { dirs: [[0, 330, 660].map(u => frame(0, u, 0, 330, 345)), [unused, null]] },
+      16: { dirs: [[unused, { ...unused, customFile: 'spell.png' }]] },
+      20: pose(unused),
+    }, actionAliases: { 20: 4 } },
+  }, 990, 345);
+  const { pages, sources } = await pack(packClassicCombat);
+  assert.deepEqual(reads, ['a.png']);
+  assert.deepEqual(pages.map(({ w, h }) => [w, h]), [[996, 347]]);
+  assert.deepEqual(sources[0].frames.map(row => row[4]), [0, 0, 0]);
 });

@@ -6,9 +6,9 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const generated = /^(?:poses-[a-f0-9]{64}\.png|(?:index|movement)-[a-f0-9]{64}\.json)$/;
+const generated = /^(?:poses-[a-f0-9]{64}\.png|(?:index|movement|combat)-[a-f0-9]{64}\.json)$/;
 const format = 'nodeuo.classic-poses';
-const markerVersion = 2;
+const markerVersion = 3;
 
 async function publish(file, bytes) {
   const tmp = file + '.' + randomUUID() + '.tmp';
@@ -31,7 +31,7 @@ async function verified(root, row, pattern) {
 
 export async function verifyClassicPoseFiles(folder, marker) {
   if (marker?.format !== format || marker.schemaVersion !== markerVersion ||
-      !marker.bytes || marker.files?.[`index-${marker.sha256}.json`] !== marker.bytes ||
+      !Number.isSafeInteger(marker.combatShards) || !marker.bytes || marker.files?.[`index-${marker.sha256}.json`] !== marker.bytes ||
       digest(JSON.stringify(marker.files)) !== marker.inventory) return false;
   for (const [file, size] of Object.entries(marker.files)) {
     if (!generated.test(file)) return false;
@@ -62,25 +62,33 @@ async function writeIndex(folder, files, prefix, payload) {
   return { sha256, bytes: data.length };
 }
 
-// Each native PNG has its own lookup. A first step should only fetch
-// coordinates for the pieces of the outfit that are actually moving.
-async function writeMovement(folder, files, packed) {
+// Keep combat metadata off the walking path and fetch only the native
+// page lookups needed by the current outfit.
+async function writeCycles(folder, files, prefix, packed) {
   const all = await writePages(folder, files, packed);
-  const movement = {};
-  for (const [id, source] of Object.entries(packed.sources)) {
-    const ids = new Map(), pages = [];
-    for (const frame of source.frames) {
-      const i = frame[4];
-      if (!ids.has(i)) {
-        ids.set(i, pages.length);
-        pages.push(all[i]);
+  const shards = {};
+  let count = 0;
+  for (const [id, { file, frames }] of Object.entries(packed.sources)) {
+    const row = shards[id] = { file };
+    const banks = Map.groupBy(frames, frame => packed.pages[frame[4]].bank);
+    for (const [bank, rows] of banks) {
+      const ids = new Map(), pages = [];
+      for (const frame of rows) {
+        const i = frame[4];
+        if (!ids.has(i)) {
+          ids.set(i, pages.length);
+          pages.push(all[i]);
+        }
+        frame[4] = ids.get(i);
       }
-      frame[4] = ids.get(i);
+      const sources = { [id]: { file, frames: rows } };
+      const ref = await writeIndex(folder, files, prefix, { pages, sources });
+      if (bank == null) Object.assign(row, ref);
+      else (row.banks ??= {})[bank] = ref;
+      count++;
     }
-    const ref = await writeIndex(folder, files, 'movement', { pages, sources: { [id]: source } });
-    movement[id] = { file: source.file, ...ref };
   }
-  return { movement, movementPages: all.length };
+  return { shards, pages: all.length, count };
 }
 
 export async function publishClassicPoses(root) {
@@ -108,7 +116,7 @@ export async function publishClassicPoses(root) {
   if (old && old.format !== format) throw new Error('Unrecognized Classic pose publication');
   if (old?.source === source && await verifyClassicPoseFiles(folder, old)) return { ...old, reused: true };
 
-  const { packClassicPoses, packClassicMovement } = await import('./classic-pose-pack.js');
+  const { packClassicPoses, packClassicMovement, packClassicCombat } = await import('./classic-pose-pack.js');
   const inputs = {
     readShard: async row => JSON.parse(await verified(root, row, /^mobiles-atlas-bodies-[a-f0-9]+-[a-f0-9]{16}\.json$/)),
     readPage: row => verified(root, row, /^mobiles-atlas-page-\d+-[a-f0-9]{16}\.png$/),
@@ -116,12 +124,14 @@ export async function publishClassicPoses(root) {
   const files = {};
   const idle = await packClassicPoses(index, inputs);
   const pages = await writePages(folder, files, idle);
-  const { movement, movementPages } = await writeMovement(folder, files, await packClassicMovement(index, inputs));
-  const ref = await writeIndex(folder, files, 'index', { pages, sources: idle.sources, movement });
+  const movement = await writeCycles(folder, files, 'movement', await packClassicMovement(index, inputs));
+  const combat = await writeCycles(folder, files, 'combat', await packClassicCombat(index, inputs));
+  const ref = await writeIndex(folder, files, 'index', { pages, sources: idle.sources, movement: movement.shards, combat: combat.shards });
   if (await readFile(file, 'utf8') !== raw) throw new Error('Mobile atlas changed during pose extraction');
   // Only Vite reads the marker. Browsers always get immutable URLs.
   const marker = { format, schemaVersion: markerVersion, source, ...ref, idlePages: pages.length,
-    movementPages, inventory: digest(JSON.stringify(files)), files };
+    movementPages: movement.pages, combatPages: combat.pages, combatShards: combat.count,
+    inventory: digest(JSON.stringify(files)), files };
   await publish(current, JSON.stringify(marker));
   for (const previous of Object.keys(old?.files ?? {})) {
     if (generated.test(previous) && !files[previous]) await rm(join(folder, previous), { force: true });
@@ -134,6 +144,6 @@ if (import.meta.main) {
   const result = await publishClassicPoses(resolve(process.argv[2] || defaults));
   if (result) {
     const bytes = Object.values(result.files).reduce((a, b) => a + b, 0);
-    console.log(`[classic-poses] ${result.reused ? 'reused' : 'built'} ${result.idlePages} idle and ${result.movementPages} movement pages, ${bytes} bytes with indices`);
+    console.log(`[classic-poses] ${result.reused ? 'reused' : 'built'} ${result.idlePages} idle, ${result.movementPages} movement and ${result.combatPages} combat pages, ${bytes} bytes with indices`);
   }
 }

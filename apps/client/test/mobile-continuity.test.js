@@ -235,6 +235,83 @@ describe('2D crowd continuity', () => {
     waiting.add(522);
     expect(tick()._sprite.visible).toBe(true);
   });
+  it.each([9, 16, 20])('holds a dressed pose while combat group %i streams and starts every layer together', action => {
+    const vis = tick();
+    const before = vis._sprite.texture;
+    const outfit = vis._equipSprites.get(22);
+    const previousLayer = outfit.texture;
+    waiting.add(503);
+    waiting.add(522);
+    assets.prefetchMobileCycle.mockClear();
+    bus.emit('anim:custom', { serial, action, frameCount: 5 });
+    tick();
+    expect(vis._sprite.texture).toBe(before);
+    expect(outfit.visible).toBe(true);
+    expect(outfit.texture).toBe(previousLayer);
+    for (const body of [503, 522]) {
+      expect(assets.prefetchMobileCycle).toHaveBeenCalledWith(body, action, 1, 400);
+    }
+    waiting.clear();
+    tick(50);
+    expect(vis._sprite.texture).toBe(textures.get('400/' + action + '/1/0'));
+    expect(outfit.texture).toBe(textures.get('522/' + action + '/1/0'));
+    expect(outfit.visible).toBe(true);
+  });
+
+  it('bounds a late combat layer without stopping the clock or delaying an interrupted animation', () => {
+    const vis = tick();
+    const before = vis._sprite.texture;
+    waiting.add(522);
+    bus.emit('anim:custom', { serial, action: 9, frameCount: 7 });
+    tick();
+    expect(vis._sprite.texture).toBe(before);
+    renderer.update(0.07, (clock += 70));
+    expect(vis._sprite.texture).toBe(before);
+    renderer.update(0.06, (clock += 60));
+    expect(vis._sprite.texture).toBe(textures.get('400/9/1/1'));
+    waiting.clear();
+    tick();
+    expect(vis._equipSprites.get(22).texture).toBe(textures.get('522/9/1/1'));
+    waiting.add(522);
+    bus.emit('mobile:death-anim', { serial, running: false });
+    tick();
+    expect(vis._equipGroup).toBe(21);
+  });
+
+  it('waits past the grace period only for an active combat download and joins the current frame', () => {
+    const vis = tick();
+    const before = vis._sprite.texture;
+    waiting.add(522);
+    const loading = vi.spyOn(assets, 'isMobileCycleLoading').mockImplementation(body => body === 522);
+    bus.emit('anim:custom', { serial, action: 16, frameCount: 7 });
+    tick();
+    for (let i = 0; i < 3; i++) renderer.update(0.09, (clock += 90));
+    expect(loading).toHaveBeenCalledWith(522, 16, 1, 400);
+    expect(vis._sprite.texture).toBe(before);
+    expect(vis._equipSprites.get(22).visible).toBe(true);
+    waiting.clear();
+    loading.mockReturnValue(false);
+    tick();
+    expect(vis._sprite.texture).toBe(textures.get('400/16/1/2'));
+    expect(vis._equipSprites.get(22).texture).toBe(textures.get('522/16/1/2'));
+  });
+
+  it('keeps the outfit visible through a late idle fidget and lets combat interrupt it immediately', () => {
+    const vis = tick();
+    const before = vis._sprite.texture;
+    waiting.add(522);
+    vis._anim._idleFidgetIn = 0;
+    for (let i = 0; i < 5; i++) renderer.update(0.1, (clock += 100));
+    expect(vis._anim.action).toBe('fidget');
+    expect(vis._sprite.texture).toBe(before);
+    expect(vis._equipSprites.get(22).visible).toBe(true);
+    waiting.clear();
+    bus.emit('anim:custom', { serial, action: 20, frameCount: 5 });
+    tick();
+    expect(vis._sprite.texture).toBe(textures.get('400/20/1/0'));
+    expect(vis._equipSprites.get(22).texture).toBe(textures.get('522/20/1/0'));
+  });
+
   it('holds a complete mount through a cold turn and remaps stride before display', () => {
     enhanced();
     mount();

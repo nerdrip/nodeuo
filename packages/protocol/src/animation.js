@@ -25,6 +25,22 @@ export function animationBank(body, info) {
   return body >= 400 ? 'people' : body >= 200 ? 'low' : 'high';
 }
 
+// Classic People groups shared by the extractor and the streaming client.
+// War-mode walking (15) stays in the movement pages.
+export const CLASSIC_MOVEMENT_GROUPS = Object.freeze([0, 1, 2, 3, 15, 23, 24]);
+// Group coordinate lookups by the first action in each family. A hit
+// should not need the metadata for every attack on a garment's page.
+export const CLASSIC_COMBAT_BANK = Object.freeze({
+  7: 7, 8: 7,                       // Armed stances
+  9: 9, 10: 9, 11: 9,               // Melee
+  12: 12, 13: 12, 14: 12,           // Two-handed melee
+  16: 16, 17: 16,                   // Spells
+  18: 18, 19: 18,                   // Ranged attacks
+  20: 20,                           // Recoil
+  26: 26, 27: 26, 28: 26, 29: 26,   // Mounted attacks
+  64: 64, 71: 64, 76: 64, 77: 64,   // Gargoyle flight
+});
+
 // Resolve chained AnimationSequence mappings without trusting a cycle.
 export function animationAction(entry, group) {
   let id = group | 0;

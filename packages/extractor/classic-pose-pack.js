@@ -1,10 +1,10 @@
-import { animationAction, animationBank } from '../protocol/src/animation.js';
+import {
+  animationAction, animationBank, CLASSIC_MOVEMENT_GROUPS, CLASSIC_COMBAT_BANK,
+} from '../protocol/src/animation.js';
 import sharp from './safe-sharp.js';
 
 const LIMIT = 1024;
 const ACTIONS = [4, 25];
-const MOVEMENT = [0, 1, 2, 3, 15, 23, 24];
-const MOVEMENT_PIXELS = 192 * 1024;
 
 async function* peopleBodies(index, readShard) {
   const people = id => animationBank(Number(id), index.mobTypes?.[id]) === 'people';
@@ -79,10 +79,10 @@ function layout(frames, width) {
   return sheets;
 }
 
-function register(index, pages, sources, sheets) {
+function register(index, pages, sources, sheets, bank) {
   for (const { w, h, slots } of sheets) {
     const id = pages.length;
-    pages.push({ w, h, remaining: slots.length });
+    pages.push({ w, h, remaining: slots.length, bank });
     for (const [source, u, v, width, height, x, y] of slots) {
       const entry = sources[source] ??= { file: index.pages[source].file, frames: [] };
       entry.frames.push([u, v, width, height, id, x, y]);
@@ -140,27 +140,33 @@ export async function packClassicPoses(index, { readShard, readPage }) {
   return render(index, readPage, pages, sources);
 }
 
-function addMovement(index, pages, sources, clips) {
-  const sheets = layout(clips.flat(), LIMIT);
-  if (sheets.length === 1) return register(index, pages, sources, sheets);
+function addCycles(index, pages, sources, clips, width, bank) {
+  const frames = clips.flat();
+  let sheets = layout(frames, width);
+  if (width < LIMIT && (sheets.length > 1 || sheets[0].w > width)) sheets = layout(frames, LIMIT);
+  if (sheets.length === 1) return register(index, pages, sources, sheets, bank);
   // Unusually large custom atlases may need a split. Never break a
   // direction across sheets. An oversized cycle stays on the native path.
   if (clips.length > 1) {
     const half = Math.floor(clips.length / 2);
-    addMovement(index, pages, sources, clips.slice(0, half));
-    addMovement(index, pages, sources, clips.slice(half));
+    addCycles(index, pages, sources, clips.slice(0, half), width, bank);
+    addCycles(index, pages, sources, clips.slice(half), width, bank);
   }
 }
 
 // Keep all facings of an action together so a turn reuses the same PNG.
 // Nearby garments share the download up to a soft pixel budget. Bound
 // the source range too, to avoid keeping many unfinished sheets in RAM.
-export async function packClassicMovement(index, { readShard, readPage }) {
+async function packCycles(index, { readShard, readPage }, actions, budget, width, banks = {}) {
   const pages = [], sources = {};
-  const batches = new Map(), seen = new Set();
+  const batches = new Map(), seenByBank = new Map();
+  const flush = batch => addCycles(index, pages, sources, batch.clips, width, batch.bank);
   for await (const [id, body] of peopleBodies(index, readShard)) {
-    for (const action of MOVEMENT) {
+    for (const action of actions) {
       if (animationAction(body, action) !== action) continue;
+      const bank = banks[action];
+      if (!seenByBank.has(bank)) seenByBank.set(bank, new Set());
+      const seen = seenByBank.get(bank);
       const clips = [];
       let pixels = 0;
       for (const clip of Object.values(body.actions?.[action]?.dirs ?? {})) {
@@ -173,15 +179,24 @@ export async function packClassicMovement(index, { readShard, readPage }) {
       if (!clips.length) continue;
       const source = clips[0][0].page;
       let batch = batches.get(action);
-      if (!batch || source !== batch.source || id - batch.first >= 16 || pixels + batch.pixels > MOVEMENT_PIXELS) {
-        if (batch) addMovement(index, pages, sources, batch.clips);
-        batch = { clips: [], first: id, source, pixels: 0 };
+      if (!batch || source !== batch.source || id - batch.first >= 16 || pixels + batch.pixels > budget) {
+        if (batch) flush(batch);
+        batch = { bank, clips: [], first: id, source, pixels: 0 };
         batches.set(action, batch);
       }
       batch.clips.push(...clips);
       batch.pixels += pixels;
     }
   }
-  for (const batch of batches.values()) addMovement(index, pages, sources, batch.clips);
+  for (const batch of batches.values()) flush(batch);
   return render(index, readPage, pages, sources);
+}
+
+export function packClassicMovement(index, inputs) {
+  return packCycles(index, inputs, CLASSIC_MOVEMENT_GROUPS, 192 * 1024, LIMIT);
+}
+
+export function packClassicCombat(index, inputs) {
+  // A short hit or swing should fetch fewer unrelated outfit layers.
+  return packCycles(index, inputs, Object.keys(CLASSIC_COMBAT_BANK).map(Number), 128 * 1024, 512, CLASSIC_COMBAT_BANK);
 }
