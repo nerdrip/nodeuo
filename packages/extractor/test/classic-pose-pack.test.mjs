@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { packClassicPoses } from '../classic-pose-pack.js';
+import { packClassicMovement, packClassicPoses } from '../classic-pose-pack.js';
 import sharp from '../safe-sharp.js';
 
 const frame = (page, u, v, w = 5, h = 7) => ({ page, u, v, w, h });
@@ -28,7 +28,7 @@ async function fixture(bodies, width = 64, height = 32) {
     mobTypes: { 320: { type: 'EQUIPMENT' }, 400: { type: 'HUMAN' }, 777: { type: 'MONSTER' } },
   };
   const reads = [];
-  const pack = () => packClassicPoses(index, {
+  const pack = (encode = packClassicPoses) => encode(index, {
     readShard: async shard => {
       assert.equal(shard, index.shards[0]);
       return { bodies };
@@ -115,4 +115,78 @@ test('spills to another page without exceeding 1024 pixels including borders', a
   assert.deepEqual(reads, ['a.png']);
   assert.deepEqual(pages.map(({ w, h }) => [w, h]), [[1024, 513], [512, 513]]);
   assert.deepEqual(sources[0].frames.map(row => row.slice(4)), [[0, 1, 1], [0, 513, 1], [1, 1, 1]]);
+});
+
+test('packs all facings and nearby clothing together per gait without enlarging the idle atlas', async () => {
+  const actions = [0, 1, 2, 3, 15, 23, 24];
+  const moving = offset => Object.fromEntries(actions.map((action, i) => {
+    const x = i * 12;
+    return [action, { dirs: [
+      [frame(0, x, offset), frame(1, x + 6, offset)],
+      [frame(0, x, offset + 8), frame(0, x + 6, offset + 8)],
+    ] }];
+  }));
+  const idle = pose(frame(0, 100, 0));
+  const { pack, reads, pixels, index } = await fixture({
+    400: { actions: { ...moving(0), 4: idle } },
+    401: { actions: moving(16) },
+  }, 128);
+  index.mobTypes[401] = { type: 'EQUIPMENT' };
+  const { pages, sources } = await pack(packClassicMovement);
+  assert.deepEqual(reads, ['a.png', 'b.png']);
+  assert.equal(pages.length, actions.length);
+  const rows = Object.values(sources).flatMap(source => source.frames);
+  assert.equal(rows.length, actions.length * 8);
+  for (const [i] of actions.entries()) {
+    const owners = rows.filter(([u]) => Math.floor(u / 12) === i).map(row => row[4]);
+    assert.equal(owners.length, 8);
+    assert.equal(new Set(owners).size, 1);
+  }
+  // The second frame came from another native page with different RGB.
+  const [u, v, w, h, sheet, x, y] = sources[1].frames[0];
+  const region = await sharp(pages[sheet].png).extract({ left: x, top: y, width: w, height: h }).raw().toBuffer();
+  for (let dy = 0; dy < h; dy++) {
+    const start = ((v + dy) * index.atlasW + u) * 4;
+    assert.deepEqual(region.subarray(dy * w * 4, (dy + 1) * w * 4), pixels[1].subarray(start, start + w * 4));
+  }
+  const restOnly = await fixture({ 400: body(idle) }, 128);
+  assert.deepEqual(await pack(), await restOnly.pack());
+  assert.deepEqual(await pack(packClassicMovement), { pages, sources });
+});
+
+test('keeps damaged directions and unrelated actions native, including aliased and custom clips', async () => {
+  const unused = frame(1, 0, 0);
+  const a = frame(0, 12, 0), b = frame(0, 18, 0);
+  const { pack, reads } = await fixture({
+    320: { actions: { 0: { dirs: [[unused, null], [a, b, a], [unused, { ...a, customFile: 'art.png' }]] } } },
+    777: { actions: { 1: pose(unused) } },
+    970: { actions: { 2: { dirs: [[unused, frame(1, 64, 0)], [frame(0, 24, 0)]] } } },
+    990: { actions: { 3: pose(unused), 7: pose(unused), 9: pose(unused) }, actionAliases: { 3: 7 } },
+  });
+  const { pages, sources } = await pack(packClassicMovement);
+  assert.deepEqual(reads, ['a.png']);
+  assert.equal(pages.length, 2);
+  assert.deepEqual(sources[0].frames.map(([u]) => u), [12, 18, 24]);
+});
+
+test('never splits a cycle even when the directions together exceed the sheet limit', async () => {
+  const large = (page, column) => frame(page, column * 510, 0, 510, 511);
+  const { pack, reads } = await fixture({
+    400: { actions: {
+      0: { dirs: [[large(0, 0), large(0, 1)], [large(0, 2)]] },
+      1: { dirs: [[large(1, 0), large(1, 1), large(1, 2)]] },
+    } },
+  }, 1530, 511);
+  const { pages, sources } = await pack(packClassicMovement);
+  assert.deepEqual(reads, ['a.png']);
+  assert.deepEqual(pages.map(({ w, h }) => [w, h]), [[1024, 513], [512, 513]]);
+  assert.deepEqual(sources[0].frames.map(row => row[4]), [0, 0, 1]);
+});
+
+test('limits unrelated downloads even when more garments would physically fit', async () => {
+  const gear = u => ({ actions: { 1: { dirs: [[frame(0, u, 0, 180, 300), frame(0, u + 180, 0, 180, 300)]] } } });
+  const { pack } = await fixture({ 520: gear(0), 521: gear(360) }, 720, 300);
+  const { pages, sources } = await pack(packClassicMovement);
+  assert.equal(pages.length, 2);
+  assert.deepEqual(sources[0].frames.map(row => row[4]), [0, 0, 1, 1]);
 });

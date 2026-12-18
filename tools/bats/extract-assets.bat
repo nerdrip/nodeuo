@@ -6,22 +6,16 @@ REM Usage:
 REM   extract-assets.bat                   - full extract (every step)
 REM   extract-assets.bat <step>[,<step>]   - extract only listed step(s)
 REM
-REM Available steps (any order, comma-separated):
-REM   hues tiledata art texmaps gumps cursors radarcol map statics cliloc
-REM   sounds anim music multi animdata housedata
+REM See DEFAULT_STEPS in packages\extractor\extract.js for the full list.
 REM
 REM Examples:
 REM   extract-assets.bat anim              - re-extract only the mobile atlas
-REM   extract-assets.bat multi,music       - just multis + music
-REM   extract-assets.bat                   - everything (45-60s on a fresh box)
+REM   extract-assets.bat "multi,music"     - just multis + music
+REM   extract-assets.bat                   - everything
 REM
 REM Override source dir per-call:
 REM   set "UO_SRC=C:\Path\To\Ultima Online Classic"
 REM   extract-assets.bat
-REM
-REM Steps run by default:
-REM   hues, tiledata, art, texmaps, gumps, cursors, radarcol, map, statics,
-REM   cliloc, sounds, anim, music, multi, animdata, housedata
 
 setlocal
 chcp 65001 >NUL 2>&1
@@ -32,7 +26,7 @@ where node >NUL 2>&1
 if errorlevel 1 (
   echo.
   echo [extract] FAILED: node.exe not found in PATH.
-  echo Install Node.js 20.11+ from https://nodejs.org and reopen this window.
+  echo Install the Node.js version listed in .node-version and reopen this window.
   echo.
   pause
   exit /b 1
@@ -58,7 +52,7 @@ if not exist "%UO_SRC%" (
   echo Set UO_SRC to the folder that contains art.mul / map0.mul / hues.mul / ...
   echo Example:
   echo     set "UO_SRC=C:\Program Files (x86)\Electronic Arts\Ultima Online Classic"
-  echo     tools\extract-assets.bat
+  echo     tools\bats\extract-assets.bat
   echo.
   pause
   exit /b 1
@@ -69,9 +63,6 @@ REM First positional arg = subset (e.g. "anim" or "anim,multi"). Falls back
 REM to the env-var override (UO_ONLY) and finally the full default list.
 set "UO_SUBSET=%~1"
 if not "%UO_SUBSET%"=="" set "UO_ONLY=%UO_SUBSET%"
-if "%UO_ONLY%"=="" (
-  set "UO_ONLY=hues,tiledata,art,texmaps,gumps,cursors,radarcol,map,statics,cliloc,sounds,anim,music,multi,animdata,housedata"
-)
 
 if not exist "%UO_OUT%" mkdir "%UO_OUT%"
 
@@ -80,12 +71,14 @@ node --version
 echo [extract] cwd:   %CD%
 echo [extract] src:   %UO_SRC%
 echo [extract] out:   %UO_OUT%
-echo [extract] only:  %UO_ONLY%
-echo [extract] (full extract takes ~45-60s the first time; some steps print
-echo            nothing until they finish - be patient on art / gumps / sounds)
+echo [extract] A full extraction can take several minutes.
 echo.
 
-node packages\extractor\extract.js --src "%UO_SRC%" --out "%UO_OUT%" --only %UO_ONLY%
+if defined UO_ONLY (
+  node packages\extractor\extract.js --src "%UO_SRC%" --out "%UO_OUT%" --only "%UO_ONLY%"
+) else (
+  node packages\extractor\extract.js --src "%UO_SRC%" --out "%UO_OUT%"
+)
 REM `if errorlevel N` is the canonical way to check exit codes in cmd
 REM batch files - it returns true when ERRORLEVEL >= N.
 if errorlevel 1 (

@@ -33,9 +33,9 @@ let manager, bitmap, request, tag;
 function canvas(width, height) {
   return Object.assign(document.createElement('canvas'), { width, height, close: vi.fn() });
 }
-function nativePage() {
+function nativePage(id = 4) {
   const page = new Texture({ source: new ImageSource({ resource: canvas(128, 128) }) });
-  page._uoAtlasPageKey = 'mobiles:4';
+  page._uoAtlasPageKey = 'mobiles:' + id;
   manager._atlasPages.set(page._uoAtlasPageKey, page);
   return page;
 }
@@ -59,6 +59,139 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   fetchJsonVerified.mockReset();
+});
+
+describe('compact Classic movement', () => {
+  const secondFile = 'mobiles-atlas-page-005-1234567890abcdef.png';
+  const stride = [meta, { ...meta, u: 32, cx: 11, cy: -5 }, { ...meta, page: 5, u: 10 }];
+  const action = { dirs: { 0: stride, 1: [...stride].reverse() } };
+  const mobile = {
+    ...native, pages: { ...native.pages, 5: { file: secondFile } },
+    bodies: {
+      400: { actions: { 0: action, 2: action, 15: action, 23: action, 24: action }, actionAliases: { 1: 0, 3: 2 } },
+      529: { actions: { 0: { dirs: { 0: stride.slice(0, 2) } } } },
+    },
+  };
+  const index = { ...poses, pages: [], sources: {}, movement: {
+    4: { file: sourceFile, sha256: 'b'.repeat(64), bytes: 201 },
+    5: { file: secondFile, sha256: 'c'.repeat(64), bytes: 180 },
+  } };
+  const shard4 = { ...poses, sources: { 4: { file: sourceFile, frames: [
+    [10, 51, 17, 23, 0, 1, 2], [32, 51, 17, 23, 0, 21, 2],
+  ] } } };
+  const shard5 = { ...poses, sources: { 5: { file: secondFile, frames: [[10, 51, 17, 23, 0, 41, 2]] } } };
+
+  function install(part = async () => shard4) {
+    tag = document.createElement('meta');
+    tag.name = 'nodeuo-classic-poses';
+    tag.content = 'a'.repeat(64) + ':321';
+    document.head.appendChild(tag);
+    fetchJsonVerified.mockImplementation(async url => {
+      if (url.includes('/index-')) return index;
+      return url.includes('/movement-b') ? part() : shard5;
+    });
+    manager.configureMobileAtlas(mobile);
+    const load = manager._loadAtlasPageUncached.bind(manager);
+    const nativeLoad = vi.fn(nativePage);
+    vi.spyOn(manager, '_loadAtlasPageUncached').mockImplementation((kind, id, ...args) =>
+      kind === 'mobiles' ? nativeLoad(id) : load(kind, id, ...args));
+    return nativeLoad;
+  }
+
+  it('only reads moving shards on demand, sharing a sheet across a page boundary, turns and wearers', async () => {
+    const nativeLoad = install();
+    await manager._classicPoseReady;
+    expect(fetchJsonVerified).toHaveBeenCalledOnce();
+    expect(request).not.toHaveBeenCalled();
+    await Promise.all([
+      manager.prefetchMobileCycle(901, 1, 0), manager.prefetchMobileCycle(529, 0, 0, 400),
+      manager.mobileFrameTexture(400, 0, 0, 2),
+    ]);
+    expect(fetchJsonVerified).toHaveBeenCalledTimes(3);
+    expect(fetchJsonVerified).toHaveBeenCalledWith('/assets/classic-poses/movement-' + 'b'.repeat(64) + '.json',
+      expect.objectContaining({ sha256: 'b'.repeat(64), bytes: 201 }));
+    for (const group of [0, 1, 2, 3, 15, 23, 24]) {
+      await manager.prefetchMobileCycle(400, group, 1);
+      for (const frame of [0, 1, 2]) {
+        const pose = manager.mobileFrameTextureSync(400, group, 1, frame);
+        expect(pose.frameCount).toBe(3);
+        expect(pose.texture.frame.x).toBe(41 - frame * 20);
+      }
+    }
+    const gear = manager.mobileFrameTextureSync(529, 0, 0, 2, 400, 3);
+    expect(gear).toMatchObject({ cx: 11, cy: -5, frameCount: 2 });
+    expect(gear.texture.frame.x).toBe(21);
+    expect(request).toHaveBeenCalledOnce();
+    expect(nativeLoad).not.toHaveBeenCalled();
+  });
+
+  it.each(['missing', 'incomplete', 'stale'])('keeps only the affected native page for a %s shard', async failure => {
+    const nativeLoad = install(async () => {
+      if (failure === 'missing') throw Error('404');
+      const partial = structuredClone(shard4);
+      if (failure === 'incomplete') partial.sources[4].frames.pop();
+      else partial.sources[4].file = 'other.png';
+      return partial;
+    });
+    await manager.prefetchMobileCycle(400, 0, 0);
+    expect(nativeLoad).toHaveBeenCalledOnce();
+    expect(nativeLoad).toHaveBeenCalledWith(4);
+    expect(manager.mobileFrameTextureSync(400, 0, 0, 1).texture.frame.x).toBe(32);
+    expect(manager.mobileFrameTextureSync(400, 0, 0, 2).texture.frame.x).toBe(41);
+    await manager.prefetchMobileCycle(400, 0, 1);
+    expect(fetchJsonVerified).toHaveBeenCalledTimes(3);
+  });
+
+  it('falls back for every source of one failed sheet without retrying its download', async () => {
+    const nativeLoad = install();
+    request.mockRejectedValue(new Error('offline'));
+    await manager.prefetchMobileCycle(400, 2, 0);
+    expect(nativeLoad).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledOnce();
+    manager._unloadAtlasPage('mobiles:4');
+    expect((await manager.mobileFrameTexture(400, 2, 0, 1)).texture.frame.x).toBe(32);
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it('ignores a late movement index without starting an obsolete native fallback', async () => {
+    const gate = Promise.withResolvers();
+    const nativeLoad = install(() => gate.promise);
+    const p = manager.prefetchMobileCycle(529, 0, 0, 400);
+    await vi.waitFor(() => expect(fetchJsonVerified).toHaveBeenCalledTimes(2));
+    manager.configureMobileAtlas(native);
+    gate.resolve(shard4);
+    await p;
+    expect(request).not.toHaveBeenCalled();
+    expect(nativeLoad).not.toHaveBeenCalled();
+  });
+
+  it('only speculates on compact sheets and never pulls full pages during a failed warmup', async () => {
+    const nativeLoad = install();
+    await manager._classicPoseReady;
+    request.mockRejectedValue(new Error('offline'));
+    await manager.prepareClassicStride(400, 0, 0);
+    await manager.prepareClassicStride(529, 0, 0, 400);
+    expect(request).toHaveBeenCalledOnce();
+    expect(nativeLoad).not.toHaveBeenCalled();
+    const visible = await manager.mobileFrameTexture(400, 0, 0, 0);
+    expect(visible.texture.frame.x).toBe(10);
+    expect(nativeLoad).toHaveBeenCalledOnce();
+  });
+
+  it('skips movement probes for a resident page or strip and retains prepared equipment across a stop', async () => {
+    const nativeLoad = install();
+    await manager._classicPoseReady;
+    nativePage();
+    await manager.prepareClassicStride(400, 0, 0);
+    expect(fetchJsonVerified).toHaveBeenCalledOnce();
+    expect(request).not.toHaveBeenCalled();
+    manager._unloadAtlasPage('mobiles:4');
+    await manager.prepareClassicStride(529, 0, 0, 400);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5000);
+    trimClassicAtlases(manager, 9000);
+    expect(manager.mobileFrameTextureSync(529, 0, 0, 1, 400).texture.frame.x).toBe(21);
+    expect(nativeLoad).not.toHaveBeenCalled();
+  });
 });
 
 describe('compact Classic first poses', () => {

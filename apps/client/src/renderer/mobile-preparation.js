@@ -1,5 +1,5 @@
-// Limit speculative work to the first pose. The normal renderer owns the
-// rest of each animation cycle and remains authoritative on cache misses.
+// Nearby actors only need the first pose. For our own player, wait for
+// the outfit to load before preparing the small Classic movement sheets.
 import { assets } from '../assets/asset-manager.js';
 import { predictedCreatureBounds } from '../assets/creature-visibility.js';
 import { warmOriginalWearableFit } from '../assets/originals-wearable-fit.js';
@@ -34,20 +34,24 @@ function prepareRestPose(mob, direction, poses, outfits) {
   };
   const group = resolveRenderableGroup(body, Action.Idle, context, direction);
   const key = `${body}:${group}:${direction}`;
+  let rest;
   if (!poses.has(key)) {
     if (mob !== world.player && poses.size >= MAX_BODY_POSES) return false;
     poses.add(key);
-    void assets.mobileFrameTexture(body, group, direction, 0, false).catch(() => {});
+    rest = assets.mobileFrameTexture(body, group, direction, 0, false).catch(() => {});
   }
   if (equipment?.size) {
     if (mob !== world.player && outfits.length >= MAX_OUTFITS) return false;
-    outfits.push({ mob, direction, body, mount, group, context });
+    outfits.push({ mob, direction, body, mount, group, context, rest });
   }
   return true;
 }
 
-function prepareOutfit({ mob, direction, body, mount, group, context }) {
+function prepareOutfit({ mob, direction, body, mount, group, context, rest }, preparation) {
   const equipment = mob.equipment;
+  const local = mob === world.player && assets.graphicsVersion === 'classic' && !context.isFlying;
+  const ready = local ? [rest, assets._classicPoseReady] : null;
+  const layers = local ? [[body, false]] : null;
   if (mount) {
     const bank = resolveRenderableGroup(mount, Action.Idle, null, direction);
     void assets.mobileFrameTexture(mount, bank, direction, 0, false).catch(() => {});
@@ -63,8 +67,26 @@ function prepareOutfit({ mob, direction, body, mount, group, context }) {
     const wearer = assets.equipmentArtContext(animBody, mob.body, item.itemId);
     const bank =
       gargoyle && !mount ? resolveRenderableGroup(animBody, Action.Idle, context, direction, wearer) : group;
-    void assets.mobileFrameTexture(animBody, bank, direction, 0, wearer).catch(() => {});
+    const pose = assets.mobileFrameTexture(animBody, bank, direction, 0, wearer).catch(() => {});
+    ready?.push(pose);
+    layers?.push([animBody, wearer]);
   }
+  if (!local) return;
+  const art = assets.mobileRevision, revision = mob._equipmentRevision;
+  const key = [mob.serial, body, art, revision, mount, context.inWarMode].join('/');
+  if (preparation.strides === key) return;
+  preparation.strides = key;
+  void Promise.all(ready).then(() => {
+    if (preparation.disposed || preparation.strides !== key || mob !== world.player || mob.isDead
+        || mob._equipmentRevision !== revision || assets.mobileRevision !== art
+        || assets.graphicsVersion !== 'classic' || !assets._classicMovement?.shards.size) return;
+    for (const [id, wearer] of layers) {
+      const walk = resolveRenderableGroup(id, Action.Walk, context, direction, wearer);
+      const run = resolveRenderableGroup(id, Action.Run, { ...context, run: true }, direction, wearer);
+      void assets.prepareClassicStride(id, walk, direction, wearer).catch(() => {});
+      if (run !== walk) void assets.prepareClassicStride(id, run, direction, wearer).catch(() => {});
+    }
+  });
 }
 
 export class MobilePreparation {
@@ -78,6 +100,8 @@ export class MobilePreparation {
       mob === this.rider &&
       this.facing === mob.direction &&
       this.revision === mob._equipmentRevision &&
+      this.warMode === mob.warMode &&
+      this.flying === mob.isFlying &&
       this.art === assets.mobileRevision &&
       this.body === mob.body
     )
@@ -85,6 +109,8 @@ export class MobilePreparation {
     this.rider = mob;
     this.facing = mob.direction;
     this.revision = mob._equipmentRevision;
+    this.warMode = mob.warMode;
+    this.flying = mob.isFlying;
     this.body = mob.body;
     this.art = assets.mobileRevision;
     this.offer(mob);
@@ -132,7 +158,7 @@ export class MobilePreparation {
       if (prepareRestPose(mob, direction, poses, outfits)) this.recent.set(mob, { key, time: now });
     }
     this.pending.clear();
-    for (const outfit of outfits) prepareOutfit(outfit);
+    for (const outfit of outfits) prepareOutfit(outfit, this);
   }
   destroy() {
     this.disposed = true;

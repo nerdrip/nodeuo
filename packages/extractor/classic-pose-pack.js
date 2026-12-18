@@ -3,37 +3,51 @@ import sharp from './safe-sharp.js';
 
 const LIMIT = 1024;
 const ACTIONS = [4, 25];
+const MOVEMENT = [0, 1, 2, 3, 15, 23, 24];
+const MOVEMENT_PIXELS = 192 * 1024;
+
+async function* peopleBodies(index, readShard) {
+  const people = id => animationBank(Number(id), index.mobTypes?.[id]) === 'people';
+  for (const shard of Object.values(index.shards)) {
+    if (shard.bodyIds && !shard.bodyIds.some(people)) continue;
+    const { bodies } = await readShard(shard);
+    for (const [id, body] of Object.entries(bodies)) {
+      if (people(id)) yield [Number(id), body];
+    }
+  }
+}
+
+function nativeFrame(index, frame) {
+  if (!frame || frame.customFile) return false;
+  const { page, u, v, w, h } = frame;
+  return [page, u, v, w, h].every(Number.isSafeInteger) && page >= 0 && !!index.pages[page]?.file
+    && u >= 0 && v >= 0 && w >= 1 && h >= 1 && w + 2 <= LIMIT && h + 2 <= LIMIT
+    && u + w <= (index.atlasW ?? Infinity) && v + h <= (index.atlasH ?? Infinity);
+}
+
+function unique(seen, { page, u, v, w, h }) {
+  const key = [page, u, v, w, h].join('/');
+  if (seen.has(key)) return false;
+  seen.add(key);
+  return true;
+}
 
 // Keep the starter outfit separate from the rest of the wardrobe. A
 // mounted rider should not have to load the standing version as well.
 async function collect(index, readShard) {
   const groups = Array.from({ length: 6 }, () => []);
-  const people = id => animationBank(Number(id), index.mobTypes?.[id]) === 'people';
   const seen = new Set();
-  for (const shard of Object.values(index.shards)) {
-    if (shard.bodyIds && !shard.bodyIds.some(people)) continue;
-    const { bodies } = await readShard(shard);
-    for (const [id, body] of Object.entries(bodies)) {
-      if (!people(id)) continue;
-      const population = id >= 400 && id < 512 ? 0 : id >= 512 && id < 1024 ? 1 : 2;
-      for (const [i, action] of ACTIONS.entries()) {
-        // Aliases use the resolved action's source coordinates. Keep
-        // animated banks on the normal path for their entire cycle.
-        if (animationAction(body, action) !== action) continue;
-        const clips = Object.values(body.actions?.[action]?.dirs ?? {});
-        if (clips.some(clip => clip?.length > 1)) continue;
-        for (const clip of clips) {
-          const frame = clip?.[0];
-          if (!frame || frame.customFile) continue;
-          const { page, u, v, w, h } = frame;
-          if (![page, u, v, w, h].every(Number.isSafeInteger) || page < 0 || !index.pages[page]?.file
-              || u < 0 || v < 0 || w < 1 || h < 1 || w + 2 > LIMIT || h + 2 > LIMIT
-              || u + w > index.atlasW || v + h > index.atlasH) continue;
-          const key = [page, u, v, w, h].join('/');
-          if (seen.has(key)) continue;
-          seen.add(key);
-          groups[i * 3 + population].push({ page, u, v, w, h });
-        }
+  for await (const [id, body] of peopleBodies(index, readShard)) {
+    const population = id >= 400 && id < 512 ? 0 : id >= 512 && id < 1024 ? 1 : 2;
+    for (const [i, action] of ACTIONS.entries()) {
+      // Aliases use the resolved action's source coordinates. Keep
+      // animated banks on the normal path for their entire cycle.
+      if (animationAction(body, action) !== action) continue;
+      const clips = Object.values(body.actions?.[action]?.dirs ?? {});
+      if (clips.some(clip => clip?.length > 1)) continue;
+      for (const clip of clips) {
+        const frame = clip?.[0];
+        if (nativeFrame(index, frame) && unique(seen, frame)) groups[i * 3 + population].push(frame);
       }
     }
   }
@@ -42,31 +56,42 @@ async function collect(index, readShard) {
 
 // First-fit shelves, tallest first. Every sprite owns one transparent
 // pixel on all four sides. Trim unused space at the page edges.
-function layout(frames, width, index, pages, sources) {
+function layout(frames, width) {
   frames.sort((a, b) => b.h - a.h || b.w - a.w || a.page - b.page || a.v - b.v || a.u - b.u);
   let page;
-  const rows = [];
+  const rows = [], sheets = [];
   for (const { page: source, u, v, w, h } of frames) {
     let row = rows.find(r => r.x + w + 2 <= width);
     if (!row) {
       if (!page || page.h + h + 2 > LIMIT) {
-        page = { w: 0, h: 0 };
-        pages.push(page);
+        page = { w: 0, h: 0, slots: [] };
+        sheets.push(page);
         rows.length = 0;
       }
       row = { x: 0, y: page.h };
       rows.push(row);
       page.h += h + 2;
     }
-    const entry = sources[source] ??= { file: index.pages[source].file, frames: [] };
-    entry.frames.push([u, v, w, h, pages.length - 1, row.x + 1, row.y + 1]);
+    page.slots.push([source, u, v, w, h, row.x + 1, row.y + 1]);
     row.x += w + 2;
     page.w = Math.max(page.w, row.x);
+  }
+  return sheets;
+}
+
+function register(index, pages, sources, sheets) {
+  for (const { w, h, slots } of sheets) {
+    const id = pages.length;
+    pages.push({ w, h, remaining: slots.length });
+    for (const [source, u, v, width, height, x, y] of slots) {
+      const entry = sources[source] ??= { file: index.pages[source].file, frames: [] };
+      entry.frames.push([u, v, width, height, id, x, y]);
+    }
   }
 }
 
 async function copySource(png, frames, pages) {
-  // Decode just the bounding region of this page, once for both actions.
+  // Decode just the bounding region of this page, once for all actions.
   let left = Infinity, top = Infinity, right = 0, bottom = 0;
   for (const [u, v, w, h] of frames) {
     left = Math.min(left, u);
@@ -77,13 +102,32 @@ async function copySource(png, frames, pages) {
   const width = right - left;
   const pixels = await sharp(png).extract({ left, top, width, height: bottom - top })
     .ensureAlpha().raw().toBuffer();
+  const ready = [];
   for (const [u, v, w, h, page, x, y] of frames) {
     const target = pages[page];
+    target.raw ??= Buffer.alloc(target.w * target.h * 4);
     for (let dy = 0; dy < h; dy++) {
       const start = ((v - top + dy) * width + u - left) * 4;
       pixels.copy(target.raw, ((y + dy) * target.w + x) * 4, start, start + w * 4);
     }
+    if (--target.remaining === 0) ready.push(target);
   }
+  return ready;
+}
+
+// A direction can straddle two native pages. Allocate each sheet on
+// first use and encode it as soon as its last source has been copied.
+async function render(index, readPage, pages, sources) {
+  for (const [id, { frames }] of Object.entries(sources)) {
+    const ready = await copySource(await readPage(index.pages[id]), frames, pages);
+    for (const page of ready) {
+      const raw = { width: page.w, height: page.h, channels: 4 };
+      page.png = await sharp(page.raw, { raw }).png().toBuffer();
+      delete page.raw;
+      delete page.remaining;
+    }
+  }
+  return { pages, sources };
 }
 
 export async function packClassicPoses(index, { readShard, readPage }) {
@@ -91,16 +135,53 @@ export async function packClassicPoses(index, { readShard, readPage }) {
   const pages = [], sources = {};
   for (const [i, frames] of groups.entries()) {
     const compact = i % 3 === 0 && frames.every(frame => frame.w + 2 <= 512);
-    layout(frames, compact ? 512 : LIMIT, index, pages, sources);
+    register(index, pages, sources, layout(frames, compact ? 512 : LIMIT));
   }
-  for (const page of pages) page.raw = Buffer.alloc(page.w * page.h * 4);
-  for (const [id, { frames }] of Object.entries(sources)) {
-    await copySource(await readPage(index.pages[id]), frames, pages);
+  return render(index, readPage, pages, sources);
+}
+
+function addMovement(index, pages, sources, clips) {
+  const sheets = layout(clips.flat(), LIMIT);
+  if (sheets.length === 1) return register(index, pages, sources, sheets);
+  // Unusually large custom atlases may need a split. Never break a
+  // direction across sheets. An oversized cycle stays on the native path.
+  if (clips.length > 1) {
+    const half = Math.floor(clips.length / 2);
+    addMovement(index, pages, sources, clips.slice(0, half));
+    addMovement(index, pages, sources, clips.slice(half));
   }
-  for (const page of pages) {
-    const raw = { width: page.w, height: page.h, channels: 4 };
-    page.png = await sharp(page.raw, { raw }).png().toBuffer();
-    delete page.raw;
+}
+
+// Keep all facings of an action together so a turn reuses the same PNG.
+// Nearby garments share the download up to a soft pixel budget. Bound
+// the source range too, to avoid keeping many unfinished sheets in RAM.
+export async function packClassicMovement(index, { readShard, readPage }) {
+  const pages = [], sources = {};
+  const batches = new Map(), seen = new Set();
+  for await (const [id, body] of peopleBodies(index, readShard)) {
+    for (const action of MOVEMENT) {
+      if (animationAction(body, action) !== action) continue;
+      const clips = [];
+      let pixels = 0;
+      for (const clip of Object.values(body.actions?.[action]?.dirs ?? {})) {
+        if (!Array.isArray(clip) || clip.includes(undefined) || !clip.every(f => nativeFrame(index, f))) continue;
+        const frames = clip.filter(f => unique(seen, f));
+        if (!frames.length) continue;
+        clips.push(frames);
+        for (const f of frames) pixels += (f.w + 2) * (f.h + 2);
+      }
+      if (!clips.length) continue;
+      const source = clips[0][0].page;
+      let batch = batches.get(action);
+      if (!batch || source !== batch.source || id - batch.first >= 16 || pixels + batch.pixels > MOVEMENT_PIXELS) {
+        if (batch) addMovement(index, pages, sources, batch.clips);
+        batch = { clips: [], first: id, source, pixels: 0 };
+        batches.set(action, batch);
+      }
+      batch.clips.push(...clips);
+      batch.pixels += pixels;
+    }
   }
-  return { pages, sources };
+  for (const batch of batches.values()) addMovement(index, pages, sources, batch.clips);
+  return render(index, readPage, pages, sources);
 }

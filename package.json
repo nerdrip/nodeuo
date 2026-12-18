@@ -17,7 +17,7 @@
     "client": "pnpm --filter @uo/client dev",
     "client:perf-smoke": "pnpm --filter @uo/client run client:perf-smoke",
     "client:profile": "pnpm --filter @uo/client run client:profile",
-    "extract": "pnpm --filter @uo/extractor run extract",
+    "extract": "node packages/extractor/extract.js",
     "extract:ktx2": "pnpm --filter @uo/extractor run ktx2",
     "extract:mobile-atlas:migrate": "pnpm --filter @uo/extractor run mobile-atlas:migrate",
     "extract:classic-poses": "node packages/extractor/classic-poses.js",

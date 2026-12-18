@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { verifyClassicPoseFiles } from '../../../packages/extractor/classic-poses.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = join(here, '..', 'dist');
@@ -40,6 +41,14 @@ function verifyCompression(full, label) {
 
 if (requireFile(indexPath, 'index.html')) {
   const html = readFileSync(indexPath, 'utf8');
+  const marker = join(here, '..', 'public/assets/classic-poses/current.json');
+  if (existsSync(marker)) {
+    const poses = JSON.parse(readFileSync(marker, 'utf8'));
+    if (!html.includes(`name="nodeuo-classic-poses" content="${poses.sha256}:${poses.bytes}"`))
+      fail('index.html does not reference the published Classic pose index');
+    if (!await verifyClassicPoseFiles(join(dist, 'assets/classic-poses'), poses))
+      fail('Classic pose files in dist are missing or inconsistent with the extraction');
+  }
   const assetRefs = [...html.matchAll(/(?:src|href)="\/assets\/([^"#?]+)(?:[?#][^"]*)?"/g)]
     .map((m) => m[1]);
   const uniqueRefs = [...new Set(assetRefs)];

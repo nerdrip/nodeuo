@@ -1,4 +1,4 @@
-// Run from the repository root with node tools/audit/enhanced-2d-browser.mjs [--originals].
+// Run from the repository root with node tools/audit/enhanced-2d-browser.mjs [--originals | --strides].
 // This launches a disposable GM Land instance and an isolated browser context.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -15,9 +15,10 @@ const pack = process.argv.includes('--originals') ? 'originals' : 'classic';
 const atlas = process.argv.includes('--atlas');
 const siege = process.argv.includes('--minoc');
 const crowd = process.argv.includes('--crowd');
+const strides = process.argv.includes('--strides');
 const journey = process.argv.includes('--journey');
 const stream = journey || process.argv.includes('--stream');
-const out = path.join(repo, crowd ? 'artifacts/crowd' : journey ? 'artifacts/texture-journey' : stream ? 'artifacts/field-stream'
+const out = path.join(repo, strides ? 'artifacts/strides' : crowd ? 'artifacts/crowd' : journey ? 'artifacts/texture-journey' : stream ? 'artifacts/field-stream'
   : siege ? 'artifacts/fall-of-minoc' : atlas ? 'artifacts/atlas-pack' : 'artifacts/enhanced-2d', pack);
 const lab = new LabSupervisor({
   scriptsDir: path.join(repo, 'apps/scripts/src'),
@@ -64,7 +65,7 @@ async function login() {
     }
   }, pack);
   if (stream) await page.addInitScript(() => performance.setResourceTimingBufferSize(5000));
-  if (crowd) {
+  if (crowd && !strides) {
     const { observeCrowd } = await import('./mobile-crowd.mjs');
     crowdProbe = observeCrowd(page);
   }
@@ -465,7 +466,11 @@ try {
   await mkdir(out, { recursive: true });
   await login();
   await lab.request('climate', { hour: 13, weather: 254, intensity: 0 });
-  if (crowd) {
+  if (strides) {
+    const { mobileStrides } = await import('./mobile-strides.mjs');
+    await visit('meadow', 5678, 1206, 0);
+    await mobileStrides(page, report);
+  } else if (crowd) {
     await visit('meadow', 5678, 1206, 0);
     await crowdProbe(report, shot);
   } else if (stream) {

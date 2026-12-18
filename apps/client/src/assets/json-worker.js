@@ -21,7 +21,7 @@ self.onmessage = async (e) => {
     const headers = new Headers();
     if (etag) headers.set('If-None-Match', etag);
     if (lastModified) headers.set('If-Modified-Since', lastModified);
-    const res = await fetch(url, { headers });
+    const res = await fetch(url, { headers, signal: req.timeoutMs ? AbortSignal.timeout(req.timeoutMs) : undefined });
     if (res.status === 304) {
       self.postMessage({ id, ok: true, notModified: true });
       return;

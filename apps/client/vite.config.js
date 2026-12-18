@@ -196,7 +196,7 @@ function lazyPublicPlugin() {
     transformIndexHtml() {
       const tags = [{ tag: 'meta', attrs: { name: 'nodeuo-originals', content: RUNTIME_VERSION }, injectTo: 'head' }];
       const poses = readManifest(path.join(PUBLIC_ROOT, 'assets/classic-poses/current.json'), null);
-      if (poses?.format === 'nodeuo.classic-poses' && poses.schemaVersion === 1 &&
+      if (poses?.format === 'nodeuo.classic-poses' && [1, 2].includes(poses.schemaVersion) &&
           /^[a-f0-9]{64}$/.test(poses.sha256) && Number.isSafeInteger(poses.bytes)) {
         tags.push({ tag: 'meta', injectTo: 'head', attrs: {
           name: 'nodeuo-classic-poses', content: `${poses.sha256}:${poses.bytes}`,

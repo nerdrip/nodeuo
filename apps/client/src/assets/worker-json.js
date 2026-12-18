@@ -63,7 +63,8 @@ export async function fetchJsonInWorker(url, opts = {}) {
   const w = _ensureWorker();
   if (!w) {
     // Fallback path — main thread.
-    const r = await fetch(url, { headers: opts.headers ?? {} });
+    const r = await fetch(url, { headers: opts.headers ?? {},
+      signal: opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined });
     if (!r.ok) return null;
     if (opts.sha256 || Number.isFinite(opts.bytes)) {
       const buffer = await r.arrayBuffer();
@@ -86,7 +87,7 @@ export async function fetchJsonInWorker(url, opts = {}) {
     _pending.set(id, { resolve, reject });
     try {
       w.postMessage({ id, url, etag: opts.etag, lastModified: opts.lastModified,
-        sha256: opts.sha256, bytes: opts.bytes });
+        sha256: opts.sha256, bytes: opts.bytes, timeoutMs: opts.timeoutMs });
     } catch (error) {
       _stopWorker(error);
     }

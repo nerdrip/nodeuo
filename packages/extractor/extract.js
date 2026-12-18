@@ -53,7 +53,7 @@ if (!args.src) {
   process.exit(2);
 }
 const src = resolve(args.src);
-const out = resolve(args.out ?? 'apps/client/public/assets');
+const out = resolve(args.out ?? CLIENT_ASSET_OUT);
 // Default = every asset extractor we ship — runtime depends on the
 // extracted PNG atlases + JSON manifests under apps/client/public/assets.
 //
@@ -204,7 +204,9 @@ if (only.has('anim')) {
   } else {
     console.log(`[anim]    decoding complete mobile/equipment animation groups…`);
     const r = await extractAnim(src, out);
-    await publishClassicPoses(out);
+    const poses = await publishClassicPoses(out);
+    if (!poses) throw new Error('Missing published animation index');
+    console.log(`[classic-poses] ${poses.reused ? 'reused' : 'built'} ${poses.idlePages} idle and ${poses.movementPages} movement pages`);
     console.log(`[anim]    ${r.count} bodies → ${r.pages} atlas page(s), ${r.shards} metadata shard(s), revision ${r.revision?.slice(0, 12)}`);
     any = true;
   }
@@ -533,6 +535,11 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith('--')) continue;
+    const equals = a.indexOf('=');
+    if (equals > 2) {
+      out[a.slice(2, equals)] = a.slice(equals + 1);
+      continue;
+    }
     const k = a.slice(2);
     out[k] = (argv[i + 1] && !argv[i + 1].startsWith('--')) ? argv[++i] : true;
   }

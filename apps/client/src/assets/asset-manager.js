@@ -10,7 +10,7 @@ import { fetchJsonVerified } from './asset-fetch.js';
 import { FacetAssets } from './facet-assets.js';
 import { trimClassicAtlases } from './classic-atlas-cache.js';
 import { mobileStrip, prepareMobileStrip } from './classic-mobile-atlas.js';
-import { classicPose, loadClassicPosePage, prepareClassicPoses } from './classic-poses.js';
+import { classicPose, loadClassicPosePage, prepareClassicPoses, usesClassicMovement, warmClassicMovement } from './classic-poses.js';
 import { applyAssetOverrideManifest, loadCustomMobileFrame, loadGraphicOverride } from './asset-overrides.js';
 import { canPrepareGfxV2Image, graphicsVersion, disposeGfxV2Texture, trimOriginalTextures } from './gfxv2.js';
 import { leafRoofPlacement } from './originals-roof-placements.js';
@@ -221,7 +221,8 @@ class AssetManager extends FacetAssets {
     this._invalidateMobileArt();
     this.mobilesAtlas = atlas ? { ...atlas, bodies: { ...(atlas.bodies ?? {}) } } : null;
     this._classicPoses = null;
-    void prepareClassicPoses(this, this.mobilesAtlas);
+    this._classicMovement = null;
+    this._classicPoseReady = prepareClassicPoses(this, this.mobilesAtlas);
     this._mobileShardLoads.clear();
     this._shardRetries.clear();
     this._mobileLoadedShards.clear();
@@ -1819,12 +1820,17 @@ class AssetManager extends FacetAssets {
     }
     if (customLoads.length) await Promise.all(customLoads);
     if (revision !== this.mobileRevision || pack !== this.graphicsVersion) return;
+    if (pages.size && usesClassicMovement(this, realBody, resolvedAction)) {
+      await warmClassicMovement(this, realBody, resolvedAction, dirFrames, pages, 0);
+      if (!pages.size || revision !== this.mobileRevision || pack !== this.graphicsVersion) return;
+    }
     // A town arrival can reveal dozens of outfits while terrain preloads
     // still occupy the queue. Only the opening idle page is foreground work.
     const first = dirFrames[0]?.page;
     const idle = (action === 4 || action === 25) && (equipment !== false || canRenderWearables(body));
-    if (pack === 'classic' && pages.has(first)
-        && (idle || classicPose(this, realBody, resolvedAction, dirFrames.length, dirFrames[0]))) {
+    const compactIdle = (resolvedAction === 4 || resolvedAction === 25) && dirFrames.length === 1
+      && dirFrames[0] && classicPose(this, realBody, resolvedAction, 1, dirFrames[0]);
+    if (pack === 'classic' && pages.has(first) && (idle || compactIdle)) {
       pages.delete(first);
       await this._loadMobileFramePage(realBody, resolvedAction, dirFrames.length, dirFrames[0], 0);
       if (revision !== this.mobileRevision || pack !== this.graphicsVersion) return;
@@ -1837,8 +1843,32 @@ class AssetManager extends FacetAssets {
     );
   }
 
+  // Only for the local player's likely next steps. Never speculate on
+  // full pages, even if a download fails or a bank is incomplete.
+  async prepareClassicStride(body, action, direction, equipment = false) {
+    if (!this._classicMovement?.shards.size || !this.isMobileBodyMetadataReady(body, equipment)) return;
+    const info = this._mobileFrameMeta(body, action, direction, 0, equipment);
+    if (!info || info.meta.customFile || !usesClassicMovement(this, info.realBody, info.action)
+        || mobileStrip(this, info.realBody, info.meta)) return;
+    const revision = this.mobileRevision;
+    const pages = new Set([info.meta.page]);
+    await warmClassicMovement(this, info.realBody, info.action, [info.meta], pages, 3);
+    // Keep an ordinary cache reference so idle warmup cleanup cannot
+    // immediately discard the player's movement sheets at a long stop.
+    if (!pages.size && revision === this.mobileRevision && this.graphicsVersion === 'classic') {
+      this.mobileFrameTextureSync(body, action, direction, 0, equipment);
+    }
+  }
+
   async _loadMobileFramePage(body, action, count, meta, priority) {
     if (mobileStrip(this, body, meta)) return;
+    if (usesClassicMovement(this, body, action)) {
+      const revision = this.mobileRevision;
+      const pages = new Set([meta.page]);
+      await warmClassicMovement(this, body, action, [meta], pages, priority);
+      if (!pages.size || revision !== this.mobileRevision || this.graphicsVersion !== 'classic') return;
+      return this._loadAtlasPage('mobiles', meta.page, priority);
+    }
     const pose = classicPose(this, body, action, count, meta);
     if (pose && this._atlasPages.has(pose.page.key)) return;
     const nativeKey = this._atlasPageKey('mobiles', meta.page);

@@ -75,6 +75,24 @@ test('Classic poses are optional, reusable, repairable and only retire owned fil
   assert.equal(await readFile(unrelated, 'utf8'), 'private');
 });
 
+test('upgrades an idle-only marker, ignores KTX2-only changes and repairs a truncated inventory', async t => {
+  const { root, folder } = await fixture(t);
+  const index = await atlas(root, '#768593');
+  const first = await publishClassicPoses(root);
+  const marker = join(folder, 'current.json');
+  await writeFile(marker, JSON.stringify({ ...first, schemaVersion: 1 }));
+  assert.deepEqual(await publishClassicPoses(root), first);
+  index.pages[0].ktx2 = { file: 'encoded.ktx2' };
+  delete index.revision;
+  index.revision = digest(JSON.stringify(index));
+  await writeFile(join(root, indexFile), JSON.stringify(index));
+  assert.equal((await publishClassicPoses(root)).reused, true);
+  const broken = structuredClone(first);
+  delete broken.files[Object.keys(first.files).find(file => file.endsWith('.png'))];
+  await writeFile(marker, JSON.stringify(broken));
+  assert.deepEqual(await publishClassicPoses(root), first);
+});
+
 test('invalid input digests and paths cannot replace the last Classic poses', async t => {
   const { root, folder } = await fixture(t);
   const initial = await atlas(root, '#123456');

@@ -1,20 +1,28 @@
 import { ImageSource, Texture } from 'pixi.js';
+import { animationBank } from '@uo/protocol/animation';
 import { fetchJsonVerified } from './asset-fetch.js';
 
 const root = '/assets/classic-poses/';
 const digest = /^[a-f0-9]{64}$/;
 const dimension = n => Number.isInteger(n) && n > 0 && n <= 1024;
+const movement = new Set([0, 1, 2, 3, 15, 23, 24]);
+const validRef = row => digest.test(row?.sha256) && Number.isSafeInteger(row.bytes)
+  && row.bytes > 0 && row.bytes <= 4 * 1024 * 1024;
 
 // Match the exact native rectangle after Body.def, action aliases and
 // facing selection. Optional KTX2 encodings can change without moving a
 // pixel in the underlying PNG, so use the immutable PNG as the identity.
-export function classicPoseIndex(atlas, data) {
+export function classicPoseIndex(atlas, data, sheets = new Map()) {
   if (data?.format !== 'nodeuo.classic-poses' || data.schemaVersion !== 1 ||
       !Array.isArray(data.pages) || !Number.isSafeInteger(atlas?.atlasW)) return null;
-  const pages = data.pages.map((row, id) => {
+  const pages = data.pages.map(row => {
     if (!/^poses-[a-f0-9]{64}\.png$/.test(row?.file) || !dimension(row.w) || !dimension(row.h)
         || !Number.isInteger(row.bytes) || row.bytes <= 0 || row.bytes > 8 * 1024 * 1024) return null;
-    return { ...row, atlas, id, key: 'mobiles:' + row.file };
+    const shared = sheets.get(row.file);
+    if (shared) return shared.w === row.w && shared.h === row.h && shared.bytes === row.bytes ? shared : null;
+    const page = { ...row, atlas, id: sheets.size, key: 'mobiles:' + row.file };
+    sheets.set(row.file, page);
+    return page;
   });
   const sources = new Map();
   for (const [id, source] of Object.entries(data.sources ?? {})) {
@@ -41,20 +49,76 @@ export async function prepareClassicPoses(manager, atlas) {
   if (!tag) return;
   const [sha256, size] = tag.content.split(':');
   const bytes = Number(size);
-  if (!digest.test(sha256) || !Number.isSafeInteger(bytes) || bytes <= 0 || bytes > 4 * 1024 * 1024) return;
+  if (!validRef({ sha256, bytes })) return;
   try {
-    const data = await fetchJsonVerified(root + 'index-' + sha256 + '.json', { sha256, bytes });
+    const data = await fetchJsonVerified(root + 'index-' + sha256 + '.json', { sha256, bytes, timeoutMs: 2000 });
     if (atlas === manager.mobilesAtlas && manager.graphicsVersion === 'classic') {
-      manager._classicPoses = classicPoseIndex(atlas, data);
+      const sheets = new Map();
+      const poses = classicPoseIndex(atlas, data, sheets);
+      if (!poses) return;
+      const shards = new Map();
+      for (const [id, row] of Object.entries(data.movement ?? {})) {
+        if (row?.file && row.file === atlas.pages[id]?.file && validRef(row)) {
+          shards.set(Number(id), { sha256: row.sha256, bytes: row.bytes });
+        }
+      }
+      manager._classicPoses = poses;
+      manager._classicMovement = { sheets, shards };
     }
   } catch { /* Older deployments and partial updates retain the native path. */ }
 }
 
 export function classicPose(manager, body, action, count, meta) {
-  if (!manager._classicPoses || manager.graphicsVersion !== 'classic' || count !== 1 ||
-      (action !== 4 && action !== 25) || manager._customMobileBodies.has(body)) return null;
-  const pose = manager._classicPoses.get(meta.page)?.get(meta.v * manager.mobilesAtlas.atlasW + meta.u);
+  if (!manager._classicPoses || manager.graphicsVersion !== 'classic' || manager._customMobileBodies.has(body)) return null;
+  const frames = count === 1 && (action === 4 || action === 25)
+    ? manager._classicPoses.get(meta.page)
+    : movement.has(action) && manager._classicMovement?.shards.get(meta.page)?.frames;
+  if (!frames) return null;
+  const pose = frames.get(meta.v * manager.mobilesAtlas.atlasW + meta.u);
   return pose && !pose.page.failed && pose.w === meta.w && pose.h === meta.h ? pose : null;
+}
+
+export function usesClassicMovement(manager, body, action) {
+  return manager.graphicsVersion === 'classic' && movement.has(action) && !manager._customMobileBodies.has(body)
+    && animationBank(body, manager.mobilesAtlas?.mobTypes?.[body]) === 'people';
+}
+
+async function loadMovementIndex(atlas, id, row, sheets) {
+  try {
+    const { sha256, bytes } = row;
+    const data = await fetchJsonVerified(root + 'movement-' + sha256 + '.json', { sha256, bytes, timeoutMs: 2000 });
+    row.frames = classicPoseIndex(atlas, data, sheets)?.get(id);
+  } catch { /* Missing shards fall back once per atlas, not once per frame. */ }
+}
+
+// Remove a native page from the caller's queue only when the entire
+// requested part of its cycle is available. Movement can span multiple
+// native pages, and two shards can both reference the same compact sheet.
+export async function warmClassicMovement(manager, body, action, frames, pages, priority) {
+  const atlas = manager.mobilesAtlas, revision = manager.mobileRevision;
+  const current = () => atlas === manager.mobilesAtlas && manager.graphicsVersion === 'classic'
+    && revision === manager.mobileRevision;
+  if (!manager._classicMovement) await manager._classicPoseReady;
+  if (!current() || !manager._classicMovement) return;
+  const { shards, sheets } = manager._classicMovement;
+  await Promise.all([...pages].map(async id => {
+    const row = shards.get(id);
+    const nativeKey = manager._atlasPageKey('mobiles', id);
+    if (!row || manager._atlasPages.has(nativeKey) || manager._atlasPageLoads.has(nativeKey)) return;
+    row.ready ??= loadMovementIndex(atlas, id, row, sheets);
+    await row.ready;
+    if (!current() || !row.frames || manager._atlasPages.has(nativeKey) || manager._atlasPageLoads.has(nativeKey)) return;
+    const needed = new Set();
+    for (const meta of frames) {
+      if (meta?.page !== id || meta.customFile) continue;
+      const pose = classicPose(manager, body, action, frames.length, meta);
+      if (!pose) return;
+      needed.add(pose.page);
+    }
+    if (!needed.size) return;
+    const loaded = await Promise.all([...needed].map(page => manager._loadAtlasPage('poses', page, priority)));
+    if (loaded.every(Boolean)) pages.delete(id);
+  }));
 }
 
 // Called inside the same bounded decode pool as full pages. Release that

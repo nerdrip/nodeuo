@@ -316,11 +316,21 @@ load. The browser can use standard atlases for sprite geometry and missing
 frames when legacy `assets/nodeuo-originals-support/` metadata is absent.
 
 The extractor reads MUL/UOP files and writes PNG, JSON and binary data.
-For selective updates, use `tools\bats\extract-assets.bat multi,music` or
+For selective updates, use `tools\bats\extract-assets.bat "multi,music"` or
 `tools/sh/extract-assets.sh multi,music` with `UO_SRC` set. Preserve PNG
 fallbacks when generating optional KTX2 textures. Check for Khronos `toktx`
 with `pnpm extract:ktx2:tool:check`, install it with
 `pnpm extract:ktx2:tool:install` if needed, then run `pnpm extract:ktx2`.
+
+From a clean checkout, install the workspace dependencies and run
+`pnpm extract --src "/path/to/Ultima Online Classic"` from the repository root.
+The default output is `apps/client/public/assets`. The animation step writes
+the native PNGs, hashed metadata and compact Classic idle, walk and run
+sheets in the same pass. No previous extraction or KTX2 tool is required.
+Use `--only anim` for animation updates. If the native PNGs and shards are
+already present, `pnpm extract:classic-poses` rebuilds just the compact sheets.
+Run `node tools/audit/enhanced-2d-browser.mjs --strides` to check a real
+walk and run in a disposable GM Land session after a full extraction.
 
 ### Upgrade an existing mobile atlas
 

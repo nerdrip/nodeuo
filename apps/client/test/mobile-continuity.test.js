@@ -42,6 +42,7 @@ beforeEach(() => {
     graphics: assets.graphicsVersion,
     atlas: assets.mobilesAtlas,
     revision: assets.mobileRevision,
+    movement: assets._classicMovement,
     huesTexture: assets.huesTexture,
     huesMeta: assets.huesMeta,
     lastTarget: targetManager.lastTarget,
@@ -75,6 +76,7 @@ afterEach(() => {
   assets.graphicsVersion = previous.graphics;
   assets.mobilesAtlas = previous.atlas;
   assets.mobileRevision = previous.revision;
+  assets._classicMovement = previous.movement;
   assets.huesTexture = previous.huesTexture;
   assets.huesMeta = previous.huesMeta;
   targetManager.lastTarget = previous.lastTarget;
@@ -283,6 +285,46 @@ describe('2D crowd continuity', () => {
     bus.emit('mobile:incoming', bodies[5]);
     await Promise.resolve();
     expect(frame.mock.calls.some(([, , , , wearer]) => wearer === 400)).toBe(true);
+  });
+  it('prepares compact strides once for the current player after the outfit, skipping bystanders and turns', async () => {
+    assets.mobilesAtlas = { bodies: {} };
+    assets._classicMovement = { shards: new Map([[0, {}]]) };
+    const gate = Promise.withResolvers();
+    vi.spyOn(assets, 'mobileFrameTexture').mockReturnValue(gate.promise);
+    const warm = vi.spyOn(assets, 'prepareClassicStride').mockResolvedValue();
+    const other = join(1);
+    other.body = 401;
+    bus.emit('mobile:incoming', other);
+    bus.emit('mobile:incoming', player);
+    await Promise.resolve();
+    expect(warm).not.toHaveBeenCalled();
+    gate.resolve(null);
+    await vi.waitFor(() => expect(warm).toHaveBeenCalledTimes(2 * (1 + player.equipment.size)));
+    expect(warm).toHaveBeenCalledWith(400, 0, 1, false);
+    expect(warm).toHaveBeenCalledWith(522, 2, 1, 400);
+    expect(warm.mock.calls.some(([id, , , wearer]) => id === 401 || wearer === 401)).toBe(false);
+    warm.mockClear();
+    player.direction = 6;
+    renderer.preparation.observe(player);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(warm).not.toHaveBeenCalled();
+    player.warMode = true;
+    renderer.preparation.observe(player);
+    await vi.waitFor(() => expect(warm).toHaveBeenCalledTimes(1 + player.equipment.size));
+    expect(warm).toHaveBeenCalledWith(400, 15, 3, false);
+  });
+  it('abandons pending stride work when the old outfit is replaced', async () => {
+    assets.mobilesAtlas = { bodies: {} };
+    assets._classicMovement = { shards: new Map([[0, {}]]) };
+    const gate = Promise.withResolvers();
+    vi.spyOn(assets, 'mobileFrameTexture').mockReturnValue(gate.promise);
+    const warm = vi.spyOn(assets, 'prepareClassicStride').mockResolvedValue();
+    bus.emit('mobile:incoming', player);
+    await Promise.resolve();
+    player._equipmentRevision++;
+    gate.resolve(null);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(warm).not.toHaveBeenCalled();
   });
   it('prepares just the final arrival and the predicted resting bank before the first stop', async () => {
     assets.mobilesAtlas = { bodies: {} };

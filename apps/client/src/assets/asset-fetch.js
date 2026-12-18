@@ -76,9 +76,9 @@ export async function fetchJson(url) {
 }
 
 /** Fetch, hash and parse a content-addressed JSON shard off the main thread. */
-export async function fetchJsonVerified(url, { sha256, bytes } = {}) {
+export async function fetchJsonVerified(url, { sha256, bytes, timeoutMs } = {}) {
   const { fetchJsonInWorker } = await import('./worker-json.js');
-  const data = await fetchJsonInWorker(url, { sha256, bytes });
+  const data = await fetchJsonInWorker(url, { sha256, bytes, timeoutMs });
   if (data == null) throw new Error(`${url} → empty`);
   return data;
 }
