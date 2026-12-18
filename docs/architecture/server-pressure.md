@@ -47,7 +47,17 @@ At 24 visible mobiles, Classic keeps up to 32 spectator movement packets in orde
 
 For the same crowd size, an enhanced client without a subscription gets the protocol default of 30 Hz for position-only deltas. Explicit rates still win. The server keeps the latest coordinates per serial and checks visibility again. Vitals, removals and recovery of an overloaded queue retain their separate scheduling.
 
-Run `node tools/audit/mixed-shard.mjs --groups 16 --seconds 40 --events --max-waiting 64` to exercise 48 connections, 47 independent walkers, an event actor, a save and a restart. The larger login queue is specific to this simultaneous arrival test. Check `stage.missed`, `stage.late` and per-transport movement tails even after a successful exit. The movement metric measures the actor's round trip. It does not include spectator presentation time.
+Run `node tools/audit/mixed-shard.mjs --groups 16 --seconds 40 --events` to exercise 48 connections, 47 independent walkers, an event actor, a save and a restart. Check `stage.missed`, `stage.late` and per-transport movement tails even after a successful exit. The movement metric measures the actor's round trip. It does not include spectator presentation time.
+
+## Crowded entry and world replication
+
+Run `node tools/audit/entry-visibility.mjs` for 24 character selections, 72 NPCs and 240 ground objects. The fixture uses in-memory sockets, checks each client's decoded Classic stream and counts writes before WebSocket framing. On this fixture grouping reduced writes from 10,680 to 804. Uncompressed data stayed at 227,688 bytes. Huffman data fell from 154,848 to 145,856 bytes. Authentication is outside this measurement.
+
+The initial view follows LoginComplete and finishes before login scripts. Groups hold up to 64 packets. A mobile and its HP, or a foundation and its design revision, stay together. The server falls back to individual writes near the socket limit. A teleport still yields after each 30 scenery items. A newer refresh cancels the previous stream. NodeUO removal messages respect the subscription limit and contain at most 64 entities per sequence and ACK. If a reliable world update waits for bandwidth, later introductions share its bounded queue and position updates wait for a fresh read of live coordinates.
+
+Run `node tools/audit/world-components.mjs` to measure building and hashing component rows for 24 observers of 48 actors with five equipped items each. The fixture reports distinct objects and a digest over all deliveries. Identical full views reuse 288 rows across 6,912 deliveries. Serialization and socket writes are separate costs. Each world caches up to 2,048 rows. Reuse requires matching live data, effective detail and revision after visibility checks. Custom field and component filters bypass reuse. A replication pass can share candidate lists for up to 64 sectors while checking each viewer for each changed object.
+
+Run `node tools/audit/mixed-shard.mjs --groups 16 --login-waves 2 --label entry-48` with a fresh label for three waves of 48 loopback connections. Check the [entry guide](../../tools/audit/mixed-entry.md) for phase timings, queue settings and first-response checks.
 
 ## Hot paths
 

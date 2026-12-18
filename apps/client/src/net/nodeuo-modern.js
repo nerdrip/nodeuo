@@ -464,18 +464,47 @@ function requestComponentRepair(net, entity) {
   }).catch(() => {}).finally(() => state.repairPending.delete(serial));
 }
 
+function worldRows(net, entities, allowLegacy = false) {
+  const rows = [];
+  if (!Array.isArray(entities)) return rows;
+  for (const entity of entities) {
+    if (!entity?.serial) continue;
+    // world.delta can carry either the original field mask or the same
+    // component snapshots and removal markers as world.components.
+    if (allowLegacy && !entity.components && !entity.removed) {
+      if (entity.mask != null) rows.push(entity);
+    } else if (validComponentHash(entity)) rows.push(componentEntityToLegacy(entity));
+    else requestComponentRepair(net, entity);
+  }
+  return rows;
+}
+
+function acceptWorldRow(state, row, snapshot = false) {
+  const serial = row.serial >>> 0;
+  const revision = Number(row.revision) >>> 0;
+  const revisions = state.entityRevisions ??= new Map();
+  if (!serial || (revision && revision < (revisions.get(serial) ?? 0))) return false;
+  if (row.mask & NodeUOWorldField.Removed) {
+    // The same serial can start at revision one again, even in this batch.
+    revisions.delete(serial);
+    state.worldEntities?.delete(serial);
+    state.worldSnapshotPending?.delete(serial);
+    state.worldSnapshotPrevious?.delete(serial);
+  } else {
+    if (revision) revisions.set(serial, revision);
+    state.worldSnapshotPending?.add(serial);
+    if (!snapshot) (state.worldEntities ??= new Set()).add(serial);
+  }
+  return true;
+}
+
 function applyComponentRepair(payload) {
   const state = modernState();
-  state.entityRevisions ??= new Map();
   const accepted = [];
   for (const entity of Array.isArray(payload?.entities) ? payload.entities : []) {
     if (!validComponentHash(entity)) continue;
     const row = componentEntityToLegacy(entity);
-    accepted.push(row);
-    if (row.revision) state.entityRevisions.set(row.serial, row.revision);
-    state.worldEntities ??= new Set();
-    if (row.mask & NodeUOWorldField.Removed) state.worldEntities.delete(row.serial);
-    else state.worldEntities.add(row.serial);
+    if (acceptWorldRow(state, row)) accepted.push(row);
   }
   world.batchSpatialMutations(() => { for (const entity of accepted) applyWorldEntity(entity); });
   bus.emit('nodeuo:state-repaired', { baseline: payload?.baseline, entities: accepted });
@@ -494,7 +523,6 @@ function applyNodeUOWorldDelta(net, message) {
     }
     if (message.sequence <= state.worldSequence) return false;
     state.worldSequence = message.sequence;
-    for (const entity of message.entities) state.worldSnapshotPending.add(entity.serial >>> 0);
   } else if (message.kind === NodeUOWorldDeltaKind.Delta) {
     if (message.baseline !== state.worldBaseline || message.sequence <= (state.worldSequence ?? 0)) {
       net.sendNodeUOMessage({
@@ -506,13 +534,8 @@ function applyNodeUOWorldDelta(net, message) {
     state.worldSequence = message.sequence;
   } else return false;
   const accepted = [];
-  state.entityRevisions ??= new Map();
   for (const entity of message.entities) {
-    const revision = Number(entity.revision) >>> 0;
-    const previous = state.entityRevisions?.get?.(entity.serial >>> 0) ?? 0;
-    if (revision && previous && revision < previous) continue;
-    if (revision) state.entityRevisions.set(entity.serial >>> 0, revision);
-    accepted.push(entity);
+    if (acceptWorldRow(state, entity, message.kind === NodeUOWorldDeltaKind.Snapshot)) accepted.push(entity);
   }
   world.batchSpatialMutations(() => {
     for (const entity of accepted) applyWorldEntity(entity, {
@@ -530,12 +553,6 @@ function applyNodeUOWorldDelta(net, message) {
     state.worldEntities = state.worldSnapshotPending;
     delete state.worldSnapshotPending;
     delete state.worldSnapshotPrevious;
-  } else if (message.kind === NodeUOWorldDeltaKind.Delta) {
-    state.worldEntities ??= new Set();
-    for (const entity of message.entities) {
-      if (entity.mask & NodeUOWorldField.Removed) state.worldEntities.delete(entity.serial >>> 0);
-      else state.worldEntities.add(entity.serial >>> 0);
-    }
   }
   net.sendNodeUOMessage({
     kind: NodeUOJsonKind.Ack, feature: message.feature ?? 'world.delta', ack: state.worldSequence,
@@ -595,10 +612,7 @@ export function handleNodeUOJsonMessage(net, message) {
       baseline: Number(payload.baseline) >>> 0,
       sequence: Number(message.seq) || Number(payload.sequence) || 0,
       acknowledge: Number(payload.finalSequence) || 0,
-      entities: (Array.isArray(payload.entities) ? payload.entities : []).flatMap((entity) => {
-        if (!validComponentHash(entity)) { requestComponentRepair(net, entity); return []; }
-        return [componentEntityToLegacy(entity)];
-      }),
+      entities: worldRows(net, payload.entities),
     });
   }
   if (message.feature === 'world.sector-stream') {
@@ -616,11 +630,7 @@ export function handleNodeUOJsonMessage(net, message) {
       feature: message.feature,
       kind, baseline: Number(payload.baseline) >>> 0, sequence: Number(message.seq) || Number(payload.sequence) || 0,
       acknowledge: Number(payload.finalSequence) || 0,
-      entities: (Array.isArray(payload.entities) ? payload.entities : []).flatMap((entity) => {
-        if (message.feature !== 'world.components') return [entity];
-        if (!validComponentHash(entity)) { requestComponentRepair(net, entity); return []; }
-        return [componentEntityToLegacy(entity)];
-      }),
+      entities: worldRows(net, payload.entities, message.feature === 'world.delta'),
     });
   }
   if (message.feature === 'protocol.state-repair' && Array.isArray(payload.entities)) {

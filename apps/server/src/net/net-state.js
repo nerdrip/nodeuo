@@ -22,7 +22,7 @@ import {
   extHouseRevision,
   frameIncoming,
   opcodeInfo,
-  huffmanCompress,
+  huffmanCompress, HUFFMAN_TABLE,
   unicodeMessage,
   worldItemSA,
   removeEntity,
@@ -46,7 +46,7 @@ import * as diagnostics from '../systems/operational-diagnostics.js';
 import { sharedPacketTemplates } from './packet-template-cache.js';
 import {
   checkpointNodeUOResume, queueAppearance, sendNodeUOFeature,
-  trySendNodeUOEntityDelta, trySendNodeUOEntityRemoved,
+  trySendNodeUOEntityDelta, trySendNodeUOEntityRemoved, trySendNodeUOEntityRemovals,
 } from './handlers/nodeuo-modern.js';
 import { ConnectionBandwidthBudget, nodeUOTrafficClass } from './connection-bandwidth.js';
 import { classicPacketForClient } from './classic-packet-compatibility.js';
@@ -149,6 +149,24 @@ export const Stage = Object.freeze({
   InWorld: 'inWorld',
 });
 
+function worldFrame(message) {
+  return message.feature === 'world.components' || message.feature === 'world.delta'
+    || message.feature === 'world.progressive-snapshot';
+}
+
+// Native NodeUO also receives binary introductions, equipment and removals.
+// Keep these and their companion packets behind any earlier world delta.
+function visibilityPacket(packet) {
+  switch (packet[0]) {
+    case 0x1a: case 0x1d: case 0x2e: case 0x77: case 0x78: case 0xa1: case 0xf3: return true;
+    case 0xbf: return packet[3] === 0 && packet[4] === 0x1d; // house revision
+    default: return false;
+  }
+}
+
+// A byte spanning two packets belongs to the packet that finishes it.
+const codeBits = Uint8Array.from({ length: 256 }, (_, byte) => HUFFMAN_TABLE[byte << 1]);
+
 // Owned by one broadcast. Compare the adapted bytes, since both client
 // versions and mutable packet views can change between recipients.
 const compressedBatch = Symbol('compressedBatch');
@@ -236,6 +254,7 @@ export class NetState {
     this._nodeUOJsonReliableQueue = [];
     this._nodeUOJsonReliableHead = 0;
     this._nodeUOJsonReliableBytes = 0;
+    this._queuedWorldFrames = 0;
     this._nodeUOJsonFlushTimer = null;
     this.nodeUOJsonStats = { sent: 0, received: 0, bytesSent: 0, bytesReceived: 0,
       deferred: 0, coalesced: 0, dropped: 0, expired: 0, rejected: 0,
@@ -520,17 +539,24 @@ export class NetState {
     if (packet[0] === 0x1d || packet[0] === 0x78
         || (packet[0] === 0x77 && cosmeticKey == null && !draining)) classicBoundary(this, packet);
     packet = classicPacketForClient(this, packet);
-    if (this.ctx.config.logPackets) {
-      console.log(`[net#${this.id}] >> 0x${packet[0].toString(16).padStart(2, '0')} (${packet.length} bytes) stage=${this.stage}`);
-    }
     const inGamePhase = this.stage === Stage.CharList || this.stage === Stage.InWorld;
     const useHuffman = this.ctx.config.huffmanOutgoing && inGamePhase;
     const payload = useHuffman ? huffmanCompress(packet) : packet;
-    this.ws.send(payload, { binary: true, compress: false });
+    if (useHuffman && !payload.length) return this.close('Huffman packet overflow');
+    if (this._queuedWorldFrames && visibilityPacket(packet)) {
+      if (!this._queueWorldPacket(payload)) return;
+    } else this.ws.send(payload, { binary: true, compress: false });
+    this._recordClassicPacket(packet, payload.length);
+  }
+
+  _recordClassicPacket(packet, bytes) {
+    if (this.ctx.config.logPackets) {
+      console.log(`[net#${this.id}] >> 0x${packet[0].toString(16).padStart(2, '0')} (${packet.length} bytes) stage=${this.stage}`);
+    }
     if (this._entry) entrySent(this, packet[0]);
     if (packet[0] === 0x78 && this.nodeUOJsonTransport) queueAppearance(this, packet);
     diagnostics.recordPacketReplay('tx', packet, this);
-    diagnostics.packet('tx', packet[0], payload.length, 0, false, this);
+    diagnostics.packet('tx', packet[0], bytes, 0, false, this);
   }
 
   sendCosmetic(packet, coalesceKey = null) {
@@ -580,7 +606,7 @@ export class NetState {
     const trafficClass = nodeUOTrafficClass(message);
     if (delivery === NodeUODelivery.Reliable && priority !== NodeUOPriority.Critical
         && this._nodeUOJsonReliableHead < this._nodeUOJsonReliableQueue.length) {
-      const queued = this._queueNodeUOReliable({ text, bytes: textBytes, count: 1, trafficClass });
+      const queued = this._queueNodeUOReliable({ text, bytes: textBytes, count: 1, trafficClass, world: worldFrame(message) });
       return this._recordNodeUOCost(message.feature, textBytes, costStarted, queued ? 'deferred' : 'dropped', queued);
     }
     let budgetDecision = this.nodeUOBandwidth.admit(textBytes, {
@@ -608,7 +634,7 @@ export class NetState {
       return this._recordNodeUOCost(message.feature, textBytes, costStarted, 'deferred', true);
     }
     if (budgetDecision === 'defer' && delivery === NodeUODelivery.Reliable) {
-      const queued = this._queueNodeUOReliable({ text, bytes: textBytes, count: 1, trafficClass });
+      const queued = this._queueNodeUOReliable({ text, bytes: textBytes, count: 1, trafficClass, world: worldFrame(message) });
       return this._recordNodeUOCost(message.feature, textBytes, costStarted, queued ? 'deferred' : 'dropped', queued);
     }
     if (delivery === NodeUODelivery.Latest && this._nodeUOJsonDeferred.size
@@ -652,7 +678,7 @@ export class NetState {
       ? 'critical' : active.some((message) => message.priority === NodeUOPriority.High) ? 'interactive' : 'state';
     if (reliable && trafficClass !== 'critical'
         && this._nodeUOJsonReliableHead < this._nodeUOJsonReliableQueue.length) {
-      const queued = this._queueNodeUOReliable({ text, bytes, count: active.length, trafficClass });
+      const queued = this._queueNodeUOReliable({ text, bytes, count: active.length, trafficClass, world: active.some(worldFrame) });
       return this._recordNodeUOBatchCost(active, bytes, costStarted, queued ? 'deferred' : 'dropped', queued);
     }
     let decision = this.nodeUOBandwidth.admit(bytes, {
@@ -662,7 +688,7 @@ export class NetState {
       trafficClass, delivery: reliable ? NodeUODelivery.Reliable : NodeUODelivery.Latest,
     }) ?? 'allow';
     if (decision === 'defer' && reliable) {
-      const queued = this._queueNodeUOReliable({ text, bytes, count: active.length, trafficClass });
+      const queued = this._queueNodeUOReliable({ text, bytes, count: active.length, trafficClass, world: active.some(worldFrame) });
       return this._recordNodeUOBatchCost(active, bytes, costStarted, queued ? 'deferred' : 'dropped', queued);
     }
     if (decision !== 'allow') return this._recordNodeUOBatchCost(active, bytes, costStarted, 'dropped', false);
@@ -699,6 +725,12 @@ export class NetState {
     return true;
   }
 
+  _queueWorldPacket(payload) {
+    // Packets may be views into a reusable encoder. Charge the owned copy to
+    // the same hard queue limit. It does not count as a JSON message.
+    return this._queueNodeUOReliable({ binary: Buffer.from(payload), bytes: payload.length, count: 0, world: true });
+  }
+
   _queueNodeUOReliable(row) {
     if (this._closed) return false;
     const pending = (Number(this.ws.bufferedAmount) || 0) + this._nodeUOJsonReliableBytes + row.bytes;
@@ -716,6 +748,7 @@ export class NetState {
     }
     row.queuedAt = performance.now();
     this._nodeUOJsonReliableQueue.push(row);
+    if (row.world) this._queuedWorldFrames++;
     this._nodeUOJsonReliableBytes += row.bytes;
     this.nodeUOJsonStats.deferred += row.count;
     this.nodeUOJsonStats.reliableQueued += row.count;
@@ -747,16 +780,16 @@ export class NetState {
           stats.jsonYields++;
           break;
         }
-        let decision = this.nodeUOBandwidth.admit(row.bytes, {
-          trafficClass: row.trafficClass ?? 'state', delivery: NodeUODelivery.Reliable,
-        });
-        if (decision === 'allow') decision = this.ctx.globalTrafficGovernor?.admit?.(this.id, row.bytes, {
-          trafficClass: row.trafficClass ?? 'state', delivery: NodeUODelivery.Reliable,
-        }) ?? 'allow';
-        if (decision !== 'allow') break;
+        if (!row.binary) {
+          const opts = { trafficClass: row.trafficClass ?? 'state', delivery: NodeUODelivery.Reliable };
+          if (this.nodeUOBandwidth.admit(row.bytes, opts) !== 'allow') break;
+          if ((this.ctx.globalTrafficGovernor?.admit?.(this.id, row.bytes, opts) ?? 'allow') !== 'allow') break;
+        }
         fifo[this._nodeUOJsonReliableHead++] = undefined;
         this._nodeUOJsonReliableBytes -= row.bytes;
-        if (!this._writeNodeUOText(row.text, row.bytes, row.count)) return;
+        if (row.world) this._queuedWorldFrames--;
+        if (row.binary) this.ws.send(row.binary, { binary: true, compress: false });
+        else if (!this._writeNodeUOText(row.text, row.bytes, row.count)) return;
         bytes += row.bytes;
         used++;
       }
@@ -803,8 +836,8 @@ export class NetState {
     const rows = [];
     for (const packet of packets ?? []) if (packet?.length) rows.push(packet);
     if (!rows.length) return false;
-    if (rows.length === 1) { this.send(rows[0], { draining }); return true; }
     if (this._closed || this.ws.readyState !== 1) return false;
+    if (rows.length === 1) { this.send(rows[0], { draining }); return !this._closed; }
     let bytes = 0;
     for (let i = 0; i < rows.length; i++) {
       rows[i] = classicPacketForClient(this, rows[i]);
@@ -817,10 +850,31 @@ export class NetState {
     }
     const inGamePhase = this.stage === Stage.CharList || this.stage === Stage.InWorld;
     const useHuffman = this.ctx.config.huffmanOutgoing && inGamePhase;
-    if (!useHuffman && typeof this.ws.sendBatch === 'function') {
+    // A dense entry may exceed one Huffman output buffer. Even the
+    // longest 11-bit codes fit 40 KiB plus the terminator into 64 KiB.
+    // Split only at UO packet boundaries, after version conversion.
+    if (useHuffman && bytes > 40 * 1024) {
+      let start = 0, size = 0;
+      for (let i = 0; i < rows.length; i++) {
+        if (size && size + rows[i].length > 40 * 1024) {
+          if (!this._writeClassicBatch(rows.slice(start, i), size, true, draining)) return false;
+          start = i;
+          size = 0;
+        }
+        size += rows[i].length;
+      }
+      return this._writeClassicBatch(rows.slice(start), size, true, draining);
+    }
+    return this._writeClassicBatch(rows, bytes, useHuffman, draining, emission);
+  }
+
+  _writeClassicBatch(rows, bytes, useHuffman, draining, emission) {
+    const queue = this._queuedWorldFrames && rows.some(visibilityPacket);
+    let wireBytes = bytes;
+    if (!queue && !useHuffman && typeof this.ws.sendBatch === 'function') {
       // Raw TCP can pass the packet views to Node's cork/_writev path. UO
       // framing remains byte-for-byte identical and Buffer.concat disappears.
-      this.ws.sendBatch(rows);
+      if (this.ws.sendBatch(rows) === false) return false;
     } else {
       const key = useHuffman ? compressedBatch : rawBatch;
       const cached = emission?.[key];
@@ -830,14 +884,34 @@ export class NetState {
       } else {
         const joined = Buffer.concat(rows, bytes);
         payload = useHuffman ? huffmanCompress(joined) : joined;
+        if (!payload.length) {
+          this.close('Huffman packet overflow');
+          return false;
+        }
         if (emission) emission[key] = { snapshot: joined, payload };
       }
-      this.ws.send(payload, { binary: true, compress: false });
+      wireBytes = payload.length;
+      if (queue) {
+        if (!this._queueWorldPacket(payload)) return false;
+      } else this.ws.send(payload, { binary: true, compress: false });
     }
-    for (const packet of rows) {
+    let remainingBits = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const packet = rows[i];
       if (packet[0] === 0x1d || packet[0] === 0x78 || (packet[0] === 0x77 && !draining)) classicBoundary(this, packet);
-      diagnostics.recordPacketReplay('tx', packet, this);
-      diagnostics.packet('tx', packet[0], packet.length, 0, false, this);
+      let size = packet.length;
+      if (useHuffman) {
+        // Count actual encoded bytes. The last member owns the single
+        // terminator and padding, even when reusing another peer's frame.
+        if (i === rows.length - 1) size = wireBytes;
+        else {
+          for (let j = 0; j < packet.length; j++) remainingBits += codeBits[packet[j]];
+          size = remainingBits >>> 3;
+          remainingBits &= 7;
+          wireBytes -= size;
+        }
+      }
+      this._recordClassicPacket(packet, size);
     }
     return true;
   }
@@ -915,6 +989,10 @@ export class NetState {
     return { ...stats, transport: this.transportKind, limits: { ...this.backpressureLimits },
       pendingBytes: Number(this.ws?.bufferedAmount) || 0,
       averageWaitMs: stats.flushed ? Number((stats.totalWaitMs / stats.flushed).toFixed(3)) : 0 };
+  }
+
+  get loginSignal() {
+    return (this._loginAbort ??= new AbortController()).signal;
   }
 
   close(reason) {
@@ -1088,9 +1166,26 @@ export class NetState {
     }
   }
 
+  /** A bounded group of serials leaving this viewer's previous window. */
+  sendRemoveBatch(serials) {
+    if (serials.length === 1) return this.sendRemove(serials[0]);
+    if (this._closed || !serials.length) return;
+    if ((Number(this.ws.bufferedAmount) || 0) > this.backpressureLimits.soft) {
+      for (const serial of serials) this.sendRemove(serial);
+      return;
+    }
+    for (const serial of serials) this._houseRevisions.delete(serial);
+    if (trySendNodeUOEntityRemovals(this, serials)) {
+      for (const serial of serials) clearActor(this, serial);
+    } else {
+      this.sendBatch(serials.map(serial => sharedPacketTemplates.get(`remove:${serial}`, () => removeEntity(serial))));
+    }
+  }
+
   _onClose() {
     if (this._cleanupDone) return;
     this._cleanupDone = true;
+    this._loginAbort?.abort();
     if (this._classicMoves) flushClassicMoves(this, true);
     if (this._combatFrames) {
       this.nodeUOJsonStats.dropped += this._combatFrames.rows.length;
@@ -1123,6 +1218,7 @@ export class NetState {
     this._nodeUOJsonReliableQueue.length = 0;
     this._nodeUOJsonReliableHead = 0;
     this._nodeUOJsonReliableBytes = 0;
+    this._queuedWorldFrames = 0;
     this._nodeUOPendingAcks?.clear?.();
     this._nodeUOIdempotency?.clear?.();
     this._nodeUOInFlight?.clear?.();

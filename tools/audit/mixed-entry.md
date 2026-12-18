@@ -12,14 +12,14 @@ Each group contributes one native TCP client, one classic WebSocket client and o
 
 ## Choosing the authentication queue size
 
-The shard reads `UO_LOGIN_MAX_WAITING` once at startup. The default is 32 waiting jobs in addition to two active workers. Use a decimal integer from 0 to 128. Zero admits only jobs that can start immediately. Invalid values stop initialization. Changing the environment on a running shard does not resize its queue. No game client changes are required.
+The shard reads `UO_LOGIN_MAX_WAITING` once at startup. The default is 64 waiting jobs in addition to two active workers. Use a decimal integer from 0 to 128. Zero admits only jobs that can start immediately. Invalid values stop initialization. Changing the environment on a running shard does not resize its queue. No game client changes are required.
 
-For example, set `UO_LOGIN_MAX_WAITING=48` in the launch environment and restart the intended shard. The queue is shared with panel logins. A larger queue can absorb a short burst at the cost of longer waits under sustained load. It does not speed up credential verification. Compare wait and service p95 before deciding whether to keep the change. Remove the variable and restart to restore the default.
+To keep the previous limit, set `UO_LOGIN_MAX_WAITING=32` in the launch environment and restart the intended shard. The queue is shared with panel logins. A disconnected game client releases its waiting slot immediately. A larger queue can absorb a short burst at the cost of longer waits under sustained load. It does not speed up credential verification. Compare wait and service p95 before deciding whether to keep the change. Remove the variable and restart to restore the default.
 
 For an isolated test, the harness discards inherited shard settings. Use `--max-waiting` to configure just its child process. The report records explicit changes in `scenario.maxWaiting`. The wave check verifies the effective limit and both workers on the running shard.
 
 ```sh
-node tools/audit/mixed-shard.mjs --groups 12 --login-waves 1 --max-waiting 48 --label entry-36-wide
+node tools/audit/mixed-shard.mjs --groups 12 --login-waves 1 --max-waiting 48 --label entry-36-custom
 ```
 
 ## Reading the result
@@ -41,6 +41,8 @@ Queue and service time describe the shared authentication workers, including pan
 
 A local run with nine groups and four reconnects completed 135 entries, including 45 accepted NodeUO world offers. The shared queue peaked at 25 waiting jobs with two workers and no rejected jobs. Its p95 wait was 1,019 ms and p95 service was 140 ms. The longest generator timer drift was 68 ms. These measurements describe one development machine.
 
-With 36 simultaneous clients, a burst against the default queue admitted 34 and rejected two busy requests. A separate run with `--max-waiting 48` completed all 36 initial entries and 36 reconnects, including 24 accepted world negotiations. Its observed peak was 34 jobs waiting and two active. Queue p95 was 1,162 ms and service p95 was 140 ms. The queue size does not guarantee a particular outcome when arrivals are spread out.
+With 36 simultaneous clients, a burst against the previous 32-slot queue admitted 34 and rejected two busy requests. A separate run with `--max-waiting 48` completed all 36 initial entries and 36 reconnects, including 24 accepted world negotiations. Its observed peak was 34 jobs waiting and two active. Queue p95 was 1,162 ms and service p95 was 140 ms. The queue size does not guarantee a particular outcome when arrivals are spread out.
+
+With `--groups 16 --login-waves 2` and the current 64-slot default, three waves completed 144 entries, including 48 NodeUO world negotiations. The shared queue peaked at 44 waiting and two active jobs with no rejections. In one isolated run, p95 wait was 885 ms and p95 service was 53 ms. Both times varied with other work on the host.
 
 A separate 36-client diagnostic run saw eight TCP server-list timeouts and socket opening times of up to 100 seconds, despite all 36 account checks completing and no admission or worker refusals. The old 27-client failure did not retain enough evidence to establish its cause. Reproduce it with the phase counters enabled before changing production limits.

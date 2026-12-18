@@ -494,6 +494,7 @@ Browser audits need local game data and the browser specified by the audit.
 | [Siege and position recovery](docs/architecture/server-pressure.md) | `node tools/audit/mixed-shard.mjs --siege --groups 3 --save` |
 | [Combat delivery and WebSocket traffic](docs/architecture/server-pressure.md#combat-delivery) | `node tools/audit/combat-delivery.mjs` and `node tools/audit/combat-websocket.mjs` |
 | [Movement visibility in a crowd](docs/movement-visibility.md) | `node tools/audit/movement-visibility.mjs` |
+| [Crowded entry and world replication](docs/architecture/server-pressure.md#crowded-entry-and-world-replication) | `node tools/audit/entry-visibility.mjs` and `node tools/audit/world-components.mjs` |
 | [Outbound queues and slow receivers](tools/audit/outbound-pressure.md) | `node tools/audit/outbound-pressure.mjs` |
 | [The Northern Lights over native TCP](docs/game-systems/northern-lights.md) | `node tools/audit/gm-land.mjs --aurora` |
 | [First arrival and movement](docs/architecture/arrival-streaming.md) | `pnpm --dir apps/client exec vitest run arrival-streaming` |

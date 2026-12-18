@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { AccountDB, verifyPassword } from '../src/net/accounts.js';
+import { buildHandlers } from '../src/net/handlers.js';
 import { NetState } from '../src/net/net-state.js';
 import { startAdminServer } from '../src/admin/admin-server.js';
 import { loadAccountsSync } from '../src/world/sqlite-store.js';
@@ -40,6 +41,42 @@ describe('bounded async authentication', () => {
     expect(await queued).toMatchObject({ ok: false, reason: 'cancelled' });
     expect(db.accounts.size).toBe(0);
     expect(db.loginWork.snapshot()).toMatchObject({ active: 0, waiting: 0 });
+  });
+
+  it('releases a disconnected player’s waiting slot immediately and keeps both active jobs reserved', async () => {
+    const db = fixture({ concurrency: 2, maxWaiting: 1 });
+    const gate = Promise.withResolvers();
+    const jobs = [db.loginWork.run(() => gate.promise), db.loginWork.run(() => gate.promise)];
+    const socket = Object.assign(new EventEmitter(), { readyState: 1, send: vi.fn(), close: vi.fn() });
+    const state = new NetState(socket, {
+      config: { devAutoAccept: true }, accounts: db, world: { mobiles: new Map() },
+    });
+    const request = Buffer.alloc(62);
+    request[0] = 0x80;
+    request.write('CrowdUser', 1);
+    request.write('test', 31);
+    const queued = buildHandlers()[0x80](state, request);
+    expect(db.loginWork.snapshot()).toMatchObject({ waiting: 1, active: 2 });
+    state.close('cancel signup');
+    expect(db.loginWork.snapshot()).toMatchObject({ waiting: 0, active: 2, cancelled: 1 });
+    const replacement = db.authenticateAsync('CrowdUser', 'test', { autoCreate: true });
+    expect(db.loginWork.snapshot().waiting).toBe(1);
+    gate.resolve();
+    await Promise.all([...jobs, queued]);
+    expect(await replacement).toMatchObject({ ok: true });
+    expect(socket.send).not.toHaveBeenCalled();
+    expect(db.loginWork.snapshot()).toMatchObject({ completed: 3, rejected: 0, active: 0 });
+  });
+
+  it('keeps an in-flight job reserved and prevents a disconnected signup from committing', async () => {
+    const db = fixture({ concurrency: 1, maxWaiting: 0 });
+    const controller = new AbortController();
+    const attempt = db.authenticateAsync('Leaving', 'test', { autoCreate: true, signal: controller.signal });
+    controller.abort();
+    expect(db.loginWork.snapshot().active).toBe(1);
+    expect(await attempt).toEqual({ ok: false, reason: 'cancelled' });
+    expect(db.accounts.size).toBe(0);
+    expect(db.loginWork.snapshot().active).toBe(0);
   });
 
   it('registers once during a name collision and preserves the scrypt format', async () => {

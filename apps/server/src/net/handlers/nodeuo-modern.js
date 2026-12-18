@@ -260,12 +260,66 @@ export function entityDeltaRow(entity, mask, kind = null) {
   };
 }
 
-function componentEntityRow(row, revision = 0, subscription = null, viewer = null) {
+// A busy entrance can send the same equipment and positions to many peers.
+// Each world owns a bounded window, never a reference to a viewer or a live
+// entity. Scripts and ward projections can change data without a revision.
+const componentRowsByWorld = new WeakMap();
+const MAX_COMPONENT_ROWS = 2048;
+
+function sameComponentInput(previous, row, mask) {
+  if (mask === NodeUOWorldField.Position) {
+    return previous.entityType === row.entityType && previous.serial === row.serial
+      && previous.x === row.x && previous.y === row.y && previous.z === row.z
+      && previous.map === row.map && previous.direction === row.direction;
+  }
+  // Both rows are fixed-shape value snapshots from entityDeltaRow.
+  for (const key in row) if (previous[key] !== row[key]) return false;
+  return true;
+}
+
+function rememberComponent(rows, row, mask, entity) {
+  // Never freeze script-owned objects or retain arbitrarily large definitions.
+  let remaining = 512;
+  for (const key in row) {
+    const value = row[key];
+    if (value == null || Number.isFinite(value) || typeof value === 'boolean') continue;
+    if (typeof value !== 'string' || value.length > remaining) return;
+    remaining -= value.length;
+  }
+  for (const group of Object.values(entity.components)) Object.freeze(group);
+  Object.freeze(entity.components);
+  Object.freeze(entity);
+  if (rows.size >= MAX_COMPONENT_ROWS && !rows.has(entity.serial)) rows.delete(rows.keys().next().value);
+  rows.set(entity.serial, { row, mask, entity });
+}
+
+function componentEntityRow(world, row, revision = 0, subscription = null, viewer = null) {
+  let mask = row.mask;
+  const lod = subscription?.levelOfDetail;
+  if (viewer && row.map === viewer.map && (lod === 'minimal' || lod === 'reduced')) {
+    const distance = Math.max(Math.abs((row.x ?? viewer.x) - viewer.x), Math.abs((row.y ?? viewer.y) - viewer.y));
+    if (lod === 'minimal' && distance > 8) {
+      mask &= ~(NodeUOWorldField.Vitals | NodeUOWorldField.Status | NodeUOWorldField.Parent);
+    } else if (lod === 'reduced' && distance > 12) {
+      mask &= ~(NodeUOWorldField.Vitals | NodeUOWorldField.Status);
+    }
+  }
+  const wantedComponents = subscription?.components?.length ? new Set(subscription.components) : null;
+  const wantedFields = subscription?.fields?.length ? new Set(subscription.fields) : null;
+  const version = Number(revision) >>> 0;
+  let rows;
+  if (!wantedComponents && !wantedFields) {
+    rows = componentRowsByWorld.get(world);
+    if (!rows) componentRowsByWorld.set(world, rows = new Map());
+    const cached = rows.get(row.serial >>> 0);
+    if (cached && cached.mask === mask && cached.entity.revision === version
+        && sameComponentInput(cached.row, row, mask)) return cached.entity;
+  }
   const components = {};
-  if (row.mask & NodeUOWorldField.Position) components.position = {
+  if (mask & NodeUOWorldField.Position) components.position = {
     x: row.x, y: row.y, z: row.z, map: row.map, direction: row.direction,
   };
-  if (row.mask & NodeUOWorldField.Appearance) components.appearance = {
+  if (mask & NodeUOWorldField.Appearance) components.appearance = {
     definitionId: row.definitionId, bodyId: row.bodyId,
     sourceDefinitionId: row.sourceDefinitionId,
     artId: row.artId, hue: row.hue, flags: row.flags, notoriety: row.notoriety, amount: row.amount,
@@ -273,46 +327,37 @@ function componentEntityRow(row, revision = 0, subscription = null, viewer = nul
     paperdollMaleGumpId: row.paperdollMaleGumpId,
     paperdollFemaleGumpId: row.paperdollFemaleGumpId,
   };
-  if (row.mask & NodeUOWorldField.Vitals) components.vitals = {
+  if (mask & NodeUOWorldField.Vitals) components.vitals = {
     hp: row.hp, hpMax: row.hpMax, mana: row.mana, manaMax: row.manaMax,
     stamina: row.stam, staminaMax: row.stamMax,
   };
-  if (row.mask & NodeUOWorldField.Status) components.status = {
+  if (mask & NodeUOWorldField.Status) components.status = {
     dead: !!(row.statusBits & 1), hidden: !!(row.statusBits & 2), poisoned: !!(row.statusBits & 4),
     frozen: !!(row.statusBits & 8), invulnerable: !!(row.statusBits & 16),
   };
-  if (row.mask & NodeUOWorldField.Parent) components.containment = { parent: row.parent, layer: row.layer };
-  // JSON has no representation for undefined. Remove absent optional fields
-  // before validation and hashing so the wire payload and fingerprint always
-  // describe the same value.
-  for (const values of Object.values(components)) {
-    for (const key of Object.keys(values)) if (values[key] === undefined) delete values[key];
-  }
-  const wantedComponents = subscription?.components?.length ? new Set(subscription.components) : null;
-  const wantedFields = subscription?.fields?.length ? new Set(subscription.fields) : null;
-  const distance = viewer && row.map === viewer.map
-    ? Math.max(Math.abs((row.x ?? viewer.x) - viewer.x), Math.abs((row.y ?? viewer.y) - viewer.y)) : 0;
-  const lod = subscription?.levelOfDetail;
-  if (lod === 'minimal' && distance > 8) {
-    delete components.vitals; delete components.status; delete components.containment;
-  } else if (lod === 'reduced' && distance > 12) {
-    delete components.vitals; delete components.status;
-  }
-  for (const [name, values] of Object.entries(components)) {
-    if (wantedComponents && !wantedComponents.has(name)) { delete components[name]; continue; }
-    if (!wantedFields) continue;
+  if (mask & NodeUOWorldField.Parent) components.containment = { parent: row.parent, layer: row.layer };
+  // Build plain compact groups instead of deleting optional properties.
+  // The same shape is enumerated by validation and JSON on every delivery.
+  const projected = {};
+  for (const name of Object.keys(components)) {
+    if (wantedComponents && !wantedComponents.has(name)) continue;
+    const values = components[name];
+    const fields = {};
     for (const key of Object.keys(values)) {
-      if (!wantedFields.has(key) && !wantedFields.has(`${name}.${key}`)) delete values[key];
+      if (values[key] === undefined) continue;
+      if (wantedFields && !wantedFields.has(key) && !wantedFields.has(`${name}.${key}`)) continue;
+      fields[key] = values[key];
     }
-    if (!Object.keys(values).length) delete components[name];
+    if (!wantedFields || Object.keys(fields).length) projected[name] = fields;
   }
   const entity = {
     serial: row.serial >>> 0,
     type: row.entityType === NodeUOEntityType.Mobile ? 'mobile' : 'item',
-    revision: Number(revision) >>> 0,
-    components,
+    revision: version,
+    components: projected,
   };
   entity.stateHash = `fnv1a64:${stableJsonFingerprint(entity)}`;
+  if (rows) rememberComponent(rows, row, mask, entity);
   return entity;
 }
 
@@ -440,7 +485,7 @@ export function sendNodeUOWorldSnapshot(state) {
     sendNodeUOFeature(state, {
       feature: componentFeature(state), kind: NodeUOJsonKind.Snapshot, seq: sequence,
       delivery: NodeUODelivery.Reliable, requiresAck: true,
-      payload: { baseline, finalSequence: chunks, entities: entities.map((row) => componentEntityRow(row,
+      payload: { baseline, finalSequence: chunks, entities: entities.map((row) => componentEntityRow(state.ctx.world, row,
         state.ctx.world?.interest?.revision?.(row.serial) ?? 0, subscription, state.mobile)) },
     });
     state._nodeUOWorld.sent += entities.length;
@@ -483,7 +528,7 @@ export function sendNodeUOProgressiveSnapshot(state, { radii = [8, 18, 32] } = {
       seq: sequence, delivery: NodeUODelivery.Reliable, requiresAck: true,
       payload: { baseline, sequence, finalSequence: chunks.length, phase: chunk.phase,
         radius: chunk.radius, complete: index === chunks.length - 1,
-        entities: chunk.rows.map((row) => componentEntityRow(row,
+        entities: chunk.rows.map((row) => componentEntityRow(state.ctx.world, row,
           state.ctx.world.interest?.revision?.(row.serial) ?? 0, subscription, state.mobile)) } });
     state._nodeUOWorld.sent += chunk.rows.length;
   }
@@ -514,7 +559,7 @@ function schedulePositionFlush(state) {
       schedulePositionFlush(state);
       return;
     }
-    if ((state.ws?.bufferedAmount ?? 0) > (state.backpressureLimits?.soft ?? Infinity)) {
+    if (worldWritesBlocked(state)) {
       state._nodeUOReplicationNextAt = now + 50;
       schedulePositionFlush(state);
       return;
@@ -574,12 +619,19 @@ function deferPositionBatch(state, changes) {
   schedulePositionFlush(state);
 }
 
+// Latest positions must not pass a reliable delta waiting for bandwidth.
+// Delay sequence assignment as well as encoding until the FIFO catches up.
+function worldWritesBlocked(state) {
+  return state._queuedWorldFrames > 0
+    || (state.ws?.bufferedAmount ?? 0) > (state.backpressureLimits?.soft ?? Infinity);
+}
+
 function sendEntityChunk(state, subscribed, subscription, repair = false) {
   const sync = state._nodeUOWorld;
   const positionOnly = subscribed.every((entry) => entry.mask === NodeUOWorldField.Position);
   // Defer before encoding. The transport's generic 'world.positions'
   // replacement key would otherwise collapse unrelated actors together.
-  if (positionOnly && (state.ws?.bufferedAmount ?? 0) > (state.backpressureLimits?.soft ?? Infinity)) {
+  if (positionOnly && worldWritesBlocked(state)) {
     state._nodeUOReplicationNextAt = Math.max(state._nodeUOReplicationNextAt ?? 0, Date.now() + 50);
   }
   if (positionOnly && (Date.now() < (state._nodeUOReplicationNextAt ?? 0)
@@ -606,7 +658,7 @@ function sendEntityChunk(state, subscribed, subscription, repair = false) {
     replace: delivery === NodeUODelivery.Latest ? 'world.positions' : undefined,
     requiresAck: delivery === NodeUODelivery.Reliable,
     payload: { baseline: sync.baseline, entities: subscribed.map(({ serial, entity, mask }) =>
-      componentEntityRow(entityDeltaRow(entity, mask),
+      componentEntityRow(state.ctx.world, entityDeltaRow(entity, mask),
         state.ctx.world?.interest?.revision?.(serial) ?? 0, subscription, state.mobile)) },
   });
   // The token bucket can also defer a frame on a completely empty socket.
@@ -656,18 +708,35 @@ export function trySendNodeUOEntityBatch(state, changes) {
 }
 
 export function trySendNodeUOEntityRemoved(state, serialLike) {
-  const sync = state?._nodeUOWorld;
   const serial = Number(serialLike) >>> 0;
-  if (!serial || !sync?.ready || !state.supportsNodeUO?.(NodeUOFeature.WorldDelta)) return false;
-  const sequence = sync.sequence++;
-  sendNodeUOFeature(state, {
-    feature: componentFeature(state), kind: NodeUOJsonKind.Delta, seq: sequence, requiresAck: true,
-    payload: { baseline: sync.baseline, entities: [{ serial, type: 'entity', removed: true,
-      stateHash: `fnv1a64:${stableJsonFingerprint({ serial, type: 'entity', removed: true })}` }] },
-  });
-  state._nodeUOReplicationPending?.delete(serial);
-  state._nodeUOWorldKnown?.delete(serial);
-  sync.sent++;
+  if (!serial || !state?._nodeUOWorld?.ready) return false;
+  return trySendNodeUOEntityRemovals(state, [serial]);
+}
+
+// A world delta already carries an array of entities. Keep removals reliable
+// and ordered ahead of the next scene, with one sequence and ACK per chunk.
+export function trySendNodeUOEntityRemovals(state, serials) {
+  const sync = state?._nodeUOWorld;
+  if (!serials.length || !sync?.ready || !state.supportsNodeUO?.(NodeUOFeature.WorldDelta)) return false;
+  const feature = componentFeature(state);
+  const limit = serials.length === 1 ? 1 : Math.min(64, positionBatchLimit(worldSubscription(state)));
+  for (let offset = 0; offset < serials.length; offset += limit) {
+    const entities = [];
+    const end = Math.min(offset + limit, serials.length);
+    for (let i = offset; i < end; i++) {
+      const serial = serials[i] >>> 0;
+      const entity = { serial, type: 'entity', removed: true };
+      entity.stateHash = `fnv1a64:${stableJsonFingerprint(entity)}`;
+      entities.push(entity);
+      state._nodeUOReplicationPending?.delete(serial);
+      state._nodeUOWorldKnown?.delete(serial);
+    }
+    sendNodeUOFeature(state, {
+      feature, kind: NodeUOJsonKind.Delta, seq: sync.sequence++, requiresAck: true,
+      payload: { baseline: sync.baseline, entities },
+    });
+    sync.sent += entities.length;
+  }
   return true;
 }
 
@@ -1008,7 +1077,7 @@ function componentRepairSnapshot(state, payload = {}) {
     const mask = mobile
       ? NodeUOWorldField.Position | NodeUOWorldField.Appearance | NodeUOWorldField.Vitals | NodeUOWorldField.Status
       : NodeUOWorldField.Position | NodeUOWorldField.Appearance | NodeUOWorldField.Parent;
-    entities.push(componentEntityRow(entityDeltaRow(entity, mask, mobile ? 'mobile' : 'item'),
+    entities.push(componentEntityRow(state.ctx.world, entityDeltaRow(entity, mask, mobile ? 'mobile' : 'item'),
       state.ctx.world?.interest?.revision?.(serial) ?? 0, subscription));
   }
   return { ok: true, baseline: state._nodeUOWorld?.baseline ?? 0, entities };
@@ -1153,7 +1222,7 @@ export function handleNodeUOJsonMessage(state, message, { vendors } = {}) {
       }
       if (!visibleTo(state, change.serial, change.kind)) continue;
       const mask = wireMaskForChange(change.mask, entity);
-      if (mask) entities.push(componentEntityRow(entityDeltaRow(entity, mask, change.kind),
+      if (mask) entities.push(componentEntityRow(state.ctx.world, entityDeltaRow(entity, mask, change.kind),
         change.revision, worldSubscription(state), state.mobile));
     }
     return sendJsonResult(state, message, { ok: true, cursor: result.cursor,

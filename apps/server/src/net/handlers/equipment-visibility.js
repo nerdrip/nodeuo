@@ -1,3 +1,10 @@
+// A complete index can be empty, and a raw item insert can leave a populated
+// one incomplete. Only legacy worlds need the size heuristic.
+function equipmentIndex(world) {
+  const index = world._childrenByParent;
+  return (world.parentIndexComplete?.() ?? index?.size) ? index : null;
+}
+
 /**
  * Build the equipment payload embedded in mobile-incoming packets.
  *
@@ -18,8 +25,9 @@ export function equipmentFor(world, mobile, byOwner = null) {
     return equipment;
   }
 
-  if (world._childrenByParent?.size) {
-    const indexed = world._childrenByParent.get(mobile.serial);
+  const index = equipmentIndex(world);
+  if (index) {
+    const indexed = index.get(mobile.serial);
     if (!indexed) return equipment;
     const layers = new Set();
     for (const serial of indexed) appendEquipmentItem(equipment, world.items.get(serial),layers);
@@ -33,10 +41,9 @@ export function equipmentFor(world, mobile, byOwner = null) {
   return equipment;
 }
 
-// Only legacy worlds need a full pass. An absent key in the live reverse
-// index is a naked mobile. Reuse a player's packet payload for all recipients.
+// Share one fallback pass and one payload per mobile across all recipients.
 export function equipmentWindow(world) {
-  const fallback = world._childrenByParent?.size ? null : buildEquipmentByOwner(world);
+  const fallback = equipmentIndex(world) ? null : buildEquipmentByOwner(world);
   const cache = new Map();
   return mobile => {
     let rows = cache.get(mobile.serial);
@@ -59,9 +66,9 @@ export function equipmentWindow(world) {
 export function buildEquipmentByOwner(world) {
   /** @type {Map<number, import('../../world/world.js').Item[]>} */
   const byOwner = new Map();
-  const parentIndex = world._childrenByParent;
+  const parentIndex = equipmentIndex(world);
 
-  if (parentIndex?.size) {
+  if (parentIndex) {
     for (const [parent, serials] of parentIndex) {
       for (const serial of serials) addWornItem(byOwner, parent, world.items.get(serial));
     }

@@ -117,6 +117,9 @@ import {
 } from '@uo/protocol';
 import { attackLimiter } from './attack-limiter.js';
 import { equipmentWindow, equipmentFor } from './handlers/equipment-visibility.js';
+import {
+  appendItemPacket, appendMobile, sendWindowPackets, WINDOW_PACKET_LIMIT, removeDeparted, sendEntryWindow,
+} from './handlers/entry-visibility.js';
 import { applyRaceAppearance } from './handlers/race-appearance.js';
 import { sceneryItems, updateSceneryWindow } from './handlers/scenery-window.js';
 import { canQueryMobile, clientUpdateRange, facingDoor, hidesPublicInterior, MAX_UPDATE_RANGE, queryTarget } from './handlers/query-visibility.js';
@@ -190,21 +193,6 @@ function cancelScheduled(handle) {
   if (typeof handle?.cancel === 'function') return handle.cancel();
   if (handle) clearTimeout(handle);
   return false;
-}
-
-function sendPacketBatch(state, packets) {
-  if (typeof state.sendBatch === 'function') state.sendBatch(packets);
-  else for (const packet of packets) state.send(packet);
-}
-function appendItemPacket(state, item, packets) {
-  if (typeof state.packetForItem !== 'function') return state.sendItem(item);
-  const packet = state.packetForItem(item);
-  if (!packet) return;
-  packets.push(packet);
-  if (item._multiAnchor || item.multiId != null) {
-    const revision = state.packetForHouseRevision?.(item);
-    if (revision) packets.push(revision);
-  }
 }
 
 function scheduleStateOnce(state, name, delayMs, callback) {
@@ -934,7 +922,7 @@ function handleAccountLogin(state, pkt) {
     state.close();
     return;
   }
-  const opts = { autoCreate: state.ctx.config.devAutoAccept, isActive: () => !state._closed };
+  const opts = { autoCreate: state.ctx.config.devAutoAccept, isActive: () => !state._closed, signal: state.loginSignal };
   const result = state.ctx.laboratory?.access?.authenticate(user, password)
     ?? (accounts.authenticateAsync ?? accounts.authenticate).call(accounts, user, password, opts);
   const finish = (res) => finishAccountLogin(state, res, user, limiterKey);
@@ -1252,27 +1240,23 @@ export function refreshSurroundings(state, { priority = 0 } = {}) {
     .filter(item => !hidesPublicInterior(state, item));
   for (const other of nearbyMobSnapshot) nextMobiles.add(other.serial >>> 0);
   for (const item of items) nextItems.add(item.serial >>> 0);
-  for (const serial of previousItems) {
-    if (!nextItems.has(serial)) typeof state.sendRemove === 'function' ? state.sendRemove(serial) : state.send(removeEntity(serial));
-  }
-  for (const serial of previousMobiles) {
-    if (!nextMobiles.has(serial)) typeof state.sendRemove === 'function' ? state.sendRemove(serial) : state.send(removeEntity(serial));
-  }
+  removeDeparted(state, previousItems, nextItems);
+  removeDeparted(state, previousMobiles, nextMobiles);
   // Only retain known in-range items; cancelled batches remain discoverable.
   state._visibleItems = new Set(
     Array.from(previousItems).filter((serial) => nextItems.has(serial)),
   );
   state._visibleMobiles = nextMobiles;
-  // Resync includes NPCs, which may have no movement packet to restore them.
+  // Resync includes stationary NPCs. Keep each incoming packet next to HP.
+  let actors = [];
   for (const other of nearbyMobSnapshot) {
-    const incoming = mobileIncoming({
-      serial: other.serial, body: other.body, x: other.x, y: other.y, z: other.z,
-      direction: other.direction, hue: other.hue, flags: other.flags, notoriety: other.notoriety,
-      equipment: visibleEquipment(other),
-    });
-    const health = healthUpdate({ serial: other.serial, current: other.hp ?? 50, max: other.hpMax ?? 50 });
-    sendPacketBatch(state, [incoming, health]);
+    appendMobile(actors, other, visibleEquipment);
+    if (actors.length >= WINDOW_PACKET_LIMIT) {
+      sendWindowPackets(state, actors);
+      actors = [];
+    }
   }
+  sendWindowPackets(state, actors);
   // Yield busy-area item streams between bounded batches so network I/O and
   // client rendering keep progressing during teleport/resync bursts.
   if (items.length === 0) return;
@@ -1291,7 +1275,7 @@ export function refreshSurroundings(state, { priority = 0 } = {}) {
       }
       catch { /* per-item failure shouldn't kill the batch */ }
     }
-    if (packets.length) sendPacketBatch(state, packets);
+    sendWindowPackets(state, packets);
     if (cursor < items.length) setImmediate(flushBatch);
   };
   flushBatch();
@@ -1334,7 +1318,7 @@ function streamVisibilityDelta(state, mob, prevX, prevY, priority = 2) {
   const seenM = state._visibleMobiles;
   const nextI = new Set();
   const nextM = new Set();
-  const itemPackets = [];
+  let itemPackets = [];
   let itemStreamErrors = 0;
   const visibilityRange = adaptiveVisibilityRange(state, { priority });
   try {
@@ -1345,17 +1329,22 @@ function streamVisibilityDelta(state, mob, prevX, prevY, priority = 2) {
       if (!seenI.has(s)) {
         try {
           appendItemPacket(state, item, itemPackets);
-        }
-        catch {
+        } catch {
           itemStreamErrors++;
           if (itemStreamErrors <= 3) {
             console.warn(`[visibility] sendItem failed serial=0x${(item.serial >>> 0).toString(16)}`);
           }
         }
+        if (itemPackets.length >= WINDOW_PACKET_LIMIT - 1) {
+          const full = itemPackets;
+          itemPackets = [];
+          sendWindowPackets(state, full);
+        }
       }
     }
   } catch (e) { console.warn('[visibility] item stream threw:', e?.message); }
-  if (itemPackets.length) sendPacketBatch(state, itemPackets);
+  sendWindowPackets(state, itemPackets);
+  let actors = [], visibleEquipment;
   try {
     // Contracting the item budget must not despawn visible NPCs, only
     // for the next AI step to introduce the very same mobile again.
@@ -1364,28 +1353,18 @@ function streamVisibilityDelta(state, mob, prevX, prevY, priority = 2) {
       const s = other.serial >>> 0;
       nextM.add(s);
       if (!seenM.has(s)) {
-        const incoming = mobileIncoming({
-          serial: other.serial, body: other.body,
-          x: other.x, y: other.y, z: other.z,
-          direction: other.direction, hue: other.hue,
-          flags: other.flags, notoriety: other.notoriety,
-          equipment: equipmentFor(world, other),
-        });
-        const health = healthUpdate({
-          serial: other.serial, current: other.hp ?? 50, max: other.hpMax ?? 50,
-        });
-        sendPacketBatch(state, [incoming, health]);
+        appendMobile(actors, other, visibleEquipment ??= equipmentWindow(world));
+        if (actors.length >= WINDOW_PACKET_LIMIT) {
+          const full = actors;
+          actors = [];
+          sendWindowPackets(state, full);
+        }
       }
     }
   } catch (e) { console.warn('[visibility] mob stream threw:', e?.message); }
-  // Drop entries that left the window.
-  let dropI = 0, dropM = 0;
-  for (const s of seenI) {
-    if (!nextI.has(s)) { typeof state.sendRemove === 'function' ? state.sendRemove(s) : state.send(removeEntity(s)); dropI++; }
-  }
-  for (const s of seenM) {
-    if (!nextM.has(s)) { typeof state.sendRemove === 'function' ? state.sendRemove(s) : state.send(removeEntity(s)); dropM++; }
-  }
+  sendWindowPackets(state, actors);
+  const dropI = removeDeparted(state, seenI, nextI);
+  const dropM = removeDeparted(state, seenM, nextM);
   const newI = nextI.size - (seenI.size - dropI);
   const newM = nextM.size - (seenM.size - dropM);
   // Safety net: if we previously had a healthy item window and it suddenly
@@ -1880,43 +1859,7 @@ function finishEnterWorld(state, mob) {
   // The command catalogue itself is a NodeUO extension. It is pushed after
   // the client accepts capabilities in handleExtendedCommand().
 
-  // Stream existing nearby mobiles and items to the new player, and announce
-  // the new player to them. Only read layers for visible owners.
-  const visibleEquipment = equipmentWindow(state.ctx.world);
-  // Reset visibility cache — login is the canonical "you know about
-  // nothing yet" baseline. `streamVisibilityDelta` diffs against this.
-  state._visibleItems  = new Set();
-  state._visibleMobiles = new Set();
-  // Seed every nearby mobile, not only connected players. Stationary NPCs
-  // do not generate a movement packet just because somebody logged in, so
-  // the old nearbyClients-only loop made bankers, monsters and vendors
-  // invisible until the player walked or requested a resync.
-  for (const other of nearbyMobiles(state.ctx.world, mob, mob, clientUpdateRange(state))) {
-    if (!canQueryMobile(state, other)) continue;
-    state.send(mobileIncoming({
-      serial: other.serial, body: other.body, x: other.x, y: other.y, z: other.z,
-      direction: other.direction, hue: other.hue, flags: other.flags, notoriety: other.notoriety,
-      equipment: visibleEquipment(other),
-    }));
-    state.send(healthUpdate({ serial: other.serial, current: other.hp ?? 50, max: other.hpMax ?? 50 }));
-    state._visibleMobiles.add(other.serial >>> 0);
-  }
-  // Only connected neighbours need the reciprocal announcement.
-  for (const other of nearbyClients(state.ctx.world, mob, mob, MAX_UPDATE_RANGE)) {
-    if (mob.hidden || !inRange(other, mob, clientUpdateRange(other.client))) continue;
-    other.client.send(mobileIncoming({
-      serial: mob.serial, body: mob.body, x: mob.x, y: mob.y, z: mob.z,
-      direction: mob.direction, hue: mob.hue, flags: mob.flags, notoriety: mob.notoriety,
-      equipment: visibleEquipment(mob),
-    }));
-    other.client.send(healthUpdate({ serial: mob.serial, current: mob.hp ?? 50, max: mob.hpMax ?? 50 }));
-    other.client._visibleMobiles?.add(mob.serial >>> 0);
-  }
-  for (const item of sceneryItems(state, clientUpdateRange(state))) {
-    if (hidesPublicInterior(state, item)) continue;
-    state.sendItem(item);
-    state._visibleItems.add(item.serial >>> 0);
-  }
+  sendEntryWindow(state);
 
   if (state._closed || mob.client !== state) return;
   state.stage = Stage.InWorld;

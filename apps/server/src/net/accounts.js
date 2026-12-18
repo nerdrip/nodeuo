@@ -185,7 +185,7 @@ export class AccountDB {
   }
 
   _completeLogin({ key, username, account, hash, opts }, createdHash) {
-    if (opts.isActive && !opts.isActive()) return { ok: false, reason: 'cancelled' };
+    if (opts.signal?.aborted || (opts.isActive && !opts.isActive())) return { ok: false, reason: 'cancelled' };
     // Check the original identity as well as the hash. Never sign into a
     // replacement account or re-create a deleted user during a queued job.
     if (this.accounts.get(key) !== account || account?.hash !== hash) return { ok: false, reason: 'bad password' };
@@ -220,12 +220,12 @@ export class AccountDB {
     const record = request.account && parsePassword(request.hash);
     if (request.account && !record) return { ok: false, reason: 'bad password' };
     return this.loginWork.run(async () => {
-      if (opts.isActive && !opts.isActive()) return { ok: false, reason: 'cancelled' };
+      if (opts.signal?.aborted || (opts.isActive && !opts.isActive())) return { ok: false, reason: 'cancelled' };
       const salt = record ? record.salt : crypto.randomBytes(16);
       const key = await derive(password, salt, KEY_LEN, SCRYPT);
       if (record && !crypto.timingSafeEqual(record.expected, key)) return { ok: false, reason: 'bad password' };
       return this._completeLogin(request, record ? null : encodePassword(salt, key));
-    });
+    }, opts.signal);
   }
 
   /** Recheck the UO_ADMINS env list and re-promote `username` to Admin

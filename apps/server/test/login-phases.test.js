@@ -36,13 +36,29 @@ describe('login queue settings', () => {
   it('only reads the bounded queue capacity when the shard constructs it', () => {
     vi.stubEnv('UO_LOGIN_MAX_WAITING', undefined);
     const original = new LoginWork();
-    expect(original.snapshot()).toMatchObject({ concurrency: 2, maxWaiting: 32 });
-    for (const limit of [0, 48, 128]) {
+    expect(original.snapshot()).toMatchObject({ concurrency: 2, maxWaiting: 64 });
+    for (const limit of [0, 32, 48, 128]) {
       vi.stubEnv('UO_LOGIN_MAX_WAITING', String(limit));
       expect(new LoginWork().snapshot()).toMatchObject({ concurrency: 2, maxWaiting: limit });
     }
-    expect(original.maxWaiting).toBe(32);
+    expect(original.maxWaiting).toBe(64);
   });
+  it('absorbs a full 48-player wave without increasing concurrency and still bounds the queue', async () => {
+    vi.stubEnv('UO_LOGIN_MAX_WAITING', undefined);
+    const queue = new LoginWork();
+    const gate = Promise.withResolvers();
+    const order = [];
+    const submit = i => queue.run(() => { order.push(i); return gate.promise; });
+    const wave = Array.from({ length: 48 }, (_, i) => submit(i));
+    expect(queue.snapshot()).toMatchObject({ active: 2, waiting: 46, rejected: 0 });
+    const remaining = Array.from({ length: 18 }, (_, i) => submit(48 + i));
+    expect(await submit(66)).toEqual({ ok: false, reason: 'busy' });
+    gate.resolve();
+    await Promise.all([...wave, ...remaining]);
+    expect(order).toEqual(Array.from({ length: 66 }, (_, i) => i));
+    expect(queue.snapshot()).toMatchObject({ active: 0, waiting: 0, peakActive: 2, completed: 66 });
+  });
+
   it('rejects invalid startup values rather than changing admission policy', () => {
     for (const value of ['', ' ', '-1', '129', '0x10', '1e2', '2.5', 'Infinity', '12x']) {
       vi.stubEnv('UO_LOGIN_MAX_WAITING', value);

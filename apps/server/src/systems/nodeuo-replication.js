@@ -1,6 +1,10 @@
 import { NodeUOWorldField } from '@uo/nodeuo-protocol';
 import { EntityDirty } from '../world/interest-management.js';
-import { trySendNodeUOEntityBatch, trySendNodeUOEntityRemoved } from '../net/handlers/nodeuo-modern.js';
+import { SectorIndex, sectorKeyForPosition, sectorSize } from '../world/sectors.js';
+import { trySendNodeUOEntityBatch, trySendNodeUOEntityRemovals } from '../net/handlers/nodeuo-modern.js';
+
+const VIEWER_RANGE = 32;
+const MAX_CACHED_SECTORS = 64;
 
 function wireMask(dirty, entity) {
   if ((dirty & EntityDirty.Created) || dirty === EntityDirty.All) {
@@ -21,19 +25,27 @@ function visibleTo(state, serial, kind) {
   return kind === 'item' ? state._visibleItems?.has?.(serial) : state._visibleMobiles?.has?.(serial);
 }
 
-function candidateStates(ctx, row, entity) {
-  const location = row.location ?? (entity && !entity.parent
-    ? { x: entity.x, y: entity.y, map: entity.map } : null);
+function candidateStates(ctx, row, entity, cache) {
+  const location = row.location ?? (entity?.parent ? null : entity);
   if (!location || !ctx.world?._sectorIndexAuthoritative
       || !ctx.world?.sectors?.onlineMobileSerialsNear) return ctx.connections;
-  const states = new Set();
-  for (const serial of ctx.world.sectors.onlineMobileSerialsNear(
-    location.map | 0, location.x | 0, location.y | 0, 32,
-  )) {
-    const state = ctx.world.mobiles.get(serial)?.client;
-    if (state && ctx.connections.has(state)) states.add(state);
+  const map = location.map | 0, x = location.x | 0, y = location.y | 0;
+  const key = cache && x >= 0 && x <= 7167 && y >= 0 && y <= 4095
+    ? sectorKeyForPosition(map, x, y) : null;
+  let states = key == null ? null : cache.get(key);
+  if (!states) {
+    states = new Set();
+    for (const serial of ctx.world.sectors.onlineMobileSerialsNear(map, x, y, VIEWER_RANGE)) {
+      const state = ctx.world.mobiles.get(serial)?.client;
+      if (state && ctx.connections.has(state)) states.add(state);
+    }
+    if (key != null && cache.size < MAX_CACHED_SECTORS) cache.set(key, states);
   }
-  if (entity?.client && ctx.connections.has(entity.client)) states.add(entity.client);
+  // An actor may have moved before its connection joined the online index.
+  // Its own update must not admit that connection to adjacent actors' rows.
+  if (entity?.client && !states.has(entity.client) && ctx.connections.has(entity.client)) {
+    return new Set(states).add(entity.client);
+  }
   return states;
 }
 
@@ -62,6 +74,13 @@ export function installNodeUOReplication(ctx) {
     stats.drains++;
     stats.dirtyRows += count;
     const byViewer = new Map();
+    // At a whole-sector radius every tile in a sector probes identical buckets.
+    // Share only the broad phase until the first send. Visibility is per row.
+    const sectors = ctx.world.sectors;
+    const candidatesBySector = count > 1 && VIEWER_RANGE % sectorSize === 0
+      && sectors?.constructor === SectorIndex
+      && sectors.onlineMobileSerialsNear === SectorIndex.prototype.onlineMobileSerialsNear
+      ? new Map() : null;
     for (let i = 0; i < count; i++) {
       const priority = (i < fast && urgent.size) || !pending.size;
       const queue = priority ? urgent : pending;
@@ -75,7 +94,7 @@ export function installNodeUOReplication(ctx) {
       const removed = !entity;
       const mask = removed ? 0 : wireMask(row.mask, entity);
       if (!removed && !mask) continue;
-      const candidates = candidateStates(ctx, row, entity);
+      const candidates = candidateStates(ctx, row, entity, candidatesBySector);
       if (candidates === ctx.connections) stats.fullFanoutScans++;
       for (const state of candidates) {
         stats.candidateChecks++;
@@ -101,7 +120,7 @@ export function installNodeUOReplication(ctx) {
     if (!pending.size) cursor = null;
     if (!urgent.size) urgentCursor = null;
     for (const [state, { removed, updates }] of byViewer) {
-      for (const serial of removed) trySendNodeUOEntityRemoved(state, serial);
+      if (removed.length) trySendNodeUOEntityRemovals(state, removed);
       if (!updates.length) continue;
       updates.sort((a, b) => a.distance - b.distance);
       const pressured = (Number(state.ws?.bufferedAmount) || 0) > (state.backpressureLimits?.soft ?? Infinity);
