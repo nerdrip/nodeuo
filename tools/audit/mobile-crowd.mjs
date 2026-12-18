@@ -5,27 +5,76 @@ import { mobileIncoming } from '../../packages/protocol/src/index.js';
 import { stations } from '../../apps/server/src/lab/bestiary-island.js';
 import { classicPacketForClient } from '../../apps/server/src/net/classic-packet-compatibility.js';
 
-// Collect both window and JSON worker traffic, including any manifests
-// already paid for at login. Count encoded response bodies without headers.
-export function observeCrowd(page) {
-  const responses = [];
-  page.context().on('response', response => {
-    const path = new URL(response.url()).pathname;
-    if (response.ok() && response.request().method() === 'GET'
-        && /\/(manifests\/mobiles-|runtime\/rest-)/.test(path)) responses.push(response);
+const starterPath = '/assets/classic-poses/';
+const mobileImage = /^\/assets\/(?:mobiles-atlas-(?:page-)?\d+(?:-[a-f0-9]{16})?|classic-poses\/.+)\.(png|ktx2)$/i;
+
+function downloads(images) {
+  const total = rows => ({ requests: rows.length, bytes: rows.reduce((sum, row) => sum + row.bytes, 0) });
+  return {
+    ...total(images),
+    png: total(images.filter(row => row.format === 'png')),
+    ktx2: total(images.filter(row => row.format === 'ktx2')),
+    // Starters are included in the format totals.
+    starter: total(images.filter(row => row.starter)),
+  };
+}
+
+function atlasChange(a, b) {
+  const diff = (x, y) => ({
+    records: y.records - x.records, pages: y.pages - x.pages,
+    loads: y.loads - x.loads, payloadBytes: y.payloadBytes - x.payloadBytes,
   });
+  return { ...diff(a, b), full: diff(a.full, b.full), strip: diff(a.strip, b.strip), starter: diff(a.starter, b.starter) };
+}
+
+function logClassic({ downloads: { before, crowd }, atlas }) {
+  const traffic = row => row.requests + '/' + Math.round(row.bytes / 1024);
+  const byType = key => `${key} ${traffic(before[key])} → ${traffic(crowd[key])}`;
+  const pages = row => `${row.pages} (full ${row.full.pages}, strip ${row.strip.pages}, starter ${row.starter.pages})`;
+  console.log('Classic mobiles GETs/KiB before → crowd:', ['png', 'ktx2', 'starter'].map(byType).join(', '),
+    '| resident pages', pages(atlas.before), '→', pages(atlas.after), '| Δ loads', atlas.delta.loads);
+}
+
+// BrowserContext includes Pixi and JSON workers. Assign the phase on GET,
+// so a request in flight at the boundary still belongs to the original phase.
+export function observeCrowd(page) {
+  const requests = [];
+  const collect = request => {
+    if (request.method() !== 'GET') return;
+    const file = new URL(request.url()).pathname;
+    const format = mobileImage.exec(file)?.[1].toLowerCase();
+    if (format || /\/(manifests\/mobiles-|runtime\/rest-)/.test(file)) requests.push({ request, file, format });
+  };
+  page.context().on('request', collect);
   return async (report, shot) => {
-    const before = responses.length;
-    report.crowd = await mobileCrowd(page);
-    const manifests = await Promise.all(responses.map(async (response, i) => {
+    const before = requests.length;
+    try {
+      report.crowd = await mobileCrowd(page);
+    } finally {
+      page.context().off('request', collect);
+    }
+    const transfers = await Promise.all(requests.map(async ({ request, file, format }, i) => {
+      const response = await request.response();
+      if (!response?.ok() || response.headers()['content-type']?.includes('text/html')) return null;
       await response.finished();
-      const { responseBodySize } = await response.request().sizes();
-      return { file: new URL(response.url()).pathname, bytes: responseBodySize, before: i < before };
+      const { responseBodySize } = await request.sizes();
+      const row = { file, bytes: Math.max(0, responseBodySize), before: i < before };
+      return format ? { ...row, format, starter: file.startsWith(starterPath) } : row;
     }));
+    const images = transfers.filter(row => row?.format);
+    const manifests = transfers.filter(row => row && !row.format);
     report.crowd.manifests = manifests;
     const bytes = before => manifests.filter(m => m.before === before).reduce((sum, m) => sum + m.bytes, 0);
     Object.assign(report.crowd.summary, { beforeBytes: bytes(true), crowdBytes: bytes(false) });
+    const classic = report.crowd.classic;
+    classic.images = images;
+    classic.downloads = {
+      before: downloads(images.filter(row => row.before)),
+      crowd: downloads(images.filter(row => !row.before)),
+    };
+    classic.atlas.delta = atlasChange(classic.atlas.before, classic.atlas.after);
     console.log('Crowd', report.crowd.summary, report.crowd.missing);
+    if (report.pack === 'classic' || images.length) logClassic(classic);
     assert.equal(report.crowd.playerLost, false);
     assert.deepEqual(report.crowd.missing, []);
     await shot('crowd');
@@ -51,7 +100,7 @@ async function mobileCrowd(page) {
       actors.push({ serial, layers: equipment.map(e => e.layer), bytes: [...classicPacketForClient(client, packet)] });
     }
   }
-  return page.evaluate(async (actors) => {
+  return page.evaluate(async ({ actors, starterPath }) => {
     const { gc, net, world } = window.__uo;
     const { assets } = await import('/src/assets/asset-manager.js');
     const renderer = gc.scene._mobiles;
@@ -64,7 +113,31 @@ async function mobileCrowd(page) {
     const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
     const packets = actors.map(a => Uint8Array.from(a.bytes));
     const live = sp => sp?.visible && sp.texture && !sp.texture.destroyed;
+    function atlasSnapshot() {
+      const empty = () => ({ records: 0, pages: 0, loads: 0, payloadBytes: 0 });
+      const result = { ...empty(), full: empty(), strip: empty(), starter: empty() };
+      for (const [key, info] of assets._atlasPageTelemetry) {
+        if (info.kind !== 'mobiles') continue;
+        const page = assets._atlasPages.get(key);
+        const starter = info.url?.startsWith(starterPath);
+        const group = starter ? result.starter : info.compact ? result.strip : result.full;
+        const levels = page?.source?.resource;
+        const bytes = Array.isArray(levels) && levels.length && levels.every(v => v?.byteLength > 0)
+          ? levels.reduce((sum, level) => sum + level.byteLength, 0) : assets._atlasPageBytes.get(key) ?? 0;
+        for (const row of [result, group]) {
+          // Full pages keep their load counters after eviction. Only live
+          // pages contribute to residency, including locally copied strips.
+          row.records++;
+          row.loads += info.loads ?? 0;
+          if (!page) continue;
+          row.pages++;
+          row.payloadBytes += bytes;
+        }
+      }
+      return result;
+    }
     await frame();
+    const atlas = { before: atlasSnapshot() };
     renderer.update = function (...args) {
       const start = performance.now(), calls = stats.calls;
       const result = update.apply(this, args);
@@ -105,9 +178,10 @@ async function mobileCrowd(page) {
         cycles: stats.cycles - before.cycles, sharedCycles: stats.sharedCycles - before.sharedCycles,
         updateMs: ticks.reduce((sum, t) => sum + t.ms, 0), maxUpdateMs: Math.max(...ticks.map(t => t.ms)),
       };
-      return { summary, timeline, playerLost, missing: missing.slice(0, 6), ticks };
+      atlas.after = atlasSnapshot();
+      return { summary, timeline, playerLost, missing: missing.slice(0, 6), ticks, classic: { atlas } };
     } finally {
       renderer.update = update;
     }
-  }, actors);
+  }, { actors, starterPath });
 }

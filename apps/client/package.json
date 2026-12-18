@@ -7,7 +7,7 @@
     "smoke:voyage": "node scripts/smoke-voyage.mjs",
     "test": "vitest run",
     "dev": "vite",
-    "build": "vite build",
+    "build": "node ../../packages/extractor/classic-poses.js && vite build",
     "generate:seasons": "node scripts/generate-season-data.mjs",
     "build:smoke": "pnpm run build && pnpm run smoke:dist",
     "preview": "vite preview",

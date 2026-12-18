@@ -10,6 +10,7 @@ import { fetchJsonVerified } from './asset-fetch.js';
 import { FacetAssets } from './facet-assets.js';
 import { trimClassicAtlases } from './classic-atlas-cache.js';
 import { mobileStrip, prepareMobileStrip } from './classic-mobile-atlas.js';
+import { classicPose, loadClassicPosePage, prepareClassicPoses } from './classic-poses.js';
 import { applyAssetOverrideManifest, loadCustomMobileFrame, loadGraphicOverride } from './asset-overrides.js';
 import { canPrepareGfxV2Image, graphicsVersion, disposeGfxV2Texture, trimOriginalTextures } from './gfxv2.js';
 import { leafRoofPlacement } from './originals-roof-placements.js';
@@ -219,6 +220,8 @@ class AssetManager extends FacetAssets {
   configureMobileAtlas(atlas) {
     this._invalidateMobileArt();
     this.mobilesAtlas = atlas ? { ...atlas, bodies: { ...(atlas.bodies ?? {}) } } : null;
+    this._classicPoses = null;
+    void prepareClassicPoses(this, this.mobilesAtlas);
     this._mobileShardLoads.clear();
     this._shardRetries.clear();
     this._mobileLoadedShards.clear();
@@ -674,6 +677,7 @@ class AssetManager extends FacetAssets {
   }
 
   _atlasPageKey(kind, pageIndex) {
+    if (kind === 'poses') return pageIndex.key;
     return `${kind}:${pageIndex | 0}`;
   }
 
@@ -736,7 +740,9 @@ class AssetManager extends FacetAssets {
     if (!tex) return false;
     this._atlasPages.delete(key);
     this._atlasPageBytes.delete(key);
-    if (this._atlasPageTelemetry.get(key)?.compact) this._atlasPageTelemetry.delete(key);
+    // Discard local copies, but retain download counts across evictions.
+    const stats = this._atlasPageTelemetry.get(key);
+    if (stats?.compact && !stats.loads) this._atlasPageTelemetry.delete(key);
     const url = tex._uoAtlasPageUrl;
     if (url) {
       const unload = Assets.unload(url)
@@ -745,6 +751,7 @@ class AssetManager extends FacetAssets {
       this._atlasPageUnloads.set(key, unload);
     } else {
       try { tex.destroy?.(true); } catch { /* ignore */ }
+      tex._uoPoseBitmap?.close();
     }
     return true;
   }
@@ -769,7 +776,7 @@ class AssetManager extends FacetAssets {
       estimatedBytes: this._atlasBytesTotal(),
       payloadBytes,
       loads: telemetry.reduce((sum, row) => sum + (row.loads ?? 1), 0),
-      compactPages: telemetry.filter(row => row.compact).length,
+      compactPages: telemetry.filter(row => row.compact && this._atlasPages.has(row.key)).length,
       travelTarget: this.runtimeProfile?.classicAtlasBytes,
       byteLimit: this.runtimeProfile?.atlasBytes ?? ATLAS_PAGE_CACHE_BUDGET_BYTES,
       overByteBudget: this._atlasBytesTotal() > (this.runtimeProfile?.atlasBytes ?? ATLAS_PAGE_CACHE_BUDGET_BYTES),
@@ -1677,24 +1684,26 @@ class AssetManager extends FacetAssets {
     }
     // Page must already be in `_atlasPages` — the sync path can't await.
     // Touch the page LRU directly; async `_loadAtlasPage()` covers misses.
-    const page = mobileStrip(this, info.realBody, info.meta) ?? this._getAtlasPageSync('mobiles', info.meta.page);
+    const pose = classicPose(this, info.realBody, info.action, info.frameCount, info.meta);
+    const compact = pose && this._touchAtlasPageKey(pose.page.key);
+    const page = compact ?? mobileStrip(this, info.realBody, info.meta) ?? this._getAtlasPageSync('mobiles', info.meta.page);
     if (!page) {
       stats.pageMisses++;
       this._recordMobileFrameSample(t0);
       return null;
     }
-    const wrapped = this._cacheMobileAtlasFrame(info, key, page);
+    const wrapped = this._cacheMobileAtlasFrame(info, key, page, compact && pose);
     this._recordMobileFrameSample(t0);
     return wrapped;
   }
 
-  _cacheMobileAtlasFrame(info, key, page) {
-    if (this.graphicsVersion === 'classic' && page._uoAtlasTop == null) {
+  _cacheMobileAtlasFrame(info, key, page, pose = null) {
+    if (!pose && this.graphicsVersion === 'classic' && page._uoAtlasTop == null) {
       page = prepareMobileStrip(this, info, page);
     }
     const tex = new Texture({
       source: page.source,
-      frame: new Rectangle(info.meta.u, info.meta.v - (page._uoAtlasTop ?? 0), info.meta.w, info.meta.h),
+      frame: new Rectangle(pose?.x ?? info.meta.u, pose?.y ?? (info.meta.v - (page._uoAtlasTop ?? 0)), info.meta.w, info.meta.h),
     });
     if (page._uoAtlasTop != null) {
       tex._uoAtlasOriginalFrame = new Rectangle(info.meta.u, info.meta.v, info.meta.w, info.meta.h);
@@ -1813,9 +1822,11 @@ class AssetManager extends FacetAssets {
     // A town arrival can reveal dozens of outfits while terrain preloads
     // still occupy the queue. Only the opening idle page is foreground work.
     const first = dirFrames[0]?.page;
-    if (pack === 'classic' && (action === 4 || action === 25)
-        && (equipment !== false || canRenderWearables(body)) && pages.delete(first)) {
-      await this._loadAtlasPage('mobiles', first, 0);
+    const idle = (action === 4 || action === 25) && (equipment !== false || canRenderWearables(body));
+    if (pack === 'classic' && pages.has(first)
+        && (idle || classicPose(this, realBody, resolvedAction, dirFrames.length, dirFrames[0]))) {
+      pages.delete(first);
+      await this._loadMobileFramePage(realBody, resolvedAction, dirFrames.length, dirFrames[0], 0);
       if (revision !== this.mobileRevision || pack !== this.graphicsVersion) return;
     }
     await this._runAtlasPreloadQueue(
@@ -1824,6 +1835,19 @@ class AssetManager extends FacetAssets {
       null,
       'mobiles',
     );
+  }
+
+  async _loadMobileFramePage(body, action, count, meta, priority) {
+    if (mobileStrip(this, body, meta)) return;
+    const pose = classicPose(this, body, action, count, meta);
+    if (pose && this._atlasPages.has(pose.page.key)) return;
+    const nativeKey = this._atlasPageKey('mobiles', meta.page);
+    if (pose && !this._atlasPages.has(nativeKey) && !this._atlasPageLoads.has(nativeKey)) {
+      const revision = this.mobileRevision;
+      if (await this._loadAtlasPage('poses', pose.page, priority)) return;
+      if (revision !== this.mobileRevision || this.graphicsVersion !== 'classic') return;
+    }
+    await this._loadAtlasPage('mobiles', meta.page, priority);
   }
 
   /** Resolve a single anim frame to a Texture. Walks Body.def aliases.
@@ -1841,7 +1865,7 @@ class AssetManager extends FacetAssets {
     }
     // Ensure the page is loaded, then defer to the sync path which
     // handles caching + texture construction.
-    if (!mobileStrip(this, info.realBody, info.meta)) await this._loadAtlasPage('mobiles', info.meta.page);
+    await this._loadMobileFramePage(info.realBody, info.action, info.frameCount, info.meta, 1);
     if (revision !== this.mobileRevision || pack !== this.graphicsVersion) return null;
     return this.mobileFrameTextureSync(body, action, direction, frame, equipment);
   }
@@ -1969,6 +1993,7 @@ class AssetManager extends FacetAssets {
   }
 
   async _loadAtlasPageUncached(kind, pageIndex, key, priority = 1) {
+    if (kind === 'poses') return loadClassicPosePage(this, pageIndex);
     let tex = null;
     // Padding widths used by each extractor (must match the file names).
     const PAD = { land: 2, static: 3, gump: 3, mobiles: 2, texmap: 2 };

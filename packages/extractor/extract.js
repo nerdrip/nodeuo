@@ -19,6 +19,7 @@ import { extractMap, extractStatics, FACET_IDS, facetName } from './map.js';
 import { extractCliloc } from './cliloc.js';
 import { extractSounds } from './sounds.js';
 import { extractAnim } from './anim.js';
+import { publishClassicPoses } from './classic-poses.js';
 import { extractMusic } from './music.js';
 import { extractMulti } from './multi.js';
 import { extractAnimData } from './animdata.js';
@@ -203,6 +204,7 @@ if (only.has('anim')) {
   } else {
     console.log(`[anim]    decoding complete mobile/equipment animation groups…`);
     const r = await extractAnim(src, out);
+    await publishClassicPoses(out);
     console.log(`[anim]    ${r.count} bodies → ${r.pages} atlas page(s), ${r.shards} metadata shard(s), revision ${r.revision?.slice(0, 12)}`);
     any = true;
   }

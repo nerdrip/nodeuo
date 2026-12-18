@@ -194,7 +194,15 @@ function lazyPublicPlugin() {
   return {
     name: 'uo-lazy-public',
     transformIndexHtml() {
-      return [{ tag: 'meta', attrs: { name: 'nodeuo-originals', content: RUNTIME_VERSION }, injectTo: 'head' }];
+      const tags = [{ tag: 'meta', attrs: { name: 'nodeuo-originals', content: RUNTIME_VERSION }, injectTo: 'head' }];
+      const poses = readManifest(path.join(PUBLIC_ROOT, 'assets/classic-poses/current.json'), null);
+      if (poses?.format === 'nodeuo.classic-poses' && poses.schemaVersion === 1 &&
+          /^[a-f0-9]{64}$/.test(poses.sha256) && Number.isSafeInteger(poses.bytes)) {
+        tags.push({ tag: 'meta', injectTo: 'head', attrs: {
+          name: 'nodeuo-classic-poses', content: `${poses.sha256}:${poses.bytes}`,
+        } });
+      }
+      return tags;
     },
     configurePreviewServer(server) {
       const runtime = originalsRuntimeMiddleware(HERE, true);
