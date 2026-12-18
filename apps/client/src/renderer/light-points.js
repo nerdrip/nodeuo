@@ -613,13 +613,13 @@ class LightPoints {
   update(id, patch) {
     const src = this._sources.get(id);
     if (!src) return;
-    const wasAttached = !!src.attachedSerial;
     const attachmentChanges = Object.prototype.hasOwnProperty.call(patch, 'attachedSerial')
       && patch.attachedSerial !== src.attachedSerial;
-    const nextAttached = attachmentChanges ? !!patch.attachedSerial : wasAttached;
-    const staticPositionChanges = !wasAttached && !nextAttached
-      && (patch.x != null || patch.y != null);
-    const needsReindex = attachmentChanges || staticPositionChanges;
+    // Projectiles move every frame but seldom cross a sector boundary.
+    // Attached lights and street lamps use separate indexes.
+    const sector = patch.x != null || patch.y != null ? this._sourceSectorById.get(id) : undefined;
+    const needsReindex = attachmentChanges || (sector !== undefined
+      && this._sourceSectorKey(patch.x ?? src.x, patch.y ?? src.y) !== sector);
     if (needsReindex) this._unindexSource(id);
     if (patch.x != null) src.x = patch.x;
     if (patch.y != null) src.y = patch.y;

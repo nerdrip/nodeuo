@@ -25,6 +25,8 @@ import { paletteHueToRgb } from '../ui/hue-color.js';
 const SPEECH_TTL_MS = 3500;
 const POPUP_TTL_MS  = 1500;
 const TEXT_NODE_POOL_CAP = 96;
+const PER_SERIAL_CAP = 10;
+const WORLD_TEXT_CAP = 256;
 
 const _textStyleCache = new Map();
 const _textNodePool = [];
@@ -48,8 +50,11 @@ function acquireWorldTextNode(text, style) {
     text: '', style, resolution: UI_TEXT_RESOLUTION, roundPixels: true,
   });
   node.text = text;
-  node.style = style;
+  // Pixi reattaches the style listener even for an identical assignment.
+  if (node.style !== style) node.style = style;
   node.visible = true;
+  node.renderable = true;
+  node.scale.set(1);
   node.alpha = 1;
   node.anchor.set(0.5, 1);
   return node;
@@ -62,6 +67,9 @@ function releaseWorldTextNode(node) {
   node.text = '';
   node.alpha = 1;
   if (_textNodePool.length >= TEXT_NODE_POOL_CAP) {
+    // Pixi 8 clears the Text's style on destroy but the shared style
+    // still holds its update listener, retaining every overflow node.
+    node.style.off('update', node.onViewUpdate, node);
     node.destroy();
     return;
   }
@@ -94,6 +102,7 @@ export class WorldTextRenderer {
     this.parent = parent;
     /** @type {TextEntry[]} */
     this.entries = [];
+    this._bySerial = new Map();
     this._unsubs = [
       bus.on('chat:ascii',   (m) => this._addSpeechFiltered(m)),
       bus.on('chat:unicode', (m) => this._addSpeechFiltered(m)),
@@ -155,6 +164,7 @@ export class WorldTextRenderer {
     this._unsubs.length = 0;
     for (const e of this.entries) releaseWorldTextNode(e.node);
     this.entries.length = 0;
+    this._bySerial.clear();
   }
 
   _addSpeech({ serial, text, hue, type }) {
@@ -203,53 +213,44 @@ export class WorldTextRenderer {
     } catch { /* TTS unavailable in this browser/profile */ }
   }
   _addPopup(serial, text, hue) {
-    const entry = new TextEntry(serial, text, {
+    this._mount(new TextEntry(serial, text, {
       kind: 'popup', hue, fontSize: 14, ttl: POPUP_TTL_MS,
-    });
-    // Audit #34 P2 #4 — CUO `OverheadDamage.Draw` stacks concurrent
-    // popups by counting existing entries for the same serial and
-    // cascading each `offY +=` so rapid hits (AOE volley, multi-archer
-    // focus fire) read as separate numbers instead of one. Track the
-    // stack index at mount time; tick uses it as a multiplier.
-    entry.stackIndex = 0;
-    const now = performance.now();
-    for (const e of this.entries) {
-      if (e.kind === 'popup' && e.serial === (serial >>> 0)
-          && e.age(now) < POPUP_TTL_MS) {
-        entry.stackIndex += 1;
-      }
-    }
-    this._mount(entry);
+    }));
+  }
+
+  _release(entry) {
+    const bucket = this._bySerial.get(entry.serial);
+    bucket.splice(bucket.indexOf(entry), 1);
+    if (!bucket.length) this._bySerial.delete(entry.serial);
+    releaseWorldTextNode(entry.node);
   }
 
   _mount(entry) {
-    entry.node = acquireWorldTextNode(entry.text, worldTextStyle(entry.hue, entry.fontSize));
-    this.parent.addChild(entry.node);
+    // Speech and numbers share the same per-mobile limit. Make room
+    // before acquiring a node so a saturated queue can reuse the victim.
+    const local = this._bySerial.get(entry.serial);
+    const victim = local?.length === PER_SERIAL_CAP ? local[0]
+      : this.entries.length === WORLD_TEXT_CAP ? this.entries[0] : null;
+    if (victim) {
+      this.entries.splice(this.entries.indexOf(victim), 1);
+      this._release(victim);
+    }
+    let bucket = this._bySerial.get(entry.serial);
+    if (!bucket) this._bySerial.set(entry.serial, bucket = []);
+    bucket.push(entry);
     this.entries.push(entry);
-    // Audit #36 P2 #9 — CUO `EntityTextContainer.cs:65-98` caps to 10
-    // messages PER ENTITY. Our global 64 cap meant a chatty NPC could
-    // monopolise the queue and evict another mob's first overhead
-    // before its TTL. Add a per-serial drop pass before the global
-    // failsafe cap.
-    const PER_SERIAL_CAP = 10;
-    let same = 0;
-    for (let i = this.entries.length - 1; i >= 0; i--) {
-      if (this.entries[i].serial !== entry.serial) continue;
-      same += 1;
-      if (same > PER_SERIAL_CAP) {
-        const dropped = this.entries[i];
-        this.entries.splice(i, 1);
-        releaseWorldTextNode(dropped?.node);
-      }
+  }
+
+  _popupRow(serial) {
+    // Reserve rows in draw order and leave surviving numbers in place.
+    // Counting live entries gave every hit the same row after overflow.
+    let used = 0;
+    for (const e of this._bySerial.get(serial)) {
+      if (e.stackIndex != null) used |= 1 << e.stackIndex;
     }
-    // Global failsafe (raised to 256 since per-serial cap now does
-    // the heavy lifting for active mobs).
-    const overflow = this.entries.length - 256;
-    for (let i = 0; i < overflow; i++) {
-      const dropped = this.entries[i];
-      releaseWorldTextNode(dropped?.node);
-    }
-    if (overflow > 0) this.entries.splice(0, overflow);
+    let row = 0;
+    while (used & (1 << row)) row++;
+    return row;
   }
 
   hasActive() {
@@ -264,13 +265,20 @@ export class WorldTextRenderer {
       const e = this.entries[read];
       const age = e.age(now);
       if (age >= e.ttl) {
-        releaseWorldTextNode(e.node);
+        this._release(e);
         continue;
       }
       const mob = world.mobiles.get(e.serial);
-      if (!mob || !e.node) {
+      if (!mob) {
         this.entries[write++] = e;
         continue;
+      }
+      // Only attach rows that survived the incoming packet batch. Their
+      // age still starts at receipt, and their first draw has an anchor.
+      if (!e.node) {
+        if (e.kind === 'popup') e.stackIndex = this._popupRow(e.serial);
+        e.node = acquireWorldTextNode(e.text, worldTextStyle(e.hue, e.fontSize));
+        this.parent.addChild(e.node);
       }
       const projX = worldToScreenX(mob.x, mob.y);
       const projY = worldToScreenY(mob.x, mob.y, mob.z);

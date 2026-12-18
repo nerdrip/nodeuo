@@ -45,7 +45,19 @@ const tileRenderer = [
 assert.ok(tileRenderer.includes('MAX_ADD_CHILD_BATCH'), 'TileRenderer should batch chunk sprite mounts');
 assert.ok(tileRenderer.includes('_addChunkSprites'), 'TileRenderer should centralize chunk sprite mounting');
 assert.ok(tileRenderer.includes('sprites.sort((a, b) => _zIndexOf(a) - _zIndexOf(b))'), 'Chunk sprites should be locally z-sorted before mounting');
-assert.ok(tileRenderer.includes('const tile = assets.landAt(wx, wy)'), 'Chunk land should use the authoritative overlay-aware lookup');
+assert.ok(tileRenderer.includes('const textures = new ChunkTextureBatch(assets)') &&
+  tileRenderer.includes('const tile = textures.landAt(wx, wy)'), 'Chunk land should read the shared terrain sample');
+const { ChunkTextureBatch } = await import('../src/renderer/chunk-texture-batch.js');
+const edited = { id: 21, z: 8 };
+let samples = 0;
+const terrain = new ChunkTextureBatch({ landAt(x, y) {
+  samples++;
+  return x === 14 && y === 25 ? edited : null;
+} });
+terrain.sampleGround(10, 20, 8);
+assert.equal(terrain.landAt(14, 25), edited, 'Chunk terrain must retain the overlay-aware result');
+assert.equal(terrain.landAt(15, 25), null);
+assert.equal(samples, 81, 'Each shared corner should be sampled once');
 assert.ok(!tileRenderer.includes("createShimmer(w, h, { drawHighlight: false })"), 'World chunks must not use rectangular UI shimmers');
 assert.ok(tileRenderer.includes('this.loadPad = 1'), 'TileRenderer should retain only the prefetched warm ring');
 

@@ -331,7 +331,8 @@ export function createDioramaEffects(world, events = bus, stage = null) {
         if (e.type === 'aura' && !e.signature && e.school !== 'magery') continue;
       }
       if (e.signature && e.type === 'aura') {
-        paintSignature(emit, b, e.signature, t, fade);
+        // A school glyph may already fill this effect's share of a volley.
+        if (size < limit) paintSignature(emit, b, e.signature, t, fade);
         continue;
       }
       if (e.type === 'archery') {
@@ -385,9 +386,9 @@ export function createDioramaEffects(world, events = bus, stage = null) {
           addBurst(bursts, a, schoolLight[e.school] ?? c, short * 0.91 * (1 - t / 0.705));
         }
       } else if (e.type === 'storm') {
-        paintStorm(emit, at, c, t, fade);
+        if (size < limit) paintStorm(emit, at, c, t, fade);
       } else if (e.type === 'aura') {
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 70 && size < limit; i++) {
           const ph = (i * 0.618 + t) % 1;
           const rad = 0.45 + 0.15 * Math.sin(i * 8 + t * 4);
           const angle = i * 2.4 + t * 4;
@@ -395,7 +396,7 @@ export function createDioramaEffects(world, events = bus, stage = null) {
           const p = [at[0] + rad * Math.cos(angle), at[1] + y, at[2] + rad * Math.sin(angle)];
           emit(p, c, 0.096, fade * (1 - ph) * 1.6);
         }
-        for (let i = 0; i < 104; i++) {
+        for (let i = 0; i < 104 && size < limit; i++) {
           const theta = (TAU * i) / 104 + t,
             rad = 0.65 + 0.11 * Math.cos(6 * theta + t * 4);
           emit(

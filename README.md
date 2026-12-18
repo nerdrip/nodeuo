@@ -337,6 +337,9 @@ equipped attack, spell and hit animations on first play and replay.
 Run `node tools/audit/enhanced-2d-browser.mjs --combat-prediction` to check
 a peaceful step, a spell shortcut hover and the switch into war mode before
 the corresponding animation packets arrive.
+Run `node tools/audit/enhanced-2d-browser.mjs --spell-volley` to check
+shared animation frames, overflow priority, and 32 equipped casters in
+the same scene. Add `--originals` to exercise the optional art pack.
 
 ### Upgrade an existing mobile atlas
 

@@ -1,4 +1,4 @@
-// Run from the repository root with node tools/audit/enhanced-2d-browser.mjs [--originals | --strides | --combat-poses | --combat-prediction].
+// Run from the repository root with node tools/audit/enhanced-2d-browser.mjs [--originals | --strides | --combat-poses | --combat-prediction | --spell-volley].
 // This launches a disposable GM Land instance and an isolated browser context.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -16,11 +16,12 @@ const atlas = process.argv.includes('--atlas');
 const siege = process.argv.includes('--minoc');
 const crowd = process.argv.includes('--crowd');
 const strides = process.argv.includes('--strides');
+const volley = process.argv.includes('--spell-volley');
 const prediction = process.argv.includes('--combat-prediction');
 const combatPoses = prediction || process.argv.includes('--combat-poses');
 const journey = process.argv.includes('--journey');
 const stream = journey || process.argv.includes('--stream');
-const out = path.join(repo, prediction ? 'artifacts/combat-prediction' : combatPoses ? 'artifacts/combat-poses' : strides ? 'artifacts/strides'
+const out = path.join(repo, volley ? 'artifacts/spell-volley' : prediction ? 'artifacts/combat-prediction' : combatPoses ? 'artifacts/combat-poses' : strides ? 'artifacts/strides'
   : crowd ? 'artifacts/crowd' : journey ? 'artifacts/texture-journey' : stream ? 'artifacts/field-stream'
   : siege ? 'artifacts/fall-of-minoc' : atlas ? 'artifacts/atlas-pack' : 'artifacts/enhanced-2d', pack);
 const lab = new LabSupervisor({
@@ -469,7 +470,11 @@ try {
   await mkdir(out, { recursive: true });
   await login();
   await lab.request('climate', { hour: 13, weather: 254, intensity: 0 });
-  if (combatPoses) {
+  if (volley) {
+    const { spellVolley } = await import('./spell-volley.mjs');
+    await visit('meadow', 5678, 1206, 0);
+    await spellVolley(page, report, shot);
+  } else if (combatPoses) {
     const { mobileCombat } = await import('./mobile-combat.mjs');
     await visit('meadow', 5678, 1206, 0);
     await mobileCombat(page, report, prediction);

@@ -27,43 +27,49 @@ import { clientPerformanceGovernor, clientRuntimeProfile } from '../shared/runti
 import { world } from '../world/world.js';
 import { acquireSprite, releaseSprite } from './sprite-pool.js';
 import { effectLifetimeMs } from './effect-timing.js';
+import { EffectFrames } from './effect-frames.js';
+import { LightningBolts } from './lightning-bolts.js';
+import { camera } from './camera.js';
 import { atmosphere, flashAllowed } from './atmosphere-settings.js';
 import { spellTrace, spellTraceColor } from './arcane-traces.js';
 import { schoolTrace } from './field-spells.js';
 import { ElementalEffects, elementOf } from './elemental-effects.js';
 import { profile } from '../managers/profile-manager.js';
 
-class ActiveEffect {
-  constructor(info) {
-    this._token = 0;
-    this.reset(info);
-  }
+// Spark offsets are fixed within a ring. Only the radius, turn and
+// opacity change when a particle fallback expands.
+function sparkRing(count) {
+  return Array.from({ length: count }, (_, i) => {
+    const a = i / count * Math.PI * 2;
+    return { x: Math.cos(a), y: Math.sin(a), reach: .85 + .25 * Math.sin((i + 1) * 1.7) };
+  });
+}
+const sparksLow = sparkRing(4), sparksShort = sparkRing(6), sparksFull = sparkRing(9);
 
-  reset(info) {
+class ActiveEffect {
+  reset(info, local) {
     this.info = info;
+    this.local = local;
     this.elapsed = 0;
     /** projectile interpolation 0..1 */
     this.t = 0;
     /** @type {Sprite | null} */
     this.sprite = null;
     /** ms total flight time / display time */
-    this.lifetime = effectLifetimeMs(info);
-    this.sprite = null;
+    this.lifetime = 0;
     this._lightning = null;
     this._drag = null;
     this._burst = null;
     this._trace = null;
     this._burstSeed = 0;
-    this._lightningPts = null;
+    this._privateContext = null;
     this._lastLightningAt = -Infinity;
     this._renderedGraphic = -1;
-    this._pendingGraphic = 0;
+    this._load = null;
     this._sourceX = Number(info.sx) || 0;
     this._sourceY = Number(info.sy) || 0;
     this._sourceZ = Number(info.sz) || 0;
     this._exploded = false;
-    this._disposed = false;
-    this._token = (this._token + 1) >>> 0;
     return this;
   }
 }
@@ -73,6 +79,9 @@ export class EffectRenderer {
   constructor(parent, tiles) {
     this.parent = parent;
     this.elements = new ElementalEffects(parent, tiles);
+    this.frames = new EffectFrames((eff, graphic, texture) => this._setFrame(eff, graphic, texture));
+    this.bolts = new LightningBolts();
+    this._localImpacts = new WeakSet();
     /** @type {ActiveEffect[]} */
     this.effects = [];
     this._effectPool = [];
@@ -121,6 +130,8 @@ export class EffectRenderer {
     for (const u of this._unsubs) u();
     this._unsubs.length = 0;
     for (const e of this.effects) this._destroyEffect(e, false);
+    this.frames.destroy();
+    this.bolts.destroy();
     this.elements.destroy();
     this.effects.length = 0;
     for (const h of this._halos.values()) this._releaseGraphics(h.g, false);
@@ -133,13 +144,35 @@ export class EffectRenderer {
   }
 
   _acquireEffect(info) {
-    const eff = this._effectPool.pop();
-    return eff ? eff.reset(info) : new ActiveEffect(info);
+    const serial = world.player?.serial;
+    const local = !!serial && (info.sourceSerial === serial || info.targetSerial === serial
+      || info.attachedSerial === serial || this._localImpacts.has(info));
+    // Keep a stable player prefix. Its effects get first pick of the
+    // decorative lights and traces. Within a class, retire in FIFO order.
+    const limit = this._effectLimit();
+    let remote = 0;
+    if (local || this.effects.length >= limit) {
+      while (remote < this.effects.length && this.effects[remote].local) remote++;
+      if (!local && remote >= limit) return null;
+      this._trim(limit - 1, remote);
+    }
+    const eff = (this._effectPool.pop() ?? new ActiveEffect()).reset(info, local);
+    if (local) this.effects.splice(remote, 0, eff);
+    else this.effects.push(eff);
+    return eff;
+  }
+
+  _trim(limit, remote = 0) {
+    if (this.effects.length <= limit) return;
+    while (remote < this.effects.length && this.effects[remote].local) remote++;
+    const excess = this.effects.length - limit;
+    const count = Math.min(excess, this.effects.length - remote);
+    if (count) for (const e of this.effects.splice(remote, count)) this._destroyEffect(e);
+    if (excess > count) for (const e of this.effects.splice(0, excess - count)) this._destroyEffect(e);
   }
 
   _releaseEffect(e, recycle = true) {
     if (!e) return;
-    e._disposed = true;
     e.info = null;
     e.elapsed = 0;
     e.t = 0;
@@ -149,10 +182,8 @@ export class EffectRenderer {
     e._drag = null;
     e._burst = null;
     e._burstSeed = 0;
-    e._lightningPts = null;
     e._lastLightningAt = -Infinity;
     e._renderedGraphic = -1;
-    e._pendingGraphic = 0;
     e._sourceX = e._sourceY = e._sourceZ = 0;
     e._exploded = false;
     if (recycle && this._effectPool.length < EffectRenderer.MAX_EFFECT_POOL) {
@@ -190,15 +221,14 @@ export class EffectRenderer {
 
   _removeQueuedEffect(e) {
     const idx = this.effects.indexOf(e);
-    if (idx >= 0) {
-      const last = this.effects.pop();
-      if (last && last !== e) this.effects[idx] = last;
-    }
+    if (idx >= 0) this.effects.splice(idx, 1);
     this._destroyEffect(e);
   }
 
   _destroyEffect(e, recycle = true) {
     if (!e) return;
+    this.frames.detach(e);
+    this.bolts.detach(e);
     this.elements.free(e);
     if (e.sprite) releaseSprite(e.sprite);
     e.sprite = null;
@@ -212,21 +242,13 @@ export class EffectRenderer {
     this._releaseEffect(e, recycle);
   }
 
-  _dropOldestEffect() {
-    if (!this.effects.length) return;
-    const oldest = this.effects[0];
-    const last = this.effects.pop();
-    if (last && last !== oldest) this.effects[0] = last;
-    this._destroyEffect(oldest);
-  }
-
   _quality() {
     const selected = profile.get('graphics.effectsQuality');
     return selected === 'low' || selected === 'high' ? selected
       : clientRuntimeProfile.tier === 'low' || clientPerformanceGovernor.level !== 'nominal' ? 'low' : 'high';
   }
 
-  _effectLimit() { return this._quality() === 'low' ? 80 : EffectRenderer.MAX_EFFECTS; }
+  _effectLimit(low = this._quality() === 'low') { return low ? 80 : EffectRenderer.MAX_EFFECTS; }
 
   _effectAnchor(info = {}) {
     const p = world.player;
@@ -243,16 +265,13 @@ export class EffectRenderer {
   }
 
   _spawnBurst(info) {
-    if (this.effects.length >= this._effectLimit()) {
-      this._dropOldestEffect();
-    }
     const eff = this._acquireEffect(info);
+    if (!eff) return;
     const g = this._acquireGraphics();
     eff._burst = g;
     eff._burstSeed = Math.random() * Math.PI * 2;
     eff.lifetime = info.lifetime ?? 650;
     this.parent.addChild(g);
-    this.effects.push(eff);
   }
 
   _spawnParticleFallback(info = {}) {
@@ -280,15 +299,26 @@ export class EffectRenderer {
   static MAX_EFFECT_POOL = 96;
   static MAX_GRAPHICS_POOL = 64;
 
-  async _spawn(info) {
+  _spawn(info) {
     // A window refresh or revocation is metadata, not a second spell.
     if(info.sceneCue?.projection||info.sceneCue?.kind==='dismiss'||info.sceneCue?.kind==='end-preview')return;
-    // Drop the oldest effect when we're at the cap so a spell-fest
-    // doesn't accumulate hundreds of sprites in `this.effects`.
-    if (this.effects.length >= this._effectLimit()) {
-      this._dropOldestEffect();
-    }
+    const lightning = info.type === 1 || info.kind === 'lightning';
+    const drag = info.type === 5 || info.kind === 'drag';
+    if (!lightning && !drag && !info.graphic) return;
     const eff = this._acquireEffect(info);
+    if (!eff) return;
+    if (lightning || drag) {
+      const g = this._acquireGraphics();
+      if (lightning) {
+        eff._lightning = g;
+        const x = info.sx ?? info.tx ?? 0, y = info.sy ?? info.ty ?? 0, z = info.sz ?? info.tz ?? 0;
+        g.position.set(worldToScreenX(x, y), worldToScreenY(x, y, z));
+        g.zIndex = depthKey(x | 0, y | 0, (z | 0) + 30, LAYER_EFFECT);
+      } else eff._drag = g;
+      this.parent.addChild(g);
+      eff.lifetime = info.lifetime ?? (lightning ? 350 : 800);
+      return;
+    }
     const source = world.mobiles.get((info.sourceSerial ?? 0) >>> 0);
     if (source) {
       eff._sourceX = source.x;
@@ -305,39 +335,20 @@ export class EffectRenderer {
       ty: target?.y ?? info.ty,
       tz: target?.z ?? info.tz,
     });
-    this.effects.push(eff);
-    const token = eff._token;
+    this.frames.update(eff);
+  }
 
-    // Lightning bolt: no static graphic, draw jagged Graphics polyline.
-    if (info.type === 1 || info.kind === 'lightning') {
-      const g = this._acquireGraphics();
-      eff._lightning = g;
-      this.parent.addChild(g);
-      eff.lifetime = info.lifetime ?? 350;   // shorter than projectile
+  _setFrame(eff, graphic, tex) {
+    if (!tex || tex.destroyed) {
+      if (!eff.sprite) this._removeQueuedEffect(eff);
       return;
     }
-    // Drag tether: draw a Graphics line, no sprite.
-    if (info.type === 5 || info.kind === 'drag') {
-      const g = this._acquireGraphics();
-      eff._drag = g;
-      this.parent.addChild(g);
-      eff.lifetime = info.lifetime ?? 800;
+    eff._renderedGraphic = graphic;
+    if (eff.sprite) {
+      eff.sprite.texture = tex;
       return;
     }
-    if (!info.graphic) {
-      this._removeQueuedEffect(eff);
-      return;
-    }
-    // Effect art is animated through animdata even when tiledata does not
-    // carry the Static.Animation flag. Start at the effect's first frame,
-    // matching GameEffect.AnimIndex = 0 in ClassicUO.
-    const firstGraphic = assets.currentAnimatedGraphic?.(info.graphic, 0) ?? info.graphic;
-    const tex = assets.staticTextureSync?.(firstGraphic) ?? await assets.staticTexture(firstGraphic);
-    if (eff._disposed || eff._token !== token || !this.effects.includes(eff)) return;
-    if (!tex) {
-      this._removeQueuedEffect(eff);
-      return;
-    }
+    const info = eff.info;
     const sp = acquireSprite(tex);
     sp.anchor.set(0.5, 0.5);
     if (info.hue && assets.huesTexture && assets.huesMeta) {
@@ -369,35 +380,10 @@ export class EffectRenderer {
     }
     if (info.scale) sp.scale.set(info.scale);
     eff.sprite = sp;
-    eff._renderedGraphic = firstGraphic;
     this.parent.addChild(sp);
   }
 
-  _updateAnimatedGraphic(eff) {
-    const baseGraphic = eff.info?.graphic | 0;
-    if (!baseGraphic || !eff.sprite) return;
-    const graphic = assets.currentAnimatedGraphic?.(baseGraphic, eff.elapsed) ?? baseGraphic;
-    if (graphic === eff._renderedGraphic) return;
-    const cached = assets.staticTextureSync?.(graphic);
-    if (cached) {
-      eff.sprite.texture = cached;
-      eff._renderedGraphic = graphic;
-      eff._pendingGraphic = 0;
-      return;
-    }
-    if (eff._pendingGraphic === graphic) return;
-    eff._pendingGraphic = graphic;
-    const token = eff._token;
-    assets.staticTexture(graphic).then((texture) => {
-      if (!texture || eff._disposed || eff._token !== token || !eff.sprite) return;
-      eff.sprite.texture = texture;
-      eff._renderedGraphic = graphic;
-    }).finally(() => {
-      if (eff._token === token && eff._pendingGraphic === graphic) eff._pendingGraphic = 0;
-    }).catch(() => {});
-  }
-
-  _queueExplosion(info) {
+  _queueExplosion(info, local) {
     const graphic = (info.explodeEffect | 0) || 0x36CB;
     const target = world.mobiles.get((info.targetSerial ?? 0) >>> 0);
     const x = target?.x ?? info.tx ?? info.sx;
@@ -408,7 +394,7 @@ export class EffectRenderer {
         sound: info.explodeSound, x, y, z,
       }));
     }
-    queueMicrotask(() => bus.emit('fx:graphic', {
+    const impact = {
       type: 2,
       graphic,
       hue: info.hue ?? 0,
@@ -418,7 +404,9 @@ export class EffectRenderer {
       duration: 8,
       speed: 0,
       explode: 0,
-    }));
+    };
+    if (local) this._localImpacts.add(impact);
+    queueMicrotask(() => bus.emit('fx:graphic', impact));
   }
 
   /** Per-frame tick: advance projectiles + cull expired effects. */
@@ -448,7 +436,11 @@ export class EffectRenderer {
     const tier = atmosphere().id;
     const rich = tier === 'cinematic';
     const flashes = flashAllowed();
-    let traces = tier === 'classic' || this._quality() === 'low' ? 0 : (rich ? 10 : 4);
+    const low = this._quality() === 'low';
+    this._trim(this._effectLimit(low));
+    const halfWidth = camera.viewW / (2 * camera.zoom) + 96;
+    const halfHeight = camera.viewH / (2 * camera.zoom) + 96;
+    let traces = tier === 'classic' || low ? 0 : (rich ? 10 : 4);
     let elemental = traces && flashes ? (rich ? 6 : 3) : 0;
     for (let read = 0; read < this.effects.length; read++) {
       const eff = this.effects[read];
@@ -467,49 +459,13 @@ export class EffectRenderer {
         if (info.type === 0 && !eff._exploded
             && (info.explode || info.explodes || info.explodeEffect || info.explodeSound)) {
           eff._exploded = true;
-          this._queueExplosion(info);
+          this._queueExplosion(info, eff.local);
         }
         this._destroyEffect(eff);
         continue;
       }
-      // Lightning bolt: redraw jagged polyline + flicker. ~350ms life.
       if (eff._lightning) {
-        if (eff._lightningPts && (!flashes || eff.elapsed - (eff._lastLightningAt ?? -Infinity) < 45)) {
-          const flicker = !flashes ? 1 : (Math.sin(eff.elapsed / 30) > 0 ? 1 : 0.4);
-          eff._lightning.alpha = flicker;
-          this.effects[write++] = eff;
-          continue;
-        }
-        eff._lastLightningAt = eff.elapsed;
-        const wx = info.sx ?? info.tx ?? 0;
-        const wy = info.sy ?? info.ty ?? 0;
-        const wz = info.sz ?? info.tz ?? 0;
-        const projX = worldToScreenX(wx, wy);
-        const projY = worldToScreenY(wx, wy, wz);
-        const topX = projX + (Math.random() - 0.5) * 42;
-        const topY = projY - 260;
-        const botX = projX;
-        const botY = projY;
-        const SEGMENTS = this._quality() === 'low' ? 5 : 8;
-        const pts = eff._lightningPts || (eff._lightningPts = new Array((SEGMENTS + 1) * 2));
-        let pi = 0;
-        pts[pi++] = topX;
-        pts[pi++] = topY;
-        for (let s = 1; s < SEGMENTS; s++) {
-          const t = s / SEGMENTS;
-          pts[pi++] = topX + (botX - topX) * t + (Math.random() - 0.5) * 24;
-          pts[pi++] = topY + (botY - topY) * t;
-        }
-        pts[pi++] = botX;
-        pts[pi++] = botY;
-        eff._lightning.clear();
-        const flicker = !flashes ? 1 : (Math.sin(eff.elapsed / 30) > 0 ? 1 : 0.4);
-        eff._lightning.alpha = flicker;
-        eff._lightning.poly(pts, false)
-          .stroke({ width: 6, color: 0x609cff, alpha: 0.48 })
-          .stroke({ width: 3, color: 0xC0E0FF, alpha: 1 })
-          .stroke({ width: 1, color: 0xFFFFFF, alpha: 1 });
-        eff._lightning.zIndex = depthKey(wx | 0, wy | 0, (wz | 0) + 30, LAYER_EFFECT);
+        this.bolts.update(eff, low, flashes);
         this.effects[write++] = eff;
         continue;
       }
@@ -547,18 +503,15 @@ export class EffectRenderer {
           .stroke({ width: 2, color, alpha: alpha * 0.75 });
         eff._burst.circle(cx, cy, radius * 0.45)
           .stroke({ width: 1, color: 0xffffff, alpha: alpha * 0.5 });
-        const sparks = this._quality() === 'low' ? 4 : (info.kind === 'hued-short-fallback' ? 6 : 9);
-        for (let i = 0; i < sparks; i++) {
-          const a = eff._burstSeed + (i / sparks) * Math.PI * 2 + t * 1.2;
-          const inner = radius * 0.35;
-          const outer = radius * (0.85 + 0.25 * Math.sin((i + 1) * 1.7));
-          const x0 = cx + Math.cos(a) * inner;
-          const y0 = cy + Math.sin(a) * inner * 0.55;
-          const x1 = cx + Math.cos(a) * outer;
-          const y1 = cy + Math.sin(a) * outer * 0.55;
-          eff._burst.moveTo(x0, y0).lineTo(x1, y1)
-            .stroke({ width: 1, color, alpha: alpha * 0.65 });
+        const sparks = low ? sparksLow : info.kind === 'hued-short-fallback' ? sparksShort : sparksFull;
+        const angle = eff._burstSeed + t * 1.2;
+        const cos = radius * Math.cos(angle), sin = radius * Math.sin(angle);
+        for (const p of sparks) {
+          const dx = p.x * cos - p.y * sin;
+          const dy = (p.x * sin + p.y * cos) * .55;
+          eff._burst.moveTo(cx + dx * .35, cy + dy * .35).lineTo(cx + dx * p.reach, cy + dy * p.reach);
         }
+        eff._burst.stroke({ width: 1, color, alpha: alpha * .65 });
         eff._burst.zIndex = depthKey(x | 0, y | 0, (z | 0) + 30, LAYER_EFFECT);
         this.effects[write++] = eff;
         continue;
@@ -567,13 +520,13 @@ export class EffectRenderer {
         this.effects[write++] = eff;
         continue;
       }
-      this._updateAnimatedGraphic(eff);
+      this.frames.update(eff);
       let wx, wy, wz;
       if (info.type === 0 && (Number.isFinite(info.tx) || Number.isFinite(info.ty) || info.targetSerial)) {
         // Moving projectile.
         const t = Math.min(1, eff.elapsed / eff.lifetime);
         eff.t = t;
-        const target = world.mobiles.get((info.targetSerial ?? 0) >>> 0);
+        const target = info.targetSerial ? world.mobiles.get(info.targetSerial >>> 0) : null;
         const tx = target?.x ?? info.tx;
         const ty = target?.y ?? info.ty;
         const tz = target?.z ?? info.tz;
@@ -606,7 +559,10 @@ export class EffectRenderer {
       const projY = worldToScreenY(wx, wy, wz);
       eff.sprite.position.set(projX, projY);
       eff.sprite.zIndex = depthKey(wx | 0, wy | 0, wz | 0, LAYER_EFFECT);
-      const kind = elemental && elementOf(info.graphic, info.hue);
+      // Only spend optional light and trail slots near the viewport.
+      // Keep time, the primary sprite and impacts independent of the camera.
+      const inView = (traces || elemental) && Math.abs(projX - camera.cx) <= halfWidth && Math.abs(projY - camera.cy) <= halfHeight;
+      const kind = inView && elemental && elementOf(info.graphic, info.hue);
       if (kind) {
         elemental--;
         if (!eff._element) {
@@ -624,8 +580,8 @@ export class EffectRenderer {
         this._releaseGraphics(eff._element);
         eff._element = null;
       }
-      const school = traces && this.fieldSpells?.trace(info);
-      const tone = traces ? spellTraceColor(info.graphic, info.hue) : null;
+      const school = inView && traces && this.fieldSpells?.trace(info);
+      const tone = inView && traces ? spellTraceColor(info.graphic, info.hue) : null;
       if (school || tone) {
         traces--;
         if (!eff._trace) {
@@ -657,5 +613,6 @@ export class EffectRenderer {
       this.effects[write++] = eff;
     }
     this.effects.length = write;
+    this.frames.endFrame();
   }
 }
