@@ -25,6 +25,11 @@ function measurements(r) {
     add('postGC.restoredHeap', r.retainedHeap[1]?.after / 1048576, 8, 'MiB');
   }
   if (r.autosaveMs?.count) add('save.interval.p95', r.autosaveMs.p95, 10);
+  if (r.scenario?.spectator) {
+    add('spectator.p95', r.stage?.spectator?.p95);
+    add('spectator.p99', r.stage?.spectator?.p99);
+    add('spectator.received', r.stage?.spectator?.receivedBytes, 1024, 'B');
+  }
   if (r.spellTrace) {
     add('magic.cursor', r.spellTrace.cursorMs, 50);
     add('magic.target', r.spellTrace.targetMs, 5);
@@ -76,7 +81,11 @@ function validation(report, label) {
     );
   }
   if (report?.scenario?.mode === 'capacity') {
-    const walkers = report.clients - (report.scenario.events ? 1 : 0);
+    const walkers = report.clients - (report.scenario.events || report.scenario.spectator ? 1 : 0);
+    if (report.scenario.spectator) {
+      check(report.checks?.spectator && report.stage?.spectator?.count === report.stage?.completed,
+        'incomplete spectator delivery');
+    }
     if (report.scenario.events)
       check(
         report.encounters?.legs?.length === voyageCount((report.rounds * stepMs) / 1000),
@@ -180,11 +189,33 @@ export function compareMixed(before, after, threshold = 20) {
   };
 }
 
+// Match the first N calls of *each* shared callback. Extra timer firings
+// at a sampling boundary must not change the composition of the comparison.
+export function matchedPatrolCosts(runs) {
+  const traces = runs.map(run => run.stage?.callsMs);
+  if (!traces.every(t => t?.ai?.length)) return;
+  const counts = Object.entries(traces[0]).map(([key, values]) =>
+    [key, Math.min(values.length, ...traces.map(t => t[key]?.length ?? 0))]).filter(([, n]) => n);
+  return traces.map((trace, i) => {
+    const collect = ai => {
+      const ms = counts.filter(([key]) => (key === 'ai') === ai)
+        .flatMap(([key, n]) => trace[key].slice(0, n));
+      if (!ms.length || !ms.every(v => Number.isFinite(v) && v >= 0)) throw Error('Invalid patrol cost samples');
+      return { calls: ms.length, meanMs: ms.reduce((a, b) => a + b, 0) / ms.length };
+    };
+    return { label: runs[i].label, ai: collect(true), scripts: collect(false) };
+  });
+}
+
 export function compareSeries(before, after, threshold = 20) {
   if (before.length !== after.length || before.length < 1 || before.length % 2 === 0 || before.length > 15)
     throw Error('Use an equal odd number of runs on both sides, up to 15.');
   const pairs = before.map((run, i) => compareMixed(run, after[i], threshold));
-  if (pairs.length === 1) return pairs[0];
+  if (pairs.length === 1) {
+    if (!pairs[0].failures.length && before[0].stage?.callsMs)
+      pairs[0].matched = matchedPatrolCosts([...before, ...after]);
+    return pairs[0];
+  }
   const failures = pairs.flatMap((pair, i) => pair.failures.map((line) => 'Pair ' + (i + 1) + ' · ' + line));
   if (before.some((run) => !isDeepStrictEqual(workload(run), workload(before[0]))))
     failures.push('All pairs must use a common workload.');
@@ -234,6 +265,7 @@ export function compareSeries(before, after, threshold = 20) {
     runs: pairs.flatMap((p) => p.runs),
     scripts,
     pairs: pairs.length,
+    matched: !failures.length ? matchedPatrolCosts([...before, ...after]) : undefined,
     regressions: rows.filter((r) => r.regression).map((r) => r.name),
   };
 }

@@ -179,6 +179,8 @@ function liveView(live, esc) {
   <div class="pl-pairs" data-position-recovery>
     <span>Queued / viewers repairing</span><b>${format(positions.pending)} / ${format(positions.repairing)}</b>
     <span>Oldest / peak wait</span><b>${format(positions.oldestMs)} / ${format(positions.peakAgeMs)} ms</b>
+    ${positions.distantStaged ? `<span>Distant positions waiting</span><b>${format(positions.distantPending)}</b>
+    <span>Distant updates combined</span><b>${format(positions.distantCombined)} / ${format(positions.distantCombined + positions.distantStaged)}</b>` : ''}
     <span>Evictions</span><b>${format(positions.evictions)}</b>
     <span>Positions resent / sweeps</span><b>${format(positions.repaired)} / ${format(positions.scans)}</b>
   </div>`

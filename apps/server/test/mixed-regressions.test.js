@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareMixed, compareSeries } from '../../../tools/audit/mixed-regressions.mjs';
+import { compareMixed, compareSeries, matchedPatrolCosts } from '../../../tools/audit/mixed-regressions.mjs';
 
 function run() {
   const byTransportMs = Object.fromEntries(
@@ -58,6 +58,37 @@ function run() {
 }
 
 describe('local performance comparison', () => {
+  it('compares identical patrol call counts per script without weighing partial tails', () => {
+    const input = callsMs => ({ stage: { callsMs } });
+    const samples = matchedPatrolCosts([
+      input({ ai: [1, 2, 50], a: [5, 6], b: [3], c: [10] }),
+      input({ ai: [2, 4], a: [1], b: [3, 5] }),
+    ]);
+    expect(samples[0].ai).toEqual({ calls: 2, meanMs: 1.5 });
+    expect(samples[1].ai).toEqual({ calls: 2, meanMs: 3 });
+    expect(samples[0].scripts).toEqual({ calls: 2, meanMs: 4 });
+    expect(samples[1].scripts).toEqual({ calls: 2, meanMs: 2 });
+    expect(matchedPatrolCosts([run(), run()])).toBeUndefined();
+  });
+  it('reports the spectator latency and payload tradeoff only for complete patrols', () => {
+    const before = run();
+    Object.assign(before.scenario, { mode: 'capacity', spectator: true, waves: 0 });
+    before.checks.spectator = true;
+    before.encounters.voyage = { tiles: 2 };
+    before.waves = [];
+    const completed = before.rounds * (before.clients - 1);
+    before.stage = { completed, missed: 0, shops: 4,
+      spectator: { count: completed, p95: 35, p99: 47, receivedBytes: 275000 } };
+    const after = structuredClone(before);
+    after.stage.spectator.p95 = 64;
+    after.stage.spectator.receivedBytes = 115000;
+    const comparison = compareMixed(before, after);
+    expect(comparison.failures).toEqual([]);
+    expect(comparison.regressions).toEqual(['spectator.p95']);
+    expect(comparison.rows.find(row => row.name === 'spectator.received').delta).toBe(-160000);
+    after.stage.spectator.count--;
+    expect(compareMixed(before, after).failures.join(' ')).toContain('incomplete spectator delivery');
+  });
   it('refuses to flag speed changes for different counts of issued operations', () => {
     for (const mismatch of [
       (r) => r.rounds++,

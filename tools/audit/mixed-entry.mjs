@@ -3,6 +3,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 // Observe stalls in the driver independently of the shard. If the event
 // loop was suspended there may be no poll at the scheduled timeout.
 export function driverClock(intervalMs = 20) {
+  let cpu = process.cpuUsage();
+  let loop = performance.eventLoopUtilization();
+  let worst = null;
   let previous = performance.now(),
     max = 0,
     stalls = 0;
@@ -10,7 +13,19 @@ export function driverClock(intervalMs = 20) {
     const now = performance.now(),
       lag = now - previous - intervalMs;
     previous = now;
-    if (lag > 100) stalls++;
+    const nextCpu = process.cpuUsage();
+    const nextLoop = performance.eventLoopUtilization();
+    if (lag > 100) {
+      stalls++;
+      if (lag > max) worst = {
+        wallMs: Math.round(lag + intervalMs),
+        processCpuMs: Math.round((nextCpu.user + nextCpu.system - cpu.user - cpu.system) / 1000),
+        loopActiveMs: Math.round(nextLoop.active - loop.active),
+        loopIdleMs: Math.round(nextLoop.idle - loop.idle),
+      };
+    }
+    cpu = nextCpu;
+    loop = nextLoop;
     max = Math.max(lag, max);
   };
   const timer = setInterval(tick, intervalMs);
@@ -18,10 +33,12 @@ export function driverClock(intervalMs = 20) {
   return () => {
     clearInterval(timer);
     tick();
-    return { over100Ms: stalls, maxLagMs: Math.round(max) };
+    return { over100Ms: stalls, maxLagMs: Math.round(max), worst };
   };
 }
 export function failureType(client, error) {
+  if (client.identity?.transport === 'nodeuo' && client.client?.state === 'open' && !client.client.nodeUOJsonTransport)
+    return 'upgrade-missing';
   if (client.refused) return 'login-refused';
   if (client.closeCode === 1013) return 'service-busy';
   if (client.closeCode != null) return 'ws-closed';

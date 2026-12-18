@@ -14,6 +14,7 @@ import { Container } from 'pixi.js';
 import { Scene } from '../core/scene.js';
 import { ownsDomInput } from '../ui/dom-input.js';
 import { clientPerfStats } from '../core/game-controller.js';
+import { tickClientWindows } from '../shared/perf-budget.js';
 import { usesGfxV2 } from '../assets/gfxv2.js';
 import { world } from '../world/world.js';
 import { resolveLocalStandingZ, isLocallyBlocked } from '../world/walkability.js';
@@ -2028,15 +2029,12 @@ export class GameScene extends Scene {
     }
     if (this._navalRangePreview?.active) this._navalRangePreview.update(now);
 
-    // Per-frame tick for any gump that opted in (minimap, worldmap).
-    if (this._ui) {
-      this._ui.tick?.(frameDt, now);
-      const tickGumps = this._ui.tickGumps ?? this._ui.gumps;
-      for (const g of tickGumps) g.tick?.(frameDt, now);
-    }
-
+    clientPerfStats.uiWindowsMs = tickClientWindows(this._ui, frameDt, now);
     this._tickRegionDetect(now);
-    this._refreshHud();
+    const hudAt = performance.now();
+    this._refreshHud(hudAt);
+    clientPerfStats.uiHudMs = performance.now() - hudAt;
+    clientPerfStats.uiTickMs = clientPerfStats.uiWindowsMs + clientPerfStats.uiHudMs;
   }
 
   /** Cheap region-kind detection for procedural reverb. We probe the

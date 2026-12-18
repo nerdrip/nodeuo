@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { playerAnimation } from '@uo/protocol';
-import { hidesPublicInterior } from './query-visibility.js';
+import { hidesPublicInterior, mobileInViewerLayer } from './query-visibility.js';
 import {
   buildNodeUOManifest,
   createNodeUOMessage,
@@ -31,6 +31,7 @@ import {
 import { nearbyClients, inRange, clientUpdateRange, inWorldLayer } from '../../world/visibility.js';
 import { EntityDirty } from '../../world/interest-management.js';
 import { crowdedView } from '../crowd-movement.js';
+import { crowdPressure, priorityMobile } from '../crowd-policy.js';
 import { PositionBacklog } from '../position-backlog.js';
 import { dispatchNodeUORpc } from './nodeuo-rpc.js';
 import {
@@ -299,7 +300,10 @@ function componentEntityRow(world, row, revision = 0, subscription = null, viewe
   if (viewer && row.map === viewer.map && (lod === 'minimal' || lod === 'reduced')) {
     const distance = Math.max(Math.abs((row.x ?? viewer.x) - viewer.x), Math.abs((row.y ?? viewer.y) - viewer.y));
     if (lod === 'minimal' && distance > 8) {
-      mask &= ~(NodeUOWorldField.Vitals | NodeUOWorldField.Status | NodeUOWorldField.Parent);
+      mask &= ~(NodeUOWorldField.Vitals | NodeUOWorldField.Status);
+      // Worn items have container coordinates. Keep their attachment even
+      // when the slot itself appears far from its owner on the world map.
+      if (!(row.parent && row.layer > 0)) mask &= ~NodeUOWorldField.Parent;
     } else if (lod === 'reduced' && distance > 12) {
       mask &= ~(NodeUOWorldField.Vitals | NodeUOWorldField.Status);
     }
@@ -408,14 +412,20 @@ function wireMaskForChange(dirty, entity) {
   return mask;
 }
 
-function subscriptionAllowsEntity(subscription, entity, viewer) {
+function subscriptionAllowsEntity(subscription, entity, state) {
   const area = subscription?.area;
   if (!area || !entity) return true;
+  const viewer = state.mobile;
+  // Wearables store container coordinates. Their owner's location controls
+  // both initial visibility and subsequent deltas, even after reparenting.
+  const parent = entity.parent >>> 0;
+  if (parent && (entity.layer | 0) > 0) {
+    if (parent === (viewer?.serial >>> 0)) return true;
+    if (!state._visibleMobiles?.has(parent)) return false;
+    entity = state.ctx.world.mobiles.get(parent);
+    if (!entity) return false;
+  }
   if ((entity.serial >>> 0) === (viewer?.serial >>> 0)) return true;
-  // Equipped rows are emitted only for mobiles already admitted to the
-  // snapshot. Their x/y are container coordinates, so filtering those again
-  // as ground positions would incorrectly discard custom wearable metadata.
-  if ((entity.parent >>> 0) && (entity.layer | 0) > 0) return true;
   if ((entity.map | 0) !== (area.map | 0)) return false;
   const dx = Math.abs((entity.x | 0) - area.x);
   const dy = Math.abs((entity.y | 0) - area.y);
@@ -432,37 +442,72 @@ function visibleItem(state, serial) {
     : state.ctx.wards.project(item, state.mobile);
 }
 
-function visibleSnapshot(state) {
-  const rows = [];
+function snapshotDistance(viewer, entity) {
+  if (viewer.serial === entity.serial) return 0;
+  return Math.max(Math.abs((entity.x | 0) - viewer.x), Math.abs((entity.y | 0) - viewer.y));
+}
+
+function visibleSnapshot(state, subscription) {
+  const roots = [];
+  const equipment = new Map();
   const mobileMask = NodeUOWorldField.Position | NodeUOWorldField.Appearance
     | NodeUOWorldField.Vitals | NodeUOWorldField.Status;
   const itemMask = NodeUOWorldField.Position | NodeUOWorldField.Appearance | NodeUOWorldField.Parent;
   const seen = new Set();
-  const addItem = (serial) => {
+  const addItem = (serial, wearer = 0) => {
+    if (seen.has(serial)) return;
     const entity = visibleItem(state, serial);
-    if (entity && !seen.has(entity.serial)) {
-      seen.add(entity.serial);
-      rows.push(entityDeltaRow(entity, itemMask, 'item'));
+    if (!entity || seen.has(entity.serial)) return;
+    const parent = (entity.layer | 0) > 0 ? entity.parent >>> 0 : 0;
+    if (wearer && parent !== wearer) return;
+    if (parent) {
+      // Only a previously admitted mobile can bring its equipment into
+      // the snapshot, including items also present in _visibleItems.
+      if (!seen.has(parent) || !state.ctx.world.mobiles.has(parent)) return;
+      let worn = equipment.get(parent);
+      if (!worn) equipment.set(parent, worn = []);
+      worn.push(entity);
+    } else {
+      if (!subscriptionAllowsEntity(subscription, entity, state)) return;
+      roots.push(entity);
     }
+    seen.add(entity.serial);
   };
   const addMobile = (serial) => {
     const entity = state.ctx.world.mobiles.get(serial >>> 0);
-    if (entity && !seen.has(entity.serial)) {
+    if (entity && !seen.has(entity.serial) && subscriptionAllowsEntity(subscription, entity, state)) {
       seen.add(entity.serial);
-      rows.push(entityDeltaRow(entity, mobileMask, 'mobile'));
+      roots.push(entity);
       // Equipped-item packets contain only serial/art/layer/hue. Include the
       // concrete item component so custom paperdoll gumps stay tied to its
       // definitionId, even when many definitions reuse the same artId.
       for (const childSerial of state.ctx.world._childrenByParent?.get?.(entity.serial) ?? []) {
         const child = state.ctx.world.items.get(childSerial >>> 0);
-        if ((child?.layer | 0) > 0) addItem(childSerial);
+        if ((child?.layer | 0) > 0) addItem(childSerial, entity.serial);
       }
     }
   };
   addMobile(state.mobile?.serial);
   for (const serial of state._visibleMobiles ?? []) addMobile(serial);
-  for (const serial of state._visibleItems ?? []) {
-    addItem(serial);
+  for (const serial of state._visibleItems ?? []) addItem(serial);
+
+  const limit = Math.max(1, subscription?.maxEntities ?? seen.size);
+  if (seen.size > limit) {
+    roots.sort((a, b) => snapshotDistance(state.mobile, a) - snapshotDistance(state.mobile, b));
+  }
+  const rows = [];
+  for (const entity of roots) {
+    if (rows.length >= limit) break;
+    const worn = equipment.get(entity.serial);
+    // Keep an outfit together. Only the player takes precedence over a
+    // complete outfit when their own subscription is exceptionally small.
+    if (worn && rows.length + 1 + worn.length > limit && entity.serial !== state.mobile.serial) continue;
+    const mobile = state.ctx.world.mobiles.has(entity.serial);
+    rows.push(entityDeltaRow(entity, mobile ? mobileMask : itemMask, mobile ? 'mobile' : 'item'));
+    if (worn) for (const item of worn) {
+      if (rows.length >= limit) break;
+      rows.push(entityDeltaRow(item, itemMask, 'item'));
+    }
   }
   return rows;
 }
@@ -473,21 +518,21 @@ export function sendNodeUOWorldSnapshot(state) {
   state._nodeUOReplicationNextAt = 0;
   const baseline = (++nextBaseline) >>> 0 || ++nextBaseline;
   const subscription = worldSubscription(state);
-  const visible = visibleSnapshot(state)
-    .filter((row) => subscriptionAllowsEntity(subscription, row, state.mobile));
-  const rows = visible.slice(0, subscription?.maxEntities ?? visible.length);
+  const rows = visibleSnapshot(state, subscription);
   const chunks = Math.max(1, Math.ceil(rows.length / 250));
-  state._nodeUOWorldKnown = new Set(rows.map((row) => row.serial >>> 0));
+  state._nodeUOWorldKnown = new Set();
   state._nodeUOWorld = { baseline, sequence: 1, finalSequence: chunks, acknowledged: 0, ready: false, sent: 0, resyncs: 0 };
   for (let chunk = 0; chunk < chunks; chunk++) {
     const entities = rows.slice(chunk * 250, (chunk + 1) * 250);
     const sequence = state._nodeUOWorld.sequence++;
-    sendNodeUOFeature(state, {
+    const sent = sendNodeUOFeature(state, {
       feature: componentFeature(state), kind: NodeUOJsonKind.Snapshot, seq: sequence,
       delivery: NodeUODelivery.Reliable, requiresAck: true,
       payload: { baseline, finalSequence: chunks, entities: entities.map((row) => componentEntityRow(state.ctx.world, row,
         state.ctx.world?.interest?.revision?.(row.serial) ?? 0, subscription, state.mobile)) },
     });
+    if (sent === false) return false;
+    for (const row of entities) state._nodeUOWorldKnown.add(row.serial >>> 0);
     state._nodeUOWorld.sent += entities.length;
   }
   return true;
@@ -501,12 +546,12 @@ export function sendNodeUOProgressiveSnapshot(state, { radii = [8, 18, 32] } = {
   const subscription = worldSubscription(state);
   const limits = [...new Set((Array.isArray(radii) ? radii : [8, 18, 32])
     .map((value) => Math.max(4, Math.min(64, Number(value) | 0))))].sort((a, b) => a - b);
-  const rows = visibleSnapshot(state).filter((row) => subscriptionAllowsEntity(subscription, row, state.mobile));
+  const rows = visibleSnapshot(state, subscription);
   const phases = limits.map((radius) => ({ radius, rows: [] }));
   phases.push({ radius: null, rows: [] });
-  for (const row of rows.slice(0, subscription?.maxEntities ?? rows.length)) {
-    const distance = row.serial === state.mobile.serial ? 0
-      : Math.max(Math.abs((row.x | 0) - state.mobile.x), Math.abs((row.y | 0) - state.mobile.y));
+  for (const row of rows) {
+    const anchor = (row.layer | 0) > 0 && row.parent ? state.ctx.world.mobiles.get(row.parent) : row;
+    const distance = snapshotDistance(state.mobile, anchor);
     const phase = phases.find((entry) => entry.radius == null || distance <= entry.radius);
     phase.rows.push(row);
   }
@@ -518,18 +563,20 @@ export function sendNodeUOProgressiveSnapshot(state, { radii = [8, 18, 32] } = {
     }
   }
   if (!chunks.length) chunks.push({ phase: 0, radius: limits[0] ?? 8, rows: [] });
-  state._nodeUOWorldKnown = new Set(rows.map((row) => row.serial >>> 0));
+  state._nodeUOWorldKnown = new Set();
   state._nodeUOWorld = { baseline, sequence: 1, finalSequence: chunks.length,
     acknowledged: 0, ready: false, sent: 0, resyncs: 0 };
   for (let index = 0; index < chunks.length; index++) {
     const chunk = chunks[index];
     const sequence = state._nodeUOWorld.sequence++;
-    sendNodeUOFeature(state, { feature: 'world.progressive-snapshot', kind: NodeUOJsonKind.Snapshot,
+    const sent = sendNodeUOFeature(state, { feature: 'world.progressive-snapshot', kind: NodeUOJsonKind.Snapshot,
       seq: sequence, delivery: NodeUODelivery.Reliable, requiresAck: true,
       payload: { baseline, sequence, finalSequence: chunks.length, phase: chunk.phase,
         radius: chunk.radius, complete: index === chunks.length - 1,
         entities: chunk.rows.map((row) => componentEntityRow(state.ctx.world, row,
           state.ctx.world.interest?.revision?.(row.serial) ?? 0, subscription, state.mobile)) } });
+    if (sent === false) return false;
+    for (const row of chunk.rows) state._nodeUOWorldKnown.add(row.serial >>> 0);
     state._nodeUOWorld.sent += chunk.rows.length;
   }
   return { ok: true, baseline, phases: phases.length, chunks: chunks.length, entities: rows.length };
@@ -539,13 +586,43 @@ export function trySendNodeUOEntityDelta(state, serial, mask) {
   return trySendNodeUOEntityBatch(state, [{ serial, mask }]);
 }
 
+const DISTANT_WINDOW_MS = [60, 120, 160];
+
 function positionBatchLimit(subscription) {
   return Math.max(1, Math.min(512, subscription?.maxEntities ?? 512));
 }
 
+// Delayed packets carry only a serial. Repeat visibility checks on live
+// data after a teleport, a phase change or a transport retry.
+function queuedPosition(state, subscription, serial, distant = false) {
+  const mobile = state.ctx.world.mobiles.get(serial);
+  if (!visibleTo(state, serial, mobile ? 'mobile' : 'item')) return null;
+  // Only delayed bystanders need a second range query. The ordinary
+  // movement stream also carries the last step across a view boundary.
+  if (mobile && (!mobileInViewerLayer(state.mobile, mobile)
+      || (distant && !inRange(state.mobile, mobile, clientUpdateRange(state))))) return null;
+  const entity = mobile ?? visibleItem(state, serial);
+  if (!entity || !subscriptionAllowsEntity(subscription, entity, state)) return null;
+  if (!mobile) {
+    const anchor = entity.parent ? state.ctx.world.mobiles.get(entity.parent) : entity;
+    if (!anchor || !inWorldLayer(state.mobile, anchor)
+        || (anchor.map != null && state.mobile?.map != null && anchor.map !== state.mobile.map)) return null;
+  }
+  return { serial, mask: NodeUOWorldField.Position, entity };
+}
+
 function schedulePositionFlush(state) {
   const backlog = state._nodeUOReplicationPending;
-  if (state._nodeUOReplicationTimer || !backlog?.active) return;
+  if (!backlog?.active) return;
+  const due = Math.max(state._nodeUOReplicationNextAt ?? 0, backlog.nextAt());
+  const timer = state._nodeUOReplicationTimer;
+  if (timer) {
+    // A close actor can bring a distant-only deadline forward.
+    if (state._nodeUOReplicationDue <= due) return;
+    if (typeof timer.cancel === 'function') timer.cancel();
+    else clearTimeout(timer);
+  }
+  state._nodeUOReplicationDue = due;
   const flush = () => {
     state._nodeUOReplicationTimer = null;
     if (state._closed || !backlog.active) return;
@@ -568,44 +645,31 @@ function schedulePositionFlush(state) {
     const limit = positionBatchLimit(subscription);
     // Keep serving live changes during a recovery. Only repair after the
     // reliable backlog drains, with at most one repair turn per four flushes.
-    const repair = backlog.repairing && (!backlog.size || !(backlog.turn++ % 4))
+    const repair = backlog.repairing && (!backlog.pending || !(backlog.turn++ % 4))
       && now >= backlog.nextRepairAt
       && !(state._nodeUOJsonReliableQueue?.length > (state._nodeUOJsonReliableHead ?? 0));
     if (repair) {
       const peerRate = state.ctx.globalTrafficGovernor?.minimumPeerRate ?? 32768;
       const repairLimit = Math.min(32, limit, Math.max(1, Math.floor(peerRate / 256)));
-      const batch = backlog.takeRepairs(state, repairLimit, (serial) => {
-        const mobile = state.ctx.world.mobiles.get(serial);
-        if (!visibleTo(state, serial, mobile ? 'mobile' : 'item')) return null;
-        const entity = mobile ?? visibleItem(state, serial);
-        if (!entity || !subscriptionAllowsEntity(subscription, entity, state.mobile)) return null;
-        const anchor = entity.parent ? state.ctx.world.mobiles.get(entity.parent) : entity;
-        if (!anchor || !inWorldLayer(state.mobile, anchor)
-            || (anchor.map != null && state.mobile?.map != null && anchor.map !== state.mobile.map)) return null;
-        return { serial, mask: NodeUOWorldField.Position, entity };
-      });
+      const batch = backlog.takeRepairs(state, repairLimit, serial => queuedPosition(state, subscription, serial));
       if (batch.length) {
         if (sendEntityChunk(state, batch, subscription, true)) backlog.repaired += batch.length;
         else for (const { serial } of batch) backlog.remember(serial, now);
       }
       backlog.nextRepairAt = now + 25;
-    } else if (backlog.size) {
+    } else if (backlog.size || (backlog.distant.size && now >= backlog.distantAt)) {
       const batch = [];
-      let taken = 0;
-      for (const [serial, change] of backlog) {
-        backlog.delete(serial);
-        const kind = state.ctx.world.mobiles.has(serial) ? 'mobile' : 'item';
-        if (visibleTo(state, serial, kind)) batch.push(change);
-        if (++taken >= Math.min(backlog.retryLimit, limit)) break;
-      }
-      if (batch.length) trySendNodeUOEntityBatch(state, batch);
+      backlog.takeDue(now, Math.min(backlog.retryLimit, limit), (serial, distant) => {
+        const change = queuedPosition(state, subscription, serial, distant);
+        if (change) batch.push(change);
+      });
+      if (batch.length) sendEntityChunk(state, batch, subscription);
     } else {
       backlog.nextRepairAt = Math.max(backlog.nextRepairAt, now + 25);
     }
     schedulePositionFlush(state);
   };
-  const delay = Math.max(1, Math.max(state._nodeUOReplicationNextAt ?? 0,
-    backlog.size ? 0 : backlog.nextRepairAt) - Date.now());
+  const delay = Math.max(1, due - Date.now());
   state._nodeUOReplicationTimer = state.ctx.scheduler?.once
     ? state.ctx.scheduler.once(`nodeuo-replication:${state.id}`, delay, flush)
     : setTimeout(flush, delay);
@@ -629,26 +693,28 @@ function worldWritesBlocked(state) {
 function sendEntityChunk(state, subscribed, subscription, repair = false) {
   const sync = state._nodeUOWorld;
   const positionOnly = subscribed.every((entry) => entry.mask === NodeUOWorldField.Position);
+  const queue = state._nodeUOReplicationPending;
+  const now = positionOnly ? Date.now() : 0;
   // Defer before encoding. The transport's generic 'world.positions'
   // replacement key would otherwise collapse unrelated actors together.
   if (positionOnly && worldWritesBlocked(state)) {
     state._nodeUOReplicationNextAt = Math.max(state._nodeUOReplicationNextAt ?? 0, Date.now() + 50);
   }
-  if (positionOnly && (Date.now() < (state._nodeUOReplicationNextAt ?? 0)
-      || (state._nodeUOReplicationTimer && state._nodeUOReplicationPending?.size))) {
+  // A new step can arrive in the same event-loop turn as a due timer.
+  // Let the queue share that slot instead of pushing its deadline forward.
+  if (positionOnly && (now < (state._nodeUOReplicationNextAt ?? 0)
+      || (state._nodeUOReplicationTimer && queue?.active && queue.nextAt() <= now))) {
     deferPositionBatch(state, subscribed);
     return;
   }
-  state._nodeUOWorldKnown ??= new Set();
+  // A vitals update must not discard an unsent change in position.
   for (const entry of subscribed) {
-    state._nodeUOWorldKnown.add(entry.serial);
-    // A vitals update must not discard an unsent change in position.
     if (entry.mask & NodeUOWorldField.Position) state._nodeUOReplicationPending?.delete(entry.serial);
   }
   // A slow peer must still be able to drain several chunks and recover
   // evicted positions. The default cadence only applies to live traffic.
-  if (positionOnly && (subscription || (!repair && !state._nodeUOReplicationPending?.active && crowdedView(state)))) {
-    state._nodeUOReplicationNextAt = Date.now() + Math.ceil(1000 / Math.max(1, subscription?.rateHz ?? 30));
+  if (positionOnly && (subscription || (!repair && !queue?.size && !queue?.repairing && crowdedView(state)))) {
+    state._nodeUOReplicationNextAt = now + Math.ceil(1000 / Math.max(1, subscription?.rateHz ?? 30));
   }
   const sequence = sync.sequence++;
   const delivery = positionOnly && !repair ? NodeUODelivery.Latest : NodeUODelivery.Reliable;
@@ -679,7 +745,11 @@ function sendEntityChunk(state, subscribed, subscription, repair = false) {
     state._nodeUOReplicationPending.blockedAt = null;
     state._nodeUOReplicationPending.retryLimit = 128;
   }
-  if (sent) sync.sent += subscribed.length;
+  if (sent) {
+    state._nodeUOWorldKnown ??= new Set();
+    for (const entry of subscribed) state._nodeUOWorldKnown.add(entry.serial);
+    sync.sent += subscribed.length;
+  }
   return !!sent;
 }
 
@@ -688,14 +758,26 @@ export function trySendNodeUOEntityBatch(state, changes) {
   if (!state?._nodeUOWorld?.ready || !state.supportsNodeUO?.(NodeUOFeature.WorldDelta)) return false;
   const subscription = worldSubscription(state);
   const limit = positionBatchLimit(subscription);
+  const pressure = crowdPressure(state);
+  const now = pressure < 0 ? 0 : Date.now();
+  let staged;
   let subscribed = [];
   let handled = false;
   for (const change of changes ?? []) {
     const serial = Number(change?.serial) >>> 0;
     const mask = Number(change?.mask) & 0xffff;
     if (!mask) continue;
-    const entity = state.ctx.world.mobiles.get(serial) ?? visibleItem(state, serial);
-    if (!entity || !subscriptionAllowsEntity(subscription, entity, state.mobile)) continue;
+    const mobile = state.ctx.world.mobiles.get(serial);
+    const entity = mobile ?? visibleItem(state, serial);
+    if (!entity || !subscriptionAllowsEntity(subscription, entity, state)) continue;
+    if (pressure >= 0 && mask === NodeUOWorldField.Position && mobile
+        && state._visibleMobiles.has(serial)
+        && !priorityMobile(state, serial, mobile.x, mobile.y, mobile, mobile.flags, now)) {
+      staged ??= state._nodeUOReplicationPending ??= new PositionBacklog();
+      staged.stage(serial, now, DISTANT_WINDOW_MS[pressure], state._visibleMobiles.size);
+      handled = true;
+      continue;
+    }
     subscribed.push({ serial, mask, entity });
     if (subscribed.length === limit) {
       sendEntityChunk(state, subscribed, subscription);
@@ -704,6 +786,10 @@ export function trySendNodeUOEntityBatch(state, changes) {
     }
   }
   if (subscribed.length) sendEntityChunk(state, subscribed, subscription);
+  if (staged) {
+    state._nodeUOPositionEvictions = staged.evictions;
+    schedulePositionFlush(state);
+  }
   return handled || subscribed.length > 0;
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { packClassicCombat, packClassicMovement, packClassicPoses } from '../classic-pose-pack.js';
+import { packClassicCombat, packClassicMovement, packClassicPoses, packClassicPoseSet } from '../classic-pose-pack.js';
 import sharp from '../safe-sharp.js';
 
 const frame = (page, u, v, w = 5, h = 7) => ({ page, u, v, w, h });
@@ -40,6 +40,50 @@ async function fixture(bodies, width = 64, height = 32) {
   });
   return { pack, reads, pixels, index };
 }
+
+test('one shard and page pass preserves all three independent layouts, including split cycles', async () => {
+  const { pack, reads } = await fixture({
+    400: { actions: {
+      4: pose(frame(0, 0, 0), frame(1, 0, 0)),
+      1: { dirs: [[frame(1, 10, 4), frame(0, 59, 25)]] },
+      9: { dirs: [[frame(0, 0, 10), frame(1, 59, 25)]] },
+    } },
+    520: { actions: { 25: pose(frame(1, 40, 4)), 16: pose(frame(0, 30, 20)) } },
+  });
+  let shards = 0;
+  const combined = await pack((index, inputs) => packClassicPoseSet(index, {
+    ...inputs, readShard: row => { shards++; return inputs.readShard(row); },
+  }));
+  assert.equal(shards, 1);
+  assert.deepEqual(reads, ['a.png', 'b.png']);
+  assert.deepEqual(combined, {
+    idle: await pack(), movement: await pack(packClassicMovement), combat: await pack(packClassicCombat),
+  });
+  assert.equal(reads.length, 8);
+});
+
+test('streams completed sheets before the next page and checks repeated input metadata', async () => {
+  const { pack, reads, index } = await fixture({
+    400: { actions: { 4: pose(frame(0, 1, 0)), 1: pose(frame(1, 0, 0)), 9: pose(frame(2, 1, 0)) } },
+  });
+  index.pages.push({ ...index.pages[0] });
+  const order = [];
+  const result = await pack((atlas, inputs) => packClassicPoseSet(atlas, {
+    ...inputs,
+    writePage: async png => {
+      order.push(reads.length);
+      return { file: order.length + '.png', bytes: png.length };
+    },
+  }));
+  assert.deepEqual(reads, ['a.png', 'b.png']);
+  assert.deepEqual(order, [1, 1, 2]);
+  for (const { pages: [page] } of Object.values(result)) {
+    assert.ok(page.bytes > 0);
+    assert.equal('raw' in page || 'png' in page || 'remaining' in page, false);
+  }
+  index.pages[2].sha256 = 'different';
+  await assert.rejects(pack(packClassicPoseSet), /Conflicting atlas page metadata/);
+});
 
 test('shares source reads across poses and copies exact RGBA with transparent margins', async () => {
   const shared = frame(0, 13, 17);

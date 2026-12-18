@@ -16,12 +16,15 @@ const atlas = process.argv.includes('--atlas');
 const siege = process.argv.includes('--minoc');
 const crowd = process.argv.includes('--crowd');
 const strides = process.argv.includes('--strides');
+const transitions = process.argv.includes('--transitions');
 const volley = process.argv.includes('--spell-volley');
 const prediction = process.argv.includes('--combat-prediction');
 const combatPoses = prediction || process.argv.includes('--combat-poses');
 const journey = process.argv.includes('--journey');
 const stream = journey || process.argv.includes('--stream');
-const out = path.join(repo, volley ? 'artifacts/spell-volley' : prediction ? 'artifacts/combat-prediction' : combatPoses ? 'artifacts/combat-poses' : strides ? 'artifacts/strides'
+const label = process.argv.find(arg => arg.startsWith('--label='))?.slice(8);
+if (label !== undefined) assert.match(label, /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/);
+const out = path.join(repo, label ? 'artifacts/audit/2d-runs/' + label : transitions ? 'artifacts/transitions' : volley ? 'artifacts/spell-volley' : prediction ? 'artifacts/combat-prediction' : combatPoses ? 'artifacts/combat-poses' : strides ? 'artifacts/strides'
   : crowd ? 'artifacts/crowd' : journey ? 'artifacts/texture-journey' : stream ? 'artifacts/field-stream'
   : siege ? 'artifacts/fall-of-minoc' : atlas ? 'artifacts/atlas-pack' : 'artifacts/enhanced-2d', pack);
 const lab = new LabSupervisor({
@@ -40,6 +43,11 @@ async function login() {
   vite = await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: null, hmr: false } });
   await vite.listen();
   browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'msedge' });
+  await enter('Mira');
+}
+
+async function enter(name) {
+  if (page) await page.context().close();
   page = await browser.newPage({ viewport: { width: 1440, height: 940 }, deviceScaleFactor: 1 });
   page.setDefaultTimeout(45000);
   page.on('pageerror', (e) => {
@@ -89,7 +97,7 @@ async function login() {
   await page.waitForFunction(() => location.origin === 'http://localhost:5173' && !location.hash);
   assert.equal(new URL(page.url()).searchParams.get('gmLand'), String(lab.ports.ws));
   await page.click('#cs-new');
-  await page.fill('#cc-name', 'Mira');
+  await page.fill('#cc-name', name);
   for (const id of ['cc-next', 'cc-next', 'cc-finish']) await page.click('#' + id);
   await page.waitForFunction(
     () => window.__uo?.world?.player?.serial && window.__uo.gc.scene?._field,
@@ -466,11 +474,16 @@ async function checkEnhanced() {
   await page.waitForFunction(() => !window.__uo.gc.scene._field.lights.count);
 }
 
+await mkdir(path.dirname(out), { recursive: true });
+await mkdir(out, { recursive: !label });
 try {
-  await mkdir(out, { recursive: true });
   await login();
   await lab.request('climate', { hour: 13, weather: 254, intensity: 0 });
-  if (volley) {
+  if (transitions) {
+    const { transitionPatrol } = await import('./mixed-spectator.mjs');
+    await visit('meadow', 5678, 1206, 0);
+    await transitionPatrol(page, report);
+  } else if (volley) {
     const { spellVolley } = await import('./spell-volley.mjs');
     await visit('meadow', 5678, 1206, 0);
     await spellVolley(page, report, shot);
@@ -478,6 +491,15 @@ try {
     const { mobileCombat } = await import('./mobile-combat.mjs');
     await visit('meadow', 5678, 1206, 0);
     await mobileCombat(page, report, prediction);
+    if (prediction) {
+      const { immediateCombat, verifyImmediate } = await import('./mobile-combat-immediate.mjs');
+      for (const delay of [0, 175]) {
+        await enter(delay ? 'Nora' : 'Tara');
+        await visit('immediate-' + delay, 5678, 1206, 0);
+        await immediateCombat(page, report, delay);
+      }
+      verifyImmediate(report);
+    }
   } else if (strides) {
     const { mobileStrides } = await import('./mobile-strides.mjs');
     await visit('meadow', 5678, 1206, 0);

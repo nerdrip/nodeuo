@@ -1,8 +1,72 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+async function monitorWindows(page) {
+  return page.evaluate(async () => {
+    const { bus } = await import('/src/core/event-bus.js');
+    const { clientPerfStats: stats } = await import('/src/core/game-controller.js');
+    const { CLIENT_PERF_BUDGETS, collectClientBudgetSnapshot } = await import('/src/shared/perf-budget.js');
+    const { gc } = window.__uo;
+    const { _ui, _hud, _hudBody } = gc.scene;
+    const expand = !_hud.hidden && _hudBody.hidden;
+    if (expand) _hud.querySelector('button').click();
+    const snapshot = () => ({
+      windows: _ui.gumps.map(g => g.type).sort(),
+      tickWindows: _ui.tickGumps.map(g => g.type).sort(),
+      subscriptions: Object.fromEntries([...bus._subs].filter(([, set]) => set.size).map(([k, set]) => [k, set.size])),
+      hosts: document.querySelectorAll('.d-window-hit,.d-window-host').length,
+    });
+    const samples = { 'buy-shop': [], container: [], paperdoll: [] };
+    // Sample after Pixi's low-priority render. The covered view submits only
+    // window pixels, so report its render cost separately from the CPU tick.
+    let previous;
+    const sample = () => {
+      if (!gc.scene.viewOverlay?.active || !gc.scene.opaqueView?.isConnected) return;
+      const current = document.querySelector('.d-window-hit');
+      const type = current?.dataset.window;
+      if (!Object.hasOwn(samples, type)) return;
+      const { uiTickMs } = collectClientBudgetSnapshot({ clientPerfStats: stats });
+      samples[type].push({
+        first: current !== previous, uiTickMs, hudMs: stats.uiHudMs, windowsMs: stats.uiWindowsMs,
+        renderMs: stats.renderMs, clientTickMs: stats.tickMs,
+      });
+      previous = current;
+    };
+    gc.app.ticker.add(sample, null, -100);
+    window.windowAudit = {
+      samples, snapshot,
+      stop() {
+        gc.app.ticker.remove(sample, null);
+        if (expand) _hud.querySelector('button').click();
+      },
+    };
+    return { baseline: snapshot(), budgetMs: CLIENT_PERF_BUDGETS.uiTickMs, hud: !_hud.hidden && !_hudBody.hidden };
+  });
+}
+
+function summarize(samples, budgetMs) {
+  const result = {};
+  for (const [type, rows] of Object.entries(samples)) {
+    for (const r of rows) assert.equal(r.uiTickMs, r.windowsMs + r.hudMs);
+    const p95 = (key, values = rows) => {
+      const sorted = values.map(r => r[key]).sort((a, b) => a - b);
+      return +sorted[Math.ceil(sorted.length * 0.95) - 1].toFixed(3);
+    };
+    const first = rows.filter(r => r.first);
+    result[type] = {
+      frames: rows.length, openings: first.length, uiP95Ms: p95('uiTickMs'), hudP95Ms: p95('hudMs'),
+      windowsP95Ms: p95('windowsMs'), clientTickP95Ms: p95('clientTickMs'), overlayRenderP95Ms: p95('renderMs'),
+      firstRenderP95Ms: p95('renderMs', first), subsequentRenderP95Ms: p95('renderMs', rows.filter(r => !r.first)),
+      overBudget: rows.filter(r => r.uiTickMs > budgetMs).length,
+    };
+  }
+  return result;
+}
 
 // Run with node tools/audit/diorama-browser.mjs --windows [--originals].
 // The disposable shard owns inventory, prices and transactions throughout.
-export async function checkWindows({ page, visit, face, frame, close, originals }) {
+export async function checkWindows({ page, visit, face, frame, close, originals, out }) {
   const shot = (file) => frame('windows-' + (originals ? 'originals-' : 'classic-') + file);
   const key = (name) => page.keyboard.press(name);
   const view = page.locator('.uo-diorama');
@@ -59,7 +123,7 @@ export async function checkWindows({ page, visit, face, frame, close, originals 
   await drag(await point('paperdoll', 166, 179), await point('paperdoll', 249, 179));
   await shot('turn');
   assert.ok(Math.abs((await portrait()) - front) > 1, 'Expected a different angle');
-  await click('paperdoll', 347, 27);
+  await click('paperdoll', 277, 27); // Explicit 2D tab alongside Art and 3D.
   assert.equal(await portrait(), null);
   await dismiss('paperdoll');
 
@@ -139,12 +203,19 @@ export async function checkWindows({ page, visit, face, frame, close, originals 
   await key('z');
   await zone('actionbar').waitFor({ state: 'hidden' });
 
-  // The reticle starts on the provisioner one square north of this gate.
-  const vendor = await page.evaluate(() => {
-    const { player, mobiles } = window.__uo.world;
-    return [...mobiles.values()].find((m) => m.x === player.x && m.y === player.y - 1)?.serial;
-  });
-  assert.ok(vendor, 'Provisioner missing');
+  // Market residents leave their stalls on errands. Ida runs the same
+  // provisioner shop from a fixed station throughout the repeated checks.
+  await view.locator('[data-chat]').click();
+  const chat = view.locator('.uo-chat-input');
+  await chat.fill('[gmland britain');
+  await chat.press('Enter');
+  await view.locator('canvas').waitFor();
+  await page.locator('.uo-diorama[data-origin="1,1418,1626"][data-ready=true]').waitFor();
+  const vendor = await (await page.waitForFunction(() =>
+    [...window.__uo.world.mobiles.values()].find(m => m.x === 1419 && m.y === 1625)?.serial,
+  )).jsonValue();
+  await face(45, 57);
+  await page.locator('.uo-diorama[data-aim="' + vendor + '"]').waitFor();
   const shop = async (sell) => {
     await page.mouse.click(720, 470, { button: 'right' });
     await wait('popup-menu');
@@ -201,14 +272,41 @@ export async function checkWindows({ page, visit, face, frame, close, originals 
   assert.ok((await amount(0xeed)) > previous, 'No payment received');
   if (await zone('sell-shop').count()) await dismiss('sell-shop');
 
+  const { baseline, hud, budgetMs } = await monitorWindows(page);
+  const cycle = async (type, index) => {
+    const count = await page.evaluate(type => window.windowAudit.samples[type].length, type);
+    await page.waitForFunction(({ type, count }) => window.windowAudit.samples[type].length >= count + 3, { type, count });
+    await dismiss(type);
+    const restored = await page.evaluate(() => window.windowAudit.snapshot());
+    assert.deepEqual(restored, baseline, type + ' did not restore the UI at cycle ' + (index + 1));
+  };
   for (let i = 0; i < 30; i++) {
     await shop(false);
-    await dismiss('buy-shop');
-    assert.equal(
-      await page.locator('.d-window-hit,.d-window-host').count(),
-      0,
-      'Window leak at cycle ' + (i + 1),
-    );
+    await cycle('buy-shop', i);
+    if (i >= 20) continue;
+    await key('b');
+    await wait('container');
+    await cycle('container', i);
+    await key('p');
+    await wait('paperdoll');
+    await cycle('paperdoll', i);
+  }
+  const samples = await page.evaluate(() => {
+    const audit = window.windowAudit;
+    audit.stop();
+    delete window.windowAudit;
+    return audit.samples;
+  });
+  assert.equal(baseline.hosts, 0);
+  const report = { budgetMs, hud, cycles: { 'buy-shop': 30, container: 20, paperdoll: 20 },
+    windows: baseline.windows.length, tickWindows: baseline.tickWindows.length,
+    subscriptions: Object.values(baseline.subscriptions).reduce((sum, n) => sum + n, 0),
+    restored: true, costs: summarize(samples, budgetMs) };
+  console.log('Window profile', JSON.stringify(report));
+  await writeFile(path.join(out, originals ? 'windows-originals.json' : 'windows-classic.json'), JSON.stringify(report, null, 2) + '\n');
+  for (const [type, costs] of Object.entries(report.costs)) {
+    assert.equal(costs.openings, report.cycles[type]);
+    assert.ok(costs.uiP95Ms <= budgetMs, type + ' UI tick exceeded budget');
   }
   assert.equal(
     await page.evaluate(
@@ -221,7 +319,6 @@ export async function checkWindows({ page, visit, face, frame, close, originals 
     'Saved an expired trade',
   );
   await view.locator('[data-chat]').click();
-  const chat = view.locator('.uo-chat-input');
   await chat.fill('[gmland');
   await chat.press('Enter');
   await page.waitForFunction(() => window.__uo.gc.scene._ui.gumps.some((g) => g.isServerLayout));
@@ -255,6 +352,6 @@ export async function checkWindows({ page, visit, face, frame, close, originals 
   await close();
   assert.equal(await page.locator('.d-window-layer,.d-window-host').count(), 0);
   console.log(
-    'Equipped portrait, quickbar drag and paging, bag list, purchase, sale, 30 shop cycles and server search passed.',
+    'Equipped portrait, quickbar, inventory, trade, 30 shop and 20 bag and paperdoll cycles, server search passed.',
   );
 }

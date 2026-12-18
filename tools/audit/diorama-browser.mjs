@@ -13,7 +13,9 @@ import { climates } from '../../apps/server/src/lab/climates.js';
 
 const repo = path.resolve(import.meta.dirname, '../..');
 const root = path.join(repo, 'apps/client');
-const out = path.join(repo, 'artifacts/diorama');
+const label = process.argv.includes('--label') ? process.argv[process.argv.indexOf('--label') + 1] : '';
+if (label !== '') assert.match(label, /^[a-z0-9][a-z0-9_-]{0,63}$/i, 'Missing or invalid audit label');
+const out = path.join(repo, 'artifacts/diorama', label);
 const lab = new LabSupervisor({
   scriptsDir: path.join(repo, 'apps/scripts/src'),
   saveDir: path.join(repo, 'artifacts', randomUUID()),
@@ -504,6 +506,9 @@ try {
   const errors = [];
   page.on('console', (message) => {
     if (message.text().startsWith('[3D]')) console.log(message.text());
+    if (profile && /WebGL: (INVALID_|OUT_OF_MEMORY)|GL_INVALID_|\[bus\] fx:graphic listener threw/.test(message.text())) {
+      errors.push(message.text());
+    }
   });
   page.on('pageerror', (e) => {
     errors.push(e.message);
@@ -607,7 +612,7 @@ try {
     assert.deepEqual(errors,[]);
   } else if (process.argv.includes('--windows')) {
     const { checkWindows } = await import('./diorama-windows.mjs');
-    await checkWindows({ page, visit, face, frame, close, originals });
+    await checkWindows({ page, visit, face, frame, close, originals, out });
     assert.deepEqual(errors, []);
   } else if (adventure) {
     const { expedition } = await import('./diorama-adventure.mjs');
@@ -637,6 +642,7 @@ try {
     assert.deepEqual(errors, []);
   } else if (profile) {
     const { profileClient } = await import('./diorama-profile.mjs');
+    await lab.request('climate', { hour: 12, weather: 254, intensity: 0 });
     await profileClient(page, visit, openCamera, close, out);
     assert.deepEqual(errors, []);
   } else if (play) {

@@ -6,6 +6,15 @@ export const CLIENT_PERF_BUDGETS = Object.freeze({
   pathfindVisited: 2048,
 });
 
+// Keep the window timer around the manager and its opt-in ticks only.
+export function tickClientWindows(ui, dt, now) {
+  if (!ui) return 0;
+  const start = performance.now();
+  ui.tick?.(dt, now);
+  for (const gump of ui.tickGumps ?? ui.gumps) gump.tick?.(dt, now);
+  return performance.now() - start;
+}
+
 export function collectClientBudgetSnapshot({
   clientPerfStats,
   lightFrameStats,
@@ -14,7 +23,7 @@ export function collectClientBudgetSnapshot({
 } = {}) {
   return {
     lightTickMs: Number(lightFrameStats?.lastMs ?? 0),
-    uiTickMs: Number(clientPerfStats?.tickMs ?? 0),
+    uiTickMs: Number(clientPerfStats?.uiTickMs ?? 0),
     movementPending: movementStats?.pending | 0,
     pathfindMs: Number(pathfindStats?.lastMs ?? 0),
     pathfindVisited: pathfindStats?.lastVisited | 0,

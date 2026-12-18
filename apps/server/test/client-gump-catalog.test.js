@@ -1,3 +1,4 @@
+import http from 'node:http';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -56,19 +57,33 @@ async function isolatedPanel({ serverCatalogues = false } = {}) {
   servers.push(server);
   if (!server.listening) await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}`;
-  const login = await fetch(base + '/api/auth/login', {
+  // One real keep-alive connection per ephemeral listener. Finish reading
+  // each response before the next request, including the 401 and 404 probes.
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+  server.once('close', () => agent.destroy());
+  const request = async (url, { method = 'GET', headers, body } = {}) => {
+    const req = http.request(base + url, { agent, method, headers });
+    const incoming = once(req, 'response');
+    req.end(body);
+    const [response] = await incoming;
+    response.setEncoding('utf8');
+    let text = '';
+    for await (const chunk of response) text += chunk;
+    return { status: response.statusCode, headers: response.headers, text };
+  };
+  const login = await request('/api/auth/login', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ username: 'studio', password: 'test-password' }),
   });
   expect(login.status).toBe(200);
-  const cookie = login.headers.get('set-cookie').split(';', 1)[0];
+  const cookie = login.headers['set-cookie'][0].split(';', 1)[0];
   const api = async (method, url, body) => {
-    const response = await fetch(base + url, {
+    const response = await request(url, {
       method, headers: { cookie, origin: base, 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
-    return { status: response.status, data: await response.json() };
+    return { status: response.status, data: JSON.parse(response.text) };
   };
-  return { api, source, built, manifest, saveDir, base, cookie };
+  return { api, source, built, manifest, saveDir, request, cookie };
 }
 
 function checkBuild(source, built) {
@@ -163,22 +178,24 @@ describe('reversible gump layouts', () => {
 
 describe('local client gump authoring', () => {
   it('serves the editor resources only to authenticated users and keeps server modules private', async () => {
-    const { base, cookie } = await isolatedPanel();
+    const { request, cookie } = await isolatedPanel();
     const headers = { cookie };
     for (const [file, type] of [
       ['studio-gumps.js', 'application/javascript'],
       ['studio-gumps.css', 'text/css'],
       ['studio-gump-samples.json', 'application/json'],
     ]) {
-      const url = base + '/admin-assets/' + file;
-      expect((await fetch(url)).status, file).toBe(401);
-      const response = await fetch(url, { headers });
+      const url = '/admin-assets/' + file;
+      const denied = await request(url);
+      expect(denied.status, file).toBe(401);
+      const response = await request(url, { headers });
       expect(response.status, file).toBe(200);
-      expect(response.headers.get('content-type'), file).toContain(type);
-      if (type === 'application/json') expect(await response.json()).toBeInstanceOf(Array);
-      else expect((await response.text()).length).toBeGreaterThan(0);
+      expect(response.headers['content-type'], file).toContain(type);
+      if (type === 'application/json') expect(JSON.parse(response.text)).toBeInstanceOf(Array);
+      else expect(response.text.length).toBeGreaterThan(0);
     }
-    expect((await fetch(base + '/admin-assets/client-gump-catalog.js', { headers })).status).toBe(404);
+    const privateModule = await request('/admin-assets/client-gump-catalog.js', { headers });
+    expect(privateModule.status).toBe(404);
   });
 
   it('accepts bundled definitions and inherited bounds, and validates all supported target selectors', () => {

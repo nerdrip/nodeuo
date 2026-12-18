@@ -20,6 +20,7 @@ import { siegeEncounters, dragonEncounter, relogWave, inspectPossessions } from 
 const { values } = parseArgs({
   options: {
     groups: { type: 'string' },
+    ipv6: { type: 'boolean' },
     rounds: { type: 'string', default: '12' },
     save: { type: 'boolean' },
     siege: { type: 'boolean' },
@@ -32,6 +33,8 @@ const { values } = parseArgs({
     'retained-mib': { type: 'string' },
     slow: { type: 'boolean' },
     events: { type: 'boolean' },
+    spectator: { type: 'boolean' },
+    'fixed-crowd': { type: 'boolean' },
     'login-waves': { type: 'string' },
     'max-waiting': { type: 'string' },
   },
@@ -54,7 +57,7 @@ if (values['login-waves'] !== undefined) {
   );
   assert.ok(
     !values.events && !values.slow && !values.siege && !values.save && !values.waves && !values.seconds,
-    'Only --groups, --max-waiting and --label apply to --login-waves',
+    'Only --groups, --ipv6, --max-waiting and --label apply to --login-waves',
   );
 }
 const seconds = Number(values.seconds ?? 0);
@@ -75,6 +78,9 @@ assert.ok(Number.isInteger(waves) && waves >= 0 && waves <= Math.min(rounds, 12)
 if (values.siege)
   assert.ok(groups >= 2 && (paced || waves >= 1), '--siege requires at least two groups and one wave');
 else assert.equal(waves, 0, '--waves requires --siege');
+if (values['fixed-crowd']) assert.ok(values.spectator, '--fixed-crowd requires --spectator');
+if (values.spectator) assert.ok(paced && !values.events && !values.soak && groups >= 22,
+  '--spectator requires --seconds and at least 22 groups without --events or --soak');
 if (values.events) assert.ok(paced, '--events requires an independent patrol with --seconds');
 if (values.slow)
   assert.ok(groups >= 2 && !paced, '--slow needs two or more groups outside the capacity test');
@@ -84,7 +90,8 @@ const reportPath = label
   ? 'artifacts/audit/mixed-runs/' + label + '.json'
   : 'artifacts/audit/mixed-shard.json';
 if (label) assert.ok(!existsSync(reportPath), 'Choose a fresh label to preserve earlier reports');
-const host = '127.0.0.1';
+const host = values.ipv6 ? '::1' : '127.0.0.1';
+const authority = values.ipv6 ? '[::1]' : host;
 const controlToken = randomBytes(32).toString('hex');
 const saveDir = mkdtempSync(join(tmpdir(), 'nodeuo-mixed-shard-'));
 const kinds = ['tcp', 'ws', 'nodeuo'];
@@ -133,9 +140,14 @@ const report = {
   rejected: 0,
 };
 if (loginWaves) report.scenario = { mode: 'entry', groups, reconnects: loginWaves };
+if (values.ipv6) report.scenario.ipv6 = true;
 if (values['max-waiting'] !== undefined) report.scenario.maxWaiting = maxWaiting;
 if (values.slow) report.scenario.slow = true;
 if (values.events) report.scenario.events = true;
+if (values.spectator) {
+  report.scenario.spectator = true;
+  report.adaptiveCrowd = !values['fixed-crowd'];
+}
 if (values.soak) Object.assign(report.scenario, { mode: 'soak', seconds });
 let server;
 let clients = [];
@@ -152,6 +164,7 @@ async function start() {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !/^(UO_|NODEUO_|NODE_OPTIONS$)/i.test(name)),
   );
+  if (values['fixed-crowd']) env.UO_ADAPTIVE_CROWD = '0';
   if (values['max-waiting'] !== undefined) env.UO_LOGIN_MAX_WAITING = String(maxWaiting);
   Object.assign(env, {
     UO_ADMIN_USER: identities[2].username,
@@ -176,7 +189,7 @@ async function start() {
     ['--expose-gc', '--import', './tools/audit/mixed-shard-telemetry.mjs', 'apps/server/src/main.js'],
     { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] },
   );
-  const current = (server = { child, tcpPort, output: '', saves: [], saveFailed: false });
+  const current = (server = { child, host, tcpPort, output: '', saves: [], saveFailed: false });
   // Track completed intervals independently of the bounded log tail. Lines
   // can span multiple pipe reads on long or heavily loaded stages.
   createInterface({ input: child.stdout }).on('line', (line) => {
@@ -184,12 +197,13 @@ async function start() {
     if (m) current.saves.push(Number(m[1]));
   });
   createInterface({ input: child.stderr }).on('line', (line) => {
-    if (line.includes('[uo-node] auto-save failed:')) current.saveFailed = true;
+    if (/\[uo-node\] (?:auto-save|auxiliary save) failed:/.test(line)) current.saveFailed = true;
   });
   child.on('error', (error) => {
     current.error = error;
   });
   child.on('message', (message) => {
+    if (message.type === 'patrol-costs') current.patrolCosts = message.costs;
     if (message.type === 'entry') current.entry = message.value;
     if (message.type === 'telemetry') {
       samples.push(message.sample);
@@ -211,7 +225,7 @@ async function start() {
       if (current.error) throw current.error;
       if (child.exitCode != null) throw new Error('Shard startup failed');
       if (!current.output.includes('[uo-node] ready in ')) return false;
-      current.port = Number(/listening on ws:\/\/[^\s:]+:(\d+)/.exec(current.output)?.[1]);
+      current.port = Number(/listening on ws:\/\/\S+:(\d+) /.exec(current.output)?.[1]);
       return current.port;
     },
     'server readiness',
@@ -277,15 +291,16 @@ async function stop() {
   await Promise.all(clients.map((client) => client.close()));
   clients = [];
   const shutdownStart = performance.now();
-  const response = await fetch(`http://${host}:${server.port}/internal/shutdown`, {
+  const response = await fetch(`http://${authority}:${server.port}/internal/shutdown`, {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + controlToken },
     signal: AbortSignal.timeout(5000),
   });
+  await response.arrayBuffer();
   assert.equal(response.status, 202);
   await waitFor(() => server.child.exitCode != null || server.child.signalCode != null, 'shutdown', 30000);
   assert.equal(server.child.exitCode, 0);
-  assert.equal(server.saveFailed, false, 'An interval save failed.');
+  assert.equal(server.saveFailed, false, 'An interval or auxiliary save failed.');
   assert.ok(server.output.includes('[uo-node] final save written'));
   report.phasesMs[server.restarted ? 'secondShutdown' : 'firstShutdown'] = performance.now() - shutdownStart;
   server = undefined;
@@ -306,7 +321,19 @@ function inventory() {
     assert.ok(items.length >= 3, 'equipped inventory not persisted');
     return { serial, items };
   });
+  let ship;
+  if (values.soak && values.events) {
+    const hulls = snapshot.items.filter(item => item.boat?.ownerSerial === identities[2].serial);
+    assert.equal(hulls.length, 1, 'Expected one persistent voyage hull');
+    const { serial, x, y, z, map, boat } = hulls[0];
+    assert.ok(boat.anchored && boat.planks.length, 'Ship must be anchored with a plank');
+    for (const id of boat.planks)
+      assert.ok(snapshot.items.some(item => item.serial === id && item.boatPlank?.boatSerial === serial),
+        'Missing plank on the patrol ship');
+    ship = { serial, x, y, z, map, facing: boat.facing, planks: boat.planks };
+  }
   return {
+    ship,
     worn,
     nested,
     positions: identities.map(({ serial }) => {
@@ -346,13 +373,16 @@ async function runScenario() {
   report.phasesMs.encounters = performance.now() - encounterAt;
   report.checks.encounters = !values.events;
   if (values.soak) {
-    server.child.send({ type: 'baseline' });
+    const vendors = new Set(report.encounters.purchases.map(p => p.vendorSerial));
+    assert.equal(vendors.size, 1, 'Expected one provisioner for all purchases');
+    server.child.send({ type: 'baseline', vendorSerial: report.encounters.purchases[0].vendorSerial });
     const baseline = await waitFor(() => server.baseline, 'connected heap baseline');
     server.startSaves = server.saves.length;
     server.monitor = soakMonitor(metrics, stats, baseline, limits, row => {
       console.log('[mixed-soak]', label, JSON.stringify(row));
     });
     report.soak = server.monitor.report;
+    report.soak.fixedCounter = true;
   }
   const walkingAt = Date.now();
   const saves = () => server.saves.length;
@@ -376,6 +406,14 @@ async function runScenario() {
       } finally {
         controller.abort();
       }
+    } else if (values.spectator) {
+      const { spectatorPatrol } = await import('./mixed-spectator.mjs');
+      server.child.send({ type: 'measure-patrol', enabled: true });
+      report.stage = await spectatorPatrol(clients, rounds, metrics, samples, stats);
+      server.child.send({ type: 'measure-patrol', enabled: false });
+      report.stage.callsMs = await waitFor(() => server.patrolCosts, 'spectator call samples');
+      assert.equal(report.stage.crowd.staged > 0, report.adaptiveCrowd, 'unexpected distant queue activity');
+      report.checks.spectator = true;
     } else report.stage = await patrol(clients, rounds, metrics, samples, stats);
     report.checks.encounters = true;
     report.stage.saves = saves() - count;
@@ -423,6 +461,10 @@ async function runScenario() {
   await Promise.all(clients.map((client) => client.step(0)));
   await stop();
   const restored = inventory();
+  if (saved.ship) {
+    assert.deepEqual(restored.ship, saved.ship, 'Ship changed across restart');
+    report.checks.ship = true;
+  }
   assert.deepEqual(restored.worn, saved.worn);
   assert.deepEqual(restored.nested, saved.nested);
   report.checks.inventory = true;
@@ -480,6 +522,15 @@ try {
   await runScenario();
 } catch (error) {
   // Keep the failed phase diagnosable without preserving account data.
+  if (values.soak) {
+    report.interrupted = {
+      elapsedMs: Math.round(performance.now() - startedAt),
+      saves: server?.saves.length,
+      saveFailed: server?.saveFailed,
+      transportMoves: Object.fromEntries(kinds.map(kind => [kind, metrics[kind].move.length])),
+      completedWindows: report.soak?.windows.length ?? 0,
+    };
+  }
   if (!report.phasesMs.login) {
     report.loginProgress = Object.fromEntries(kinds.map((kind) => [kind, metrics[kind].create.length]));
     report.tcpProgress = clients

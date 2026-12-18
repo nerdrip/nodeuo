@@ -42,15 +42,13 @@ export async function verifyClassicPoseFiles(folder, marker) {
   return true;
 }
 
-async function writePages(folder, files, packed) {
-  const pages = [];
-  for (const { png, w, h } of packed.pages) {
-    const file = `poses-${digest(png)}.png`;
-    if (!files[file]) await publish(join(folder, file), png);
-    files[file] = png.length;
-    pages.push({ file, w, h, bytes: png.length });
-  }
-  return pages;
+// Completion order follows the native inputs. Inventory order follows the
+// original idle, movement and combat layouts for byte-identical markers.
+function pageManifest(files, packed) {
+  return packed.pages.map(({ file, w, h, bytes }) => {
+    files[file] = bytes;
+    return { file, w, h, bytes };
+  });
 }
 
 async function writeIndex(folder, files, prefix, payload) {
@@ -65,7 +63,7 @@ async function writeIndex(folder, files, prefix, payload) {
 // Keep combat metadata off the walking path and fetch only the native
 // page lookups needed by the current outfit.
 async function writeCycles(folder, files, prefix, packed) {
-  const all = await writePages(folder, files, packed);
+  const all = pageManifest(files, packed);
   const shards = {};
   let count = 0;
   for (const [id, { file, frames }] of Object.entries(packed.sources)) {
@@ -116,17 +114,25 @@ export async function publishClassicPoses(root) {
   if (old && old.format !== format) throw new Error('Unrecognized Classic pose publication');
   if (old?.source === source && await verifyClassicPoseFiles(folder, old)) return { ...old, reused: true };
 
-  const { packClassicPoses, packClassicMovement, packClassicCombat } = await import('./classic-pose-pack.js');
-  const inputs = {
+  const { packClassicPoseSet } = await import('./classic-pose-pack.js');
+  const written = new Set();
+  const packed = await packClassicPoseSet(index, {
     readShard: async row => JSON.parse(await verified(root, row, /^mobiles-atlas-bodies-[a-f0-9]+-[a-f0-9]{16}\.json$/)),
     readPage: row => verified(root, row, /^mobiles-atlas-page-\d+-[a-f0-9]{16}\.png$/),
-  };
+    async writePage(png) {
+      const file = `poses-${digest(png)}.png`;
+      if (!written.has(file)) {
+        await publish(join(folder, file), png);
+        written.add(file);
+      }
+      return { file, bytes: png.length };
+    },
+  });
   const files = {};
-  const idle = await packClassicPoses(index, inputs);
-  const pages = await writePages(folder, files, idle);
-  const movement = await writeCycles(folder, files, 'movement', await packClassicMovement(index, inputs));
-  const combat = await writeCycles(folder, files, 'combat', await packClassicCombat(index, inputs));
-  const ref = await writeIndex(folder, files, 'index', { pages, sources: idle.sources, movement: movement.shards, combat: combat.shards });
+  const pages = pageManifest(files, packed.idle);
+  const movement = await writeCycles(folder, files, 'movement', packed.movement);
+  const combat = await writeCycles(folder, files, 'combat', packed.combat);
+  const ref = await writeIndex(folder, files, 'index', { pages, sources: packed.idle.sources, movement: movement.shards, combat: combat.shards });
   if (await readFile(file, 'utf8') !== raw) throw new Error('Mobile atlas changed during pose extraction');
   // Only Vite reads the marker. Browsers always get immutable URLs.
   const marker = { format, schemaVersion: markerVersion, source, ...ref, idlePages: pages.length,

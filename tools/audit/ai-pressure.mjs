@@ -27,6 +27,11 @@ function run(players, guards) {
   let clock = 1_800_000_000_000;
   let measured = false;
   let missingTargets = 0;
+  let missed = 0;
+  let repeated = 0;
+  const active = [];
+  const previousTicks = new Uint32Array(activeCount);
+  const served = new Uint32Array(activeCount);
   let probe;
   let previous;
   let before;
@@ -60,6 +65,7 @@ function run(players, guards) {
       const mob = spawn(98 + (i % 16), 99 + Math.floor(i / 16));
       mob.faction = 'ally';
       ai.attach(mob, i < guards ? 'faction-guard' : 'watch');
+      active.push(mob.serial);
       probe = mob;
     }
     previous = clock;
@@ -67,20 +73,37 @@ function run(players, guards) {
       if (i === 0) {
         measured = true;
         before = ai.runtimeSnapshot();
+        for (const [i, serial] of active.entries()) previousTicks[i] = ai.diagnostics.get(serial)?.tickCount ?? 0;
       }
       clock += ai.tickIntervalMs;
       started = performance.now();
       ai._tickAll();
-      if (measured) pulseMs.push(performance.now() - started);
+      if (!measured) continue;
+      pulseMs.push(performance.now() - started);
+      // Account outside the timed scheduler. A catch-up call cannot pay
+      // for a missed pulse or for a different NPC going unserved.
+      for (let j = 0; j < active.length; j++) {
+        const serial = active[j];
+        const diag = ai.diagnostics.get(serial);
+        const ticks = diag?.tickCount ?? 0;
+        const calls = ticks - previousTicks[j];
+        previousTicks[j] = ticks;
+        if (calls < 1 || diag?.lastTickAt !== clock) missed++;
+        else served[j]++;
+        repeated += Math.max(0, calls - 1);
+        if (j < guards && ai.bindings.get(serial)?.state.currentTargetSerial) missingTargets++;
+      }
     }
     const stats = ai.runtimeSnapshot();
-    if (missingTargets || Object.values(stats.behaviors).some((b) => b.errors))
-      throw new Error('Invalid target or behavior failure');
+    const behaviorErrors = Object.values(stats.behaviors).reduce((sum, b) => sum + b.errors, 0);
     return {
       players,
       guards,
       pulseMs: distribution(pulseMs),
       responseMs: distribution(responseMs),
+      perNpc: { min: Math.min(...served), max: Math.max(...served), missed, repeated },
+      invalidTargets: missingTargets,
+      behaviorErrors,
       missedProbeTicks: rounds - responseMs.length,
       activeTicks: stats.ticked - before.ticked,
       expectedTicks: rounds * activeCount,
@@ -92,4 +115,8 @@ function run(players, guards) {
 }
 
 const results = sustained ? [run(96, 32)] : [run(1, 0), run(96, 32)];
-console.log(JSON.stringify({ node: process.version, rounds, warmup, remoteCount, activeCount, results }));
+const ok = results.every(r => r.invalidTargets === 0 && r.behaviorErrors === 0 &&
+  (!sustained || (r.missedProbeTicks === 0 && r.perNpc.missed === 0 &&
+    r.perNpc.repeated === 0 && r.activeTicks === r.expectedTicks)));
+console.log(JSON.stringify({ node: process.version, rounds, warmup, remoteCount, activeCount, results, ok }));
+if (!ok) process.exitCode = 1;

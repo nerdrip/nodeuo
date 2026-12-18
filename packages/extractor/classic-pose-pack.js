@@ -34,10 +34,10 @@ function unique(seen, { page, u, v, w, h }) {
 
 // Keep the starter outfit separate from the rest of the wardrobe. A
 // mounted rider should not have to load the standing version as well.
-async function collect(index, readShard) {
+function idlePlan(index) {
   const groups = Array.from({ length: 6 }, () => []);
   const seen = new Set();
-  for await (const [id, body] of peopleBodies(index, readShard)) {
+  function add(id, body) {
     const population = id >= 400 && id < 512 ? 0 : id >= 512 && id < 1024 ? 1 : 2;
     for (const [i, action] of ACTIONS.entries()) {
       // Aliases use the resolved action's source coordinates. Keep
@@ -51,7 +51,15 @@ async function collect(index, readShard) {
       }
     }
   }
-  return groups;
+  function finish() {
+    const pages = [], sources = {};
+    for (const [i, frames] of groups.entries()) {
+      const compact = i % 3 === 0 && frames.every(frame => frame.w + 2 <= 512);
+      register(index, pages, sources, layout(frames, compact ? 512 : LIMIT));
+    }
+    return { pages, sources };
+  }
+  return { add, finish };
 }
 
 // First-fit shelves, tallest first. Every sprite owns one transparent
@@ -90,10 +98,10 @@ function register(index, pages, sources, sheets, bank) {
   }
 }
 
-async function copySource(png, frames, pages) {
-  // Decode just the bounding region of this page, once for all actions.
+async function copySource(png, uses) {
+  // The bounding box covers every bank using this native page.
   let left = Infinity, top = Infinity, right = 0, bottom = 0;
-  for (const [u, v, w, h] of frames) {
+  for (const { frames } of uses) for (const [u, v, w, h] of frames) {
     left = Math.min(left, u);
     top = Math.min(top, v);
     right = Math.max(right, u + w);
@@ -103,7 +111,7 @@ async function copySource(png, frames, pages) {
   const pixels = await sharp(png).extract({ left, top, width, height: bottom - top })
     .ensureAlpha().raw().toBuffer();
   const ready = [];
-  for (const [u, v, w, h, page, x, y] of frames) {
+  for (const { frames, pages } of uses) for (const [u, v, w, h, page, x, y] of frames) {
     const target = pages[page];
     target.raw ??= Buffer.alloc(target.w * target.h * 4);
     for (let dy = 0; dy < h; dy++) {
@@ -115,29 +123,31 @@ async function copySource(png, frames, pages) {
   return ready;
 }
 
-// A direction can straddle two native pages. Allocate each sheet on
-// first use and encode it as soon as its last source has been copied.
-async function render(index, readPage, pages, sources) {
-  for (const [id, { frames }] of Object.entries(sources)) {
-    const ready = await copySource(await readPage(index.pages[id]), frames, pages);
-    for (const page of ready) {
-      const raw = { width: page.w, height: page.h, channels: 4 };
-      page.png = await sharp(page.raw, { raw }).png().toBuffer();
-      delete page.raw;
-      delete page.remaining;
+// Keep native page order so cycles straddling a boundary finish quickly.
+// Each planner retains its own sheet numbers and frame order.
+async function render(index, { readPage, writePage }, plans) {
+  const inputs = new Map();
+  for (const [id, row] of Object.entries(index.pages)) {
+    for (const { pages, sources } of plans) {
+      if (!sources[id]) continue;
+      let input = inputs.get(row.file);
+      if (!input) inputs.set(row.file, input = { row, uses: [] });
+      if (row.sha256 !== input.row.sha256 || row.bytes !== input.row.bytes)
+        throw new Error('Conflicting atlas page metadata ' + row.file);
+      input.uses.push({ frames: sources[id].frames, pages });
     }
   }
-  return { pages, sources };
-}
-
-export async function packClassicPoses(index, { readShard, readPage }) {
-  const groups = await collect(index, readShard);
-  const pages = [], sources = {};
-  for (const [i, frames] of groups.entries()) {
-    const compact = i % 3 === 0 && frames.every(frame => frame.w + 2 <= 512);
-    register(index, pages, sources, layout(frames, compact ? 512 : LIMIT));
+  for (const { row, uses } of inputs.values()) {
+    const ready = await copySource(await readPage(row), uses);
+    for (const page of ready) {
+      const raw = { width: page.w, height: page.h, channels: 4 };
+      const png = await sharp(page.raw, { raw }).png().toBuffer();
+      delete page.raw;
+      delete page.remaining;
+      if (writePage) Object.assign(page, await writePage(png));
+      else page.png = png;
+    }
   }
-  return render(index, readPage, pages, sources);
 }
 
 function addCycles(index, pages, sources, clips, width, bank) {
@@ -157,11 +167,11 @@ function addCycles(index, pages, sources, clips, width, bank) {
 // Keep all facings of an action together so a turn reuses the same PNG.
 // Nearby garments share the download up to a soft pixel budget. Bound
 // the source range too, to avoid keeping many unfinished sheets in RAM.
-async function packCycles(index, { readShard, readPage }, actions, budget, width, banks = {}) {
+function cyclePlan(index, actions, budget, width, banks = {}) {
   const pages = [], sources = {};
   const batches = new Map(), seenByBank = new Map();
   const flush = batch => addCycles(index, pages, sources, batch.clips, width, batch.bank);
-  for await (const [id, body] of peopleBodies(index, readShard)) {
+  function add(id, body) {
     for (const action of actions) {
       if (animationAction(body, action) !== action) continue;
       const bank = banks[action];
@@ -188,15 +198,36 @@ async function packCycles(index, { readShard, readPage }, actions, budget, width
       batch.pixels += pixels;
     }
   }
-  for (const batch of batches.values()) flush(batch);
-  return render(index, readPage, pages, sources);
+  function finish() {
+    for (const batch of batches.values()) flush(batch);
+    return { pages, sources };
+  }
+  return { add, finish };
 }
 
-export function packClassicMovement(index, inputs) {
-  return packCycles(index, inputs, CLASSIC_MOVEMENT_GROUPS, 192 * 1024, LIMIT);
-}
-
-export function packClassicCombat(index, inputs) {
+const planners = {
+  idle: idlePlan,
+  movement: index => cyclePlan(index, CLASSIC_MOVEMENT_GROUPS, 192 * 1024, LIMIT),
   // A short hit or swing should fetch fewer unrelated outfit layers.
-  return packCycles(index, inputs, Object.keys(CLASSIC_COMBAT_BANK).map(Number), 128 * 1024, 512, CLASSIC_COMBAT_BANK);
+  combat: index => cyclePlan(index, Object.keys(CLASSIC_COMBAT_BANK).map(Number), 128 * 1024, 512, CLASSIC_COMBAT_BANK),
+};
+
+// Drop the deduplication sets, clips and body definitions before allocating
+// any pixels. All three plans consume the same verified body shard.
+async function planSheets(index, readShard, names) {
+  const collectors = names.map(name => planners[name](index));
+  for await (const [id, body] of peopleBodies(index, readShard)) {
+    for (const collector of collectors) collector.add(id, body);
+  }
+  return Object.fromEntries(names.map((name, i) => [name, collectors[i].finish()]));
 }
+
+export async function packClassicPoseSet(index, inputs, names = Object.keys(planners)) {
+  const plans = await planSheets(index, inputs.readShard, names);
+  await render(index, inputs, Object.values(plans));
+  return plans;
+}
+
+export const packClassicPoses = async (index, inputs) => (await packClassicPoseSet(index, inputs, ['idle'])).idle;
+export const packClassicMovement = async (index, inputs) => (await packClassicPoseSet(index, inputs, ['movement'])).movement;
+export const packClassicCombat = async (index, inputs) => (await packClassicPoseSet(index, inputs, ['combat'])).combat;

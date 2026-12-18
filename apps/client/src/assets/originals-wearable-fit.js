@@ -220,9 +220,13 @@ function hasShardGump(manager, id) {
 
 const canonicalPaperdollOverride = (manager, id) => hasShardGump(manager, id) || manager._patches?.gumps?.has(id);
 
-/** Keep existing art until the body and all visible equipment cycles are ready. */
+// A moving actor can keep its previous, fully dressed pose while the next
+// one streams. Null still means the renderer must try its ordinary layers.
+export const PENDING_FIT = Symbol('pending outfit');
+
+/** Publish only complete outfits. The normal path waits for every cycle. */
 export function originalMobileFit(manager, wearer, bodyAction, direction, frame, frameCount, equipment, supplemental = false,
-  file = originalsFitDescriptor(manager, wearer), mounted = false) {
+  file = originalsFitDescriptor(manager, wearer), mounted = false, moving = false) {
   if (!file || !Number.isInteger(frame) || !validInteger(frameCount, 1, 64) || !validInteger(direction, 0, 4)) return null;
   if (hasCustomEquipment(manager, equipment)) return null;
   const fit = requestFitManifest(manager, wearer, file).fit;
@@ -235,7 +239,7 @@ export function originalMobileFit(manager, wearer, bodyAction, direction, frame,
   const cache = manager._mobileTextures;
   const allReady = new Map();
   const missing = [];
-  let incomplete = false;
+  let incomplete = false, failed = false, missingPhases;
   for (const { layer, id, rows } of clips) {
     const selected = cache.get(textureKey(fit, `${id}:${selection}`));
     allReady.set(layer, selected);
@@ -244,19 +248,44 @@ export function originalMobileFit(manager, wearer, bodyAction, direction, frame,
       const key = textureKey(fit, identity);
       if (cache.has(key)) continue;
       incomplete = true;
-      if (!manager._originalWearableTextureLoads?.has(key)) missing.push({ identity, row });
+      if (moving) {
+        missingPhases ??= new Uint8Array(frameCount);
+        missingPhases[i] = 1;
+      }
+      if (manager._originalWearableTextureLoads?.has(key)) continue;
+      if (moving && (manager._originalWearableTextureFailures?.has(key)
+          || manager._gfxV2RetryAt?.get(key) > Date.now())) failed = true;
+      missing.push({ identity, row, phase: (i - selection + frameCount) % frameCount });
     }
   }
+  let phase = selection;
   if (incomplete) {
     // The fitted cycle replaces a drawable native outfit atomically.
     // Let neighbouring actors' first frames through before an idle refit.
     const priority = supplemental || bodyAction === 4 || bodyAction === 25 ? 1 : 0;
-    for (const { identity, row } of missing) void loadFitTexture(manager, fit, identity, row, true, priority);
-    return null;
+    // Queue complete phases. Only the first pose is foreground work.
+    // Give the opposite footfall priority over the rest of the stride.
+    if (moving) missing.sort((a, b) => a.phase - b.phase);
+    for (const { identity, row, phase: offset } of missing) {
+      const next = frameCount >= 4 && offset === Math.floor(frameCount / 2) ? 1 : 2;
+      void loadFitTexture(manager, fit, identity, row, true, moving && offset > 0 ? next : priority);
+    }
+    if (!moving || failed) return null;
+    // Show the latest complete phase in this facing while the exact pose
+    // is cold. Never change the movement clock or mix body and gear phases.
+    while (missingPhases[phase]) {
+      phase = (phase + frameCount - 1) % frameCount;
+      if (phase === selection) return PENDING_FIT;
+    }
+    if (phase !== selection) {
+      for (const { layer, id } of clips) {
+        allReady.set(layer, cache.get(textureKey(fit, `${id}:${phase}`)));
+      }
+    }
   }
   const body = allReady.get(null);
   allReady.delete(null);
-  return { fit, body, layers: allReady };
+  return { fit, body, layers: allReady, phase };
 }
 
 export function originalSupplementalMobileFit(manager, wearer, action, direction, frame, equipment, file) {

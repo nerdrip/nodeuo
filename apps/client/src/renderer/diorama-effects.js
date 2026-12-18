@@ -59,7 +59,16 @@ export function createDioramaEffects(world, events = bus, stage = null) {
       ) > 22
     )
       return;
-    if (queue.length >= 22) queue.shift();
+    const now = performance.now();
+    const me = world.player.serial;
+    const local = options.local ?? (options.caster === me || options.follow === me);
+    if (queue.length >= 22) {
+      // Protect outgoing spells and incoming hits, including when a whole
+      // volley arrives between draws. Keep FIFO order within each class.
+      const drop = queue.findIndex(q => !q.local || now >= q.start + q.ms);
+      if (drop < 0 && !local) return;
+      queue.splice(Math.max(0, drop), 1);
+    }
     const e = {
       type,
       source,
@@ -67,9 +76,10 @@ export function createDioramaEffects(world, events = bus, stage = null) {
       style,
       ms,
       ...options,
+      local,
       originator: entity(options.caster),
       recipient: entity(options.follow),
-      start: performance.now() + (options.delay ?? 0),
+      start: now + (options.delay ?? 0),
       map: world.mapId,
     };
     queue.push(e);
@@ -165,6 +175,7 @@ export function createDioramaEffects(world, events = bus, stage = null) {
       const a = point(e.sourceSerial, e.sx, e.sy, e.sz),
         b = point(e.targetSerial, e.tx, e.ty, e.tz);
       const id = e.graphic & 65535;
+      const local = e.sourceSerial === world.player?.serial || e.targetSerial === world.player?.serial;
       if (e.type === 0) {
         if (!a || !b) return;
         if ([0xf3f, 0x1bfb, 0x1bfe].includes(id) && e.targetSerial && e.sourceSerial) {
@@ -198,7 +209,7 @@ export function createDioramaEffects(world, events = bus, stage = null) {
         });
       } else if (e.type === 1 || id === 0x3779) {
         const school = release(e, 'frost');
-        add('storm', a ?? b, a ?? b, 'frost', 755, { school, follow: a ? e.sourceSerial : e.targetSerial });
+        add('storm', a ?? b, a ?? b, 'frost', 755, { school, follow: a ? e.sourceSerial : e.targetSerial, local });
       } else {
         const hit = e.type === 3 && e.targetSerial ? (b ?? a) : (a ?? b);
         if (!hit) return;
@@ -207,6 +218,7 @@ export function createDioramaEffects(world, events = bus, stage = null) {
         if (hit && signature && e.type === 2) hit[1] += 0.44;
         add('aura', hit, hit, palette(id), Math.min(2000, Math.max(400, (e.duration || 15) * 50)), {
           follow: e.type === 3 ? e.targetSerial || e.sourceSerial : 0,
+          local,
           signature,
           school,
         });

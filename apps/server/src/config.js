@@ -35,6 +35,8 @@ export const config = Object.freeze({
   // Auto-create unknown accounts for local development. Existing account
   // passwords are always verified by AccountDB.
   devAutoAccept: (process.env.UO_DEV_AUTO_ACCEPT ?? (process.env.NODE_ENV === 'production' ? '0' : '1')) === '1',
+  // Set UO_ADAPTIVE_CROWD=0 to retain the original fixed crowd cadence.
+  adaptiveCrowd: process.env.UO_ADAPTIVE_CROWD !== '0',
   logPackets: (process.env.UO_LOG_PACKETS ?? '0') === '1',
   nodeUOTheme: jsonSetting('UO_NODEUO_THEME', { variables: {} }),
   nodeUOLocalization: jsonSetting('UO_NODEUO_LOCALIZATION', {}),

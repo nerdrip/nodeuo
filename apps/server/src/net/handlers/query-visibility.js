@@ -35,12 +35,17 @@ export function hidesPublicInterior(state, item) {
     || viewer.y < house.y1 || viewer.y > house.y2;
 }
 
-export function canQueryMobile(state, mobile) {
-  const viewer = state.mobile;
+export function mobileInViewerLayer(viewer, mobile) {
   if (!viewer || !mobile) return false;
   if (viewer.serial === mobile.serial) return true;
   return !(mobile.isPlayer && !mobile.client) && !mobile.mounted && !mobile.hidden && mobile.visible !== false
-    && inWorldLayer(viewer, mobile) && inRange(viewer, mobile, clientUpdateRange(state));
+    && viewer.map === mobile.map && inWorldLayer(viewer, mobile);
+}
+
+export function canQueryMobile(state, mobile) {
+  const viewer = state.mobile;
+  return mobileInViewerLayer(viewer, mobile)
+    && (viewer.serial === mobile.serial || inRange(viewer, mobile, clientUpdateRange(state)));
 }
 
 export function queryTarget(state, serial) {

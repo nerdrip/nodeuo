@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { writeFile } from 'node:fs/promises';
+import { spellVolley, trackDioramaResources } from './diorama-volley.mjs';
 
 export async function profileClient(page, visit, openCamera, close, out) {
   await visit('gate', null);
@@ -62,7 +63,7 @@ export async function profileClient(page, visit, openCamera, close, out) {
       ).length,
     };
   });
-  const report = { startup };
+  const report = { startup, browser: page.context().browser().version() };
   const sample = async (name) => {
     await page.waitForTimeout(760);
     const reading = await page.evaluate(async () => {
@@ -90,7 +91,7 @@ export async function profileClient(page, visit, openCamera, close, out) {
       for (const [key, m] of Object.entries(metrics)) {
         stats[key] = { calls: m.calls, msPerSecond: +((m.ms * 1000) / elapsed).toFixed(2) };
       }
-      return { elapsedMs: Math.round(elapsed), p50: pct(0.5), p95: pct(0.95), ticks: frames.length, stats };
+      return { elapsedMs: Math.round(elapsed), p50: pct(0.5), p95: pct(0.95), p99: pct(0.99), ticks: frames.length, stats };
     });
     report[name] = reading;
     console.log(name, JSON.stringify(reading));
@@ -103,30 +104,44 @@ export async function profileClient(page, visit, openCamera, close, out) {
   };
   console.log('Startup', JSON.stringify(startup));
   await sample('classic');
+  await page.evaluate(trackDioramaResources);
   for (const [mode, command] of [
     ['eyes', '[fps'],
     ['orbit', '[3d'],
   ]) {
     await openCamera(command);
     await sample(mode);
+    const volley = await page.evaluate(spellVolley);
+    report[mode].volley = volley;
+    console.log(mode + ' volley', JSON.stringify(volley));
     await close();
     await page.waitForFunction(() => window.viewProbe.gl.isContextLost(), null, { timeout: 3500 });
-    const listeners = await page.evaluate(() => {
+    const [before, after, afterClose] = await page.evaluate(() => {
       const p = window.viewProbe;
+      const counts = p.resources.get(p.gl);
       p.gl = null;
-      return [p.initial, p.snapshot()];
+      return [p.initial, p.snapshot(), counts];
     });
-    assert.deepEqual(listeners[0], listeners[1], 'Scene subscriptions left after ' + mode);
+    report[mode].afterClose = afterClose;
+    assert.deepEqual(before, after, 'Scene subscriptions left after ' + mode);
   }
   await sample('restored');
-  if (process.argv.includes('--cycles')) {
-    for (let i=0;i<10;i++) {
+  const extended = process.argv.includes('--cycles');
+  const cycles = extended ? 10 : 4;
+  const cdp = process.argv.includes('--firefox') ? null : await page.context().newCDPSession(page);
+  report.switches = [];
+  try {
+    for (let i = 0; i < cycles; i++) {
       await page.keyboard.press('F8');
-      await page.locator('.uo-diorama[data-ready=true]').waitFor({timeout:8000});
-      await page.evaluate(() => {
-        window.viewProbe.gl = document.querySelector('.uo-diorama canvas').getContext('webgl2');
+      await page.locator('.uo-diorama[data-ready=true][data-materials]').waitFor({ timeout: 15000 });
+      const open = await page.evaluate(() => {
+        const probe = window.viewProbe;
+        const gl = probe.gl = document.querySelector('.uo-diorama canvas').getContext('webgl2');
+        const { graphics } = window.__uo.gc.scene.viewOverlay.diagnostics();
+        return { ...probe.resources.get(gl), trackedBytes: graphics.trackedBytes, glError: gl.getError() };
       });
-      if (i===9) {
+      const forced = extended && i === cycles - 1;
+      if (forced) {
         await page.evaluate(() => window.viewProbe.gl.getExtension('WEBGL_lose_context').loseContext());
       } else {
         await page.keyboard.press('t');
@@ -136,16 +151,39 @@ export async function profileClient(page, visit, openCamera, close, out) {
       await page.waitForFunction(() => window.viewProbe.gl.isContextLost(), null, {timeout:3000});
       const state = await page.evaluate(() => {
         const p = window.viewProbe;
+        const remainder = p.resources.get(p.gl);
         p.gl = null;
-        return [p.initial,p.snapshot(),!!document.pointerLockElement,!!window.__uo.gc.scene.viewOverlay];
+        return [p.initial, p.snapshot(), !!document.pointerLockElement, !!window.__uo.gc.scene.viewOverlay, remainder];
       });
       assert.deepEqual(state[1],state[0]);
       assert.equal(state[2]||state[3],false);
       assert.equal(await page.locator('.d-window-host,.d-window-layer').count(),0);
+      if (cdp) await cdp.send('HeapProfiler.collectGarbage');
+      const heap = cdp && await cdp.send('Runtime.getHeapUsage');
+      const record = { open, forced, afterClose: forced ? null : state[4],
+        heapBytes: heap?.usedSize, backingBytes: heap?.backingStorageSize };
+      report.switches.push(record);
+      console.log('F8', i + 1, JSON.stringify(record));
     }
-    report.additionalCycles = 10;
-    console.log('10 transitions including forced context loss restored 2D and input.');
+  } finally {
+    await cdp?.detach();
   }
+  report.additionalCycles = cycles;
   await writeFile(path.join(out, 'profile.json'), JSON.stringify(report, null, 2) + '\n');
-  console.log('Both WebGL contexts released. Event listener counts restored.');
+  for (const { open, forced, afterClose } of report.switches) {
+    assert.ok(open.textures > 0 && open.buffers > 0 && open.trackedBytes > 0);
+    assert.equal(open.glError, 0);
+    if (!forced) assert.deepEqual(afterClose, { textures: 0, buffers: 0 });
+  }
+  for (const mode of ['eyes', 'orbit']) {
+    const { volley } = report[mode];
+    assert.deepEqual(report[mode].afterClose, { textures: 0, buffers: 0 });
+    assert.equal(volley.glError, 0);
+    assert.ok(volley.textures && volley.particleBytes > 0);
+    for (const wave of volley.waves) {
+      assert.ok(wave.draws && wave.outgoing && wave.incoming, mode + ' lost a player projectile');
+      assert.equal(wave.cores, 22, mode + ' volley did not fill the effect queue');
+    }
+  }
+  console.log('Both volleys, context release and subscription checks passed.');
 }

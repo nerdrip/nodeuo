@@ -49,6 +49,18 @@ function decayTimeFor(item) {
   return DEFAULT_DECAY_MS;
 }
 
+// A ship is a collection of parentless world items. Loose deck cargo
+// and detached fittings still use the ordinary ground decay rules.
+function partOfLiveBoat(world, item) {
+  if (item.boat) return !item.boat.wrecked;
+  const hull = item._mountSerial ?? item.boatPlank?.boatSerial;
+  if (!hull) return false;
+  const boat = world.items.get(hull)?.boat;
+  if (!boat || boat.wrecked) return false;
+  const parts = item._mountSerial ? boat.cannons : boat.planks;
+  return parts?.includes(item.serial) === true;
+}
+
 /**
  * Single decay pass. Stamps `decayAt` on freshly-eligible items and
  * destroys any whose timer has expired.
@@ -86,38 +98,26 @@ export function tickDecay(world, now = Date.now(), decayMs = DEFAULT_DECAY_MS) {
   // while equipment keeps the legacy 1 h. The `decayMs` arg becomes
   // the *fallback* when the heuristic can't classify (used by tests
   // that pass an explicit value).
+  const inspect = (it) => {
+    if (!it || it.parent != null) return;
+    if (partOfLiveBoat(world, it)) {
+      // Existing saves may already have scheduled an active hull for
+      // removal. Start a fresh ground timer only if it becomes loose.
+      if (it.decayAt != null) it.decayAt = null;
+      return;
+    }
+    if (it.movable === false && !it.eventBarrier) return;
+    if (it.isDecoration || it._noDecay || inHouse(it)) return;
+    if (it.decayAt == null) {
+      const lifetime = decayMs !== DEFAULT_DECAY_MS ? decayMs : decayTimeFor(it);
+      it.decayAt = now + lifetime;
+      stamped++;
+    } else if (it.decayAt <= now) expired.push(it);
+  };
   if (sectorsOk) {
-    for (const serial of world.sectors.allItemSerials()) {
-      const it = world.items.get(serial);
-      if (!it) continue;
-      if (it.parent != null) continue;
-      if (it.movable === false && !it.eventBarrier) continue;
-      if (it.isDecoration) continue;
-      if (it._noDecay) continue;
-      if (inHouse(it)) continue;                         // BH #13 B4
-      if (it.decayAt == null) {
-        const lifetime = decayMs !== DEFAULT_DECAY_MS ? decayMs : decayTimeFor(it);
-        it.decayAt = now + lifetime;
-        stamped++;
-        continue;
-      }
-      if (it.decayAt <= now) expired.push(it);
-    }
+    for (const serial of world.sectors.allItemSerials()) inspect(world.items.get(serial));
   } else {
-    for (const it of world.items.values()) {
-      if (it.parent != null) continue;
-      if (it.movable === false && !it.eventBarrier) continue;
-      if (it.isDecoration) continue;
-      if (it._noDecay) continue;
-      if (inHouse(it)) continue;                         // BH #13 B4
-      if (it.decayAt == null) {
-        const lifetime = decayMs !== DEFAULT_DECAY_MS ? decayMs : decayTimeFor(it);
-        it.decayAt = now + lifetime;
-        stamped++;
-        continue;
-      }
-      if (it.decayAt <= now) expired.push(it);
-    }
+    for (const it of world.items.values()) inspect(it);
   }
   if (expired.length === 0) return { stamped, expired: 0 };
 

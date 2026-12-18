@@ -484,6 +484,8 @@ and [2D travel](docs/architecture/travel-camera.md) for camera controls and stre
 
 ## Build and verify
 
+The [performance checklist](docs/operations/optimization-scope.md) links each acceptance check to its measurements and reproduction commands.
+
 Run checks from the workspace root. Choose focused checks during development.
 Browser audits need local game data and the browser specified by the audit.
 
@@ -495,6 +497,7 @@ Browser audits need local game data and the browser specified by the audit.
 | [Combat delivery and WebSocket traffic](docs/architecture/server-pressure.md#combat-delivery) | `node tools/audit/combat-delivery.mjs` and `node tools/audit/combat-websocket.mjs` |
 | [Movement visibility in a crowd](docs/movement-visibility.md) | `node tools/audit/movement-visibility.mjs` |
 | [Crowded entry and world replication](docs/architecture/server-pressure.md#crowded-entry-and-world-replication) | `node tools/audit/entry-visibility.mjs` and `node tools/audit/world-components.mjs` |
+| [Adaptive crowd replication](docs/architecture/server-pressure.md#adaptive-crowd-replication) | `node tools/audit/adaptive-crowd.mjs` and `node tools/audit/mixed-shard.mjs --groups 22 --seconds 12 --spectator` |
 | [Outbound queues and slow receivers](tools/audit/outbound-pressure.md) | `node tools/audit/outbound-pressure.mjs` |
 | [The Northern Lights over native TCP](docs/game-systems/northern-lights.md) | `node tools/audit/gm-land.mjs --aurora` |
 | [First arrival and movement](docs/architecture/arrival-streaming.md) | `pnpm --dir apps/client exec vitest run arrival-streaming` |

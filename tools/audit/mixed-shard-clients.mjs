@@ -126,7 +126,7 @@ export class Participant {
     }
   }
   async openTcp(port, game = false) {
-    const socket = net.connect({ host: '127.0.0.1', port });
+    const socket = net.connect({ host: this.host, port });
     this.socket = socket;
     socket.setNoDelay(true);
     const decoder = game && new UOHuffmanStreamDecoder();
@@ -189,7 +189,7 @@ export class Participant {
       }
       return true;
     });
-    await client.connect(`ws://127.0.0.1:${port}/game`, { bridge: !enhanced });
+    await client.connect(`ws://${this.host === '::1' ? '[::1]' : this.host}:${port}/game`, { bridge: !enhanced });
     client.ws.addEventListener(
       'close',
       (event) => {
@@ -207,7 +207,9 @@ export class Participant {
     client.setServerHuffman(true);
     this.send = (packet) => client.send(packet);
   }
-  async enter({ port, tcpPort }, reconnect, probe = false) {
+  async enter({ port, tcpPort, host = '127.0.0.1' }, reconnect, probe = false) {
+    assert.ok(host === '127.0.0.1' || host === '::1');
+    this.host = host;
     const { transport, username, password, name } = this.identity;
     const tcp = transport === 'tcp',
       enhanced = transport === 'nodeuo';
@@ -222,8 +224,12 @@ export class Participant {
       entry.ms[entry.phase] = Math.max(0, at - sent);
     };
     try {
-      if (tcp) await this.openTcp(tcpPort);
-      else await this.openWeb(port, enhanced);
+      const pending = tcp ? this.openTcp(tcpPort) : this.openWeb(port, enhanced);
+      entry.ms.launch = performance.now() - started;
+      await pending;
+      // A fallback to classic is useful in game, but cannot satisfy an
+      // enhanced workload. Fail here instead of waiting for a world offer.
+      if (enhanced && !this.client.nodeUOJsonTransport) throw Error('Missing NodeUO WebSocket upgrade');
       end();
       begin('account0xA8');
       this.send(buildLoginSeed());
@@ -303,6 +309,7 @@ export class Participant {
     // Keep an identical two-tile patrol after a relog skips a turn.
     const outward = (this.identity.home.x & 7) === 7 ? 6 : 2;
     const direction = this.x === this.identity.home.x ? outward : outward === 2 ? 6 : 2;
+    this.onMoveIssued?.(direction, i);
     this.send(buildMovementReq(direction, seq));
     const ping = await this.take(0x73);
     assert.equal(ping.packet[1], seq);
@@ -386,7 +393,8 @@ export class Participant {
     this.delivery.clear();
     this.send(buildBuyRequest(prices.vendor, [{ serial: line.serial, amount: 1 }]));
     const received = await waitFor(() => this.delivery.get(line.itemId), 'purchased item', 5000);
-    return { durationMs: performance.now() - start, serial: received.serial, itemId: line.itemId };
+    return { durationMs: performance.now() - start, serial: received.serial, itemId: line.itemId,
+      vendorSerial: prices.vendor };
   }
   async magicArrow(serial, trace = {}) {
     this.received.delete(0x6c);

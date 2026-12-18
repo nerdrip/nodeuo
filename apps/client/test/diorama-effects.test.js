@@ -96,6 +96,40 @@ describe('First person combat feedback', () => {
     expect(reduced.light[3]).toBe(0);
     fx.dispose();
   });
+  it('retains the player cast and incoming missile when other spells overflow the queue', () => {
+    const { fx, handlers, origin } = setup();
+    const cast = handlers.get('fx:graphic');
+    cast({ type: 0, graphic: 0x36bd, sourceSerial: 1, targetSerial: 2 });
+    cast({ type: 0, graphic: 0x374a, sourceSerial: 2, targetSerial: 1 });
+    for (let i = 0; i < 30; i++) {
+      cast({ type: 0, graphic: 0x37cc, sourceSerial: 2, tx: 500 + i % 8, ty: 497, tz: 7 });
+    }
+    const now = performance.now() + 124;
+    const frame = fx.frame(origin, now);
+    const cores = [];
+    for (let i = 0; i < frame.data.length; i += 8)
+      if (frame.data[i + 6] < 0) cores.push(frame.data[i + 3]);
+    expect(cores).toHaveLength(22);
+    expect(cores).toContain(1);
+    expect(cores).toContain(Math.fround(0.53));
+    expect(fx.frame(origin, now, true).data).toHaveLength(22 * 8);
+    expect(fx.frame(origin, now + 3000).data).toHaveLength(0);
+    fx.dispose();
+  });
+  it('only replaces player effects with newer player effects when all slots are occupied', () => {
+    const { fx, handlers, origin } = setup();
+    const cast = handlers.get('fx:graphic');
+    for (let i = 0; i < 22; i++)
+      cast({ type: 0, graphic: 0x36bd, sourceSerial: 1, targetSerial: 2 });
+    cast({ type: 0, graphic: 0x37cc, sourceSerial: 2, tx: 500, ty: 497, tz: 7 });
+    cast({ type: 0, graphic: 0x374a, sourceSerial: 2, targetSerial: 1 });
+    const { data } = fx.frame(origin, performance.now() + 100, true);
+    const red = data.filter((_, i) => i % 8 === 3);
+    expect(red).toHaveLength(22);
+    expect(red.filter(r => r === 1)).toHaveLength(21);
+    expect(red).toContain(Math.fround(0.53));
+    fx.dispose();
+  });
   it('shades the house footprint and avoids darkening the whole field', () => {
     const field = contactField({ houses: [{ boat: false, w: 7, d: 7, x: 0, z: 0 }], objects: [] });
     expect(field.length).toBe(256 * 256);

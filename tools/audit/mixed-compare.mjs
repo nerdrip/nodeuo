@@ -38,6 +38,12 @@ else {
       'Medians of ' + result.pairs + ' pairs. A majority of threshold breaches flags a regression.',
     );
   console.table(result.runs);
+  if (result.matched) {
+    console.log('Same call counts per callback during spectator patrol');
+    console.table(result.matched.map(({ label, ai, scripts }) => ({
+      label, ai: ai.calls, aiMeanMs: fmt(ai.meanMs), scripts: scripts.calls, scriptMeanMs: fmt(scripts.meanMs),
+    })));
+  }
   console.table(
     result.rows.map((row) => ({
       metric: row.name,

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fittedPaperdollTexture, loadOriginalMobileFitCycles, originalMobileFit, originalPaperdollFit,
-  originalPaperdollFitKey, originalSupplementalMobileFit, originalsFitDescriptor } from '../src/assets/originals-wearable-fit.js';
+  originalPaperdollFitKey, originalSupplementalMobileFit, originalsFitDescriptor, PENDING_FIT } from '../src/assets/originals-wearable-fit.js';
 import { validOriginalsMountedRider } from '../src/assets/originals-fit-action-equipment.js';
 import { validOriginalsFitItemOverrides } from '../src/assets/originals-fit-item-overrides.js';
 import { equipmentPaperdollGump } from '../src/assets/equipment-art.js';
@@ -55,6 +55,54 @@ async function manifestReady(manager, ...wearers) {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('Originals per-wearer composition', () => {
+  it('queues the current complete gait phase first and never mixes it with a pending layer', async () => {
+    const fit = originalFit(400);
+    for (const [body, frames] of Object.entries(fit.frames)) {
+      frames[1] = { 0: [...frames[4][0], image(body, 'walk-c'), image(body, 'walk-d')] };
+    }
+    const { manager, fetch } = fixture({ fits: [fit] });
+    const jobs = [];
+    manager._decodePool.run = (key, task, { priority }) => new Promise(resolve => {
+      jobs.push({ key, priority, finish: async () => resolve(await task()) });
+    });
+    const draw = (frame, moving = true) => originalMobileFit(manager, 400, 1, 0, frame, 4,
+      [{ layer: 20, body: 468, action: 1 }], false, descriptor(400), false, moving);
+    expect(draw(1)).toBeNull();
+    await manifestReady(manager, 400);
+    expect(draw(1)).toBe(PENDING_FIT);
+    expect(jobs.map(j => j.priority)).toEqual([0, 0, 2, 2, 1, 1, 2, 2]);
+    await jobs[0].finish();
+    expect(draw(1)).toBe(PENDING_FIT);
+    await jobs[1].finish();
+    expect(draw(1).body.texture._uoGfxV2File).toContain('body-b');
+    expect(draw(1).layers.get(20).texture._uoGfxV2File).toContain('cloak-b');
+    const waiting = draw(0);
+    expect(waiting.phase).toBe(1);
+    expect(waiting.body.texture._uoGfxV2File).toContain('body-b');
+    expect(waiting.layers.get(20).texture._uoGfxV2File).toContain('cloak-b');
+    expect(draw(1, false)).toBeNull();
+    await Promise.all(jobs.slice(2).map(j => j.finish()));
+    await Promise.all(manager._originalWearableTextureLoads.values());
+    expect(draw(0).layers.get(20).texture._uoGfxV2File).toContain('cloak-a');
+    expect(draw(0).phase).toBe(0);
+    expect(jobs).toHaveLength(8);
+    expect(fetch).toHaveBeenCalledTimes(9);
+  });
+
+  it('falls back to ordinary movement layers if a fitted image fails or the item is unknown', async () => {
+    const fit = originalFit(400);
+    for (const frames of Object.values(fit.frames)) frames[1] = frames[4];
+    const { manager } = fixture({ fits: [fit], missing: ['400-cloak-b'] });
+    const draw = body => originalMobileFit(manager, 400, 1, 0, 0, 2,
+      [{ layer: 20, body, action: 1 }], false, descriptor(400), false, true);
+    expect(draw(468)).toBeNull();
+    await manifestReady(manager, 400);
+    expect(draw(500)).toBeNull();
+    expect(draw(468)).toBe(PENDING_FIT);
+    await Promise.all(manager._originalWearableTextureLoads.values());
+    expect(draw(468)).toBeNull();
+  });
+
   it('resolves both Fur Boots ground facings to their installed paperdoll family', () => {
     const assets = {
       tiledata: { statics: { 8967: { animId: 482 }, 8968: { animId: 482 } } },

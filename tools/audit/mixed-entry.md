@@ -8,6 +8,8 @@ pnpm --dir apps/server exec vitest run async-login login-phases native-client-lo
 node tools/audit/performance-lab-browser.mjs
 ```
 
+The default listener uses IPv4 loopback. Add `--ipv6` to bind the disposable TCP, WebSocket and shutdown traffic to `::1` on hosts with IPv6. This also applies to patrol and slow-client scenarios. The option does not change deployed listeners or permit a remote address. The comparator rejects mixed address families in one series.
+
 Each group contributes one native TCP client, one classic WebSocket client and one WebSocket client negotiating NodeUO. The command creates characters once, then reconnects every participant four times on the same disposable loopback shard. This produces five waves of 27 entries. Each previous wave must disconnect on the server before the next starts. The harness checks the character and serial, sends a first ping and verifies the number of active transports and negotiated game sessions on the server. It never connects to a configured player shard. Do not mix this mode with movement, siege or save flags.
 
 ## Choosing the authentication queue size
@@ -26,10 +28,10 @@ node tools/audit/mixed-shard.mjs --groups 12 --login-waves 1 --max-waiting 48 --
 
 Open `artifacts/audit/mixed-runs/entry-a.json`. For each wave `entries[].transports` contains attempt counts, errors and per-phase percentiles in milliseconds. Errors contain the affected phase, a fixed category, elapsed time and a numeric WebSocket close code when available. They omit player names, credentials, addresses, payloads and server-provided close reasons.
 
-- `open` covers opening the first socket. `account0xA8` runs from sending the login seed and account request to receiving the server list. `relay0x8C` covers selecting the server. TCP then opens a second connection, recorded as `gameSocket`.
+- `launch` measures synchronous setup of the first connection in the driver. It is included in `open`, which also covers waiting for the socket to open. An enhanced client falling back to Classic fails the probe immediately with `upgrade-missing`. `account0xA8` runs from sending the login seed and account request to receiving the server list. `relay0x8C` covers selecting the server. TCP then opens a second connection, recorded as `gameSocket`.
 - `roster0xA9` covers game login. `character0x1B` ends at character confirmation. `world0x55` measures the time from confirmation to the end of startup packets. `negotiationWait` is additional time after 0x55 until the enhanced client accepts the world offer. The earlier, empty character selection offer does not count.
 - `firstPing` verifies a usable game connection. `total` includes polling and scheduling on the generator. Each percentile describes its own set of replies. With nine clients per transport, p95 is that wave's largest observation.
-- `driver.maxLagMs` records the worst delay of a 20 ms timer in the client process. A stalled driver can miss a packet deadline even if the server admitted and authenticated every connection. Check socket opening times and the server's own `server.phases`, `server.auth` and `server.admission` counters before attributing a timeout to the shard. A closed socket, an explicit refusal and a missed packet deadline are distinct. Packet deadlines remain 15 seconds.
+- `driver.maxLagMs` records the worst delay of a 20 ms timer in the client process. When the delay exceeds 100 ms, `driver.worst` records the wall time of that interval, process CPU time across threads, and active and idle time of the driver event loop. These clocks are independent of authentication and cannot identify an OS component. A stalled driver can miss a packet deadline even if the server admitted and authenticated every connection. Check socket opening times and the server's own `server.phases`, `server.auth` and `server.admission` counters before attributing a timeout to the shard. A closed socket, an explicit refusal and a missed packet deadline are distinct. Packet deadlines remain 15 seconds.
 
 ## Administrator view
 

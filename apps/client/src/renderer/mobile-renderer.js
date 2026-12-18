@@ -41,7 +41,7 @@ import { CombatPreparation } from './combat-preparation.js';
 import { CreatureEncounters } from './creature-encounters.js';
 import { mountInfoForItem } from '../shared/mount-data.js';
 import { originalTribalPaintReferenceBody } from '../assets/originals-creature-animations.js';
-import { originalMobileFit, originalSupplementalMobileFit, originalsFitDescriptor, warmOriginalWearableFit } from '../assets/originals-wearable-fit.js';
+import { originalMobileFit, originalSupplementalMobileFit, originalsFitDescriptor, PENDING_FIT, warmOriginalWearableFit } from '../assets/originals-wearable-fit.js';
 import { GARGOYLE_FLIGHT_FRAME_COUNT, originalsGargoyleFlightAction } from '../assets/originals-fit-supplemental-actions.js';
 import { pickLayerOrder, worldLayerOrder, isLayerCovered } from './mobile-layer-order.js';
 import { LAYER_BACKPACK, LAYER_MOUNT, LAYER_HAIR, LAYER_HELM, LAYER_ROBE, isHeadCoveredByRobe } from '../shared/layers.js';
@@ -129,6 +129,8 @@ class MobileSprite {
       staticFrame: opts.staticFrame,
       priority: opts.priority ?? ANIMATION_PRIORITY.Server,
       holdLastFrame: opts.holdLastFrame,
+      preserveOpening: this.serial === world.player?.serial && canRenderWearables(world.player.body) && assets.graphicsVersion === 'classic'
+        && action >= 9 && action <= 19 && CLASSIC_COMBAT_BANK[action] != null,
     });
   }
 
@@ -498,7 +500,7 @@ class MobileSprite {
       else if (b < 200) dy = 2;
       mob.sitPoseOffsetY = dy;
     } else {
-      this._anim.tick(dt);
+      this._anim.tick(dt, now);
       if (mob.sitPoseOffsetY) mob.sitPoseOffsetY = 0;
     }
 
@@ -512,8 +514,18 @@ class MobileSprite {
     if (entering) encounters?.entered(mob, this._anim, resolved);
     const supplemental = originals && !riding
       ? originalsGargoyleFlightAction(renderBody, this._anim.action, this._anim.isFlying, this._anim.inWarMode) : null;
-    const fitted = wearsGear && (resolved || supplemental !== null) && !sitting
-      ? this._resolveOriginalWearableFit(mob, renderBody, supplemental, tribalPaint ? paintReference : undefined) : null;
+    // A dressed pedestrian with a known fit should not request a second
+    // full wardrobe just because the next facing's PNGs haven't arrived.
+    const sameOutfit = this._equipRevision === mob._equipmentRevision && this._drawnBody === renderBody;
+    const gait = originals && wearsGear && sameOutfit && this._readyLayers && this._sprite?.visible
+      && this._drawnPack === 'originals' && !riding && !this._drawnRiding && !tribalPaint && supplemental === null
+      && (this._anim.action === Action.Walk || this._anim.action === Action.Run);
+    // Give up after three ordinary walk intervals if the fit stalls.
+    const preferFit = gait && (this._waitStarted == null || now - this._waitStarted < 1200);
+    const choice = wearsGear && (resolved || supplemental !== null) && !sitting
+      ? this._resolveOriginalWearableFit(mob, renderBody, supplemental, tribalPaint ? paintReference : undefined, preferFit) : null;
+    const pendingFit = choice === PENDING_FIT;
+    const fitted = pendingFit ? null : choice;
     if (!fitted) this._resolvedFit = null;
     if (fitted && supplemental !== null) {
       this._anim._frameCount = GARGOYLE_FLIGHT_FRAME_COUNT;
@@ -523,26 +535,34 @@ class MobileSprite {
     if (fitted && (!resolved || !tribalPaint)) {
       resolved = { texture: fitted.body.texture, meta: fitted.body, mirror: this._anim.mirror };
     }
-    let awaitingPose = false;
-    if (resolved && wearsGear && mob.equipment?.size && !mob.isDead) {
-      const sameOutfit = this._equipRevision === mob._equipmentRevision && this._drawnBody === renderBody;
+    let awaitingPose = pendingFit;
+    if (pendingFit) this._waitStarted ??= now;
+    else if (resolved && wearsGear && mob.equipment?.size && !mob.isDead) {
       const changedGroup = this._equipGroup !== this._anim._currentGroupId;
       // A resident body strip can beat the clothing PNGs. Keep the last
       // dressed pose briefly, without stopping the server animation clock.
-      const transition = changedGroup && sameOutfit && this._readyLayers && this._sprite?.visible
+      const classicTransition = changedGroup && sameOutfit && this._readyLayers && this._sprite?.visible
         && assets.graphicsVersion === 'classic' && this._drawnPack === 'classic'
         && this._drawnRiding === riding && (!riding || this._drawnMount === mountBody)
         && (CLASSIC_COMBAT_BANK[this._anim._currentGroupId] != null
           || (this._anim.action === Action.Fidget && this._anim._priority === ANIMATION_PRIORITY.Fidget));
       const arrival = !this._sprite || (riding && sameOutfit && this._mountSprite && this._drawnMount === mountBody
         && (this._mountDir !== (mob.direction & 7) || changedGroup));
+      const transition = classicTransition || (gait && !fitted && (changedGroup || this._equipDirection !== this._anim.direction
+        || this._equipMirror !== this._anim.mirror || !!this._originalWearableFit));
       awaitingPose = (transition || (arrival && profile.get('video.enhanced2D') === true))
         && this._posePending(mob, mountBody, fitted, now, frames, transition);
     }
     if (awaitingPose) resolved = null;
     if (!resolved) {
-      this._handleColdPose(mob, renderBody, wearsGear, riding ? mountBody : 0, frames);
+      if (!awaitingPose && this._anim._opening) this._anim.holdOpening(now);
+      const waitingForBody = preferFit && !awaitingPose && (this._originalWearableFit
+        || originalsFitDescriptor(assets, assets.mobileRenderBody(renderBody), mob.equipment));
+      if (!pendingFit && !waitingForBody) {
+        this._handleColdPose(mob, renderBody, wearsGear, riding ? mountBody : 0, frames);
+      }
     } else {
+      if (this._anim._opening) this._anim.presentOpening();
       this._warmingPose = null;
       this._waitStarted = null;
       this._drawnBody = renderBody;
@@ -822,7 +842,8 @@ class MobileSprite {
     const elapsed = now - this._waitStarted;
     if (!transition && elapsed >= 64) return false;
     const streamingOnly = transition && action !== Action.Fidget && elapsed >= 100;
-    if (streamingOnly && !this._anim._oneShot && !(action === Action.Idle && mob.warMode)) return false;
+    const moving = assets.graphicsVersion === 'originals' && (action === Action.Walk || action === Action.Run);
+    if (streamingOnly && !moving && !this._anim._oneShot && !(action === Action.Idle && mob.warMode)) return false;
     if (mountBody && !transition) {
       const group = resolveRenderableGroup(mountBody, action, { run: action === Action.Run }, direction);
       if (!frames.read(mountBody, group, direction, frame)?.texture) return true;
@@ -833,11 +854,16 @@ class MobileSprite {
       if (transition && !(this._readyLayers & ~this._coveredLayers & (1 << layer))) continue;
       const { animBody } = assets.resolveEquipAnim(mob.body, item.itemId, item.hue);
       if (!animBody) continue;
-      if (streamingOnly) {
+      let loading = false;
+      if (streamingOnly || this._anim._opening) {
         const context = assets.equipmentArtContext?.(animBody, mob.body, item.itemId) ?? mob.body;
-        if (!assets.isMobileCycleLoading(animBody, this._anim._currentGroupId, direction, context)) continue;
+        loading = assets.isMobileCycleLoading(animBody, this._anim._currentGroupId, direction, context);
+        if (streamingOnly && !loading) continue;
       }
-      if (this._equipmentFrame(mob, item, animBody, frames) === PENDING_LAYER) return true;
+      if (this._equipmentFrame(mob, item, animBody, frames) === PENDING_LAYER) {
+        if (loading && this._anim._opening) this._anim.holdOpening(now);
+        return true;
+      }
     }
     return false;
   }
@@ -976,7 +1002,7 @@ class MobileSprite {
   /** Mount one Pixi Sprite per equipped layer (idempotent). Each sprite
    *  rides on top of the base body sprite; the renderer ticks them
    *  every frame so action/dir/frame stay synced. */
-  _resolveOriginalWearableFit(mob, renderBody, supplemental = null, paintReference) {
+  _resolveOriginalWearableFit(mob, renderBody, supplemental = null, paintReference, moving = false) {
     if (assets.graphicsVersion !== 'originals') return null;
     const wearer = paintReference ?? assets.mobileRenderBody(renderBody);
     const previous = this._resolvedFit;
@@ -1008,7 +1034,8 @@ class MobileSprite {
     const result = supplemental !== null
       ? originalSupplementalMobileFit(assets, wearer, supplemental, this._anim.direction, this._anim.frame, equipment, file)
       : originalMobileFit(assets, wearer, this._anim.currentGroupId(renderBody), this._anim.direction,
-        this._anim.frame, this._anim._frameCount, equipment, false, file, this._anim.isMounted);
+        this._anim.frame, this._anim._frameCount, equipment, false, file, this._anim.isMounted, moving);
+    if (result === PENDING_FIT) return result;
     this._resolvedFit = result ? {
       result, index: assets._originalArt, wearer, renderBody, paint: paintReference, supplemental,
       group: this._anim._currentGroupId, action: this._anim.action,
@@ -1037,6 +1064,7 @@ class MobileSprite {
     if (!equipment?.size && !this._equipSprites.size) return;
     const fit = fitted?.fit ?? null;
     const group = (fitted ? supplemental : null) ?? this._anim._currentGroupId;
+    const displayedFrame = fitted?.phase ?? this._anim.frame;
     const direction = this._anim.direction;
     const outfitChanged = this._equipRevision !== mob._equipmentRevision || this._wearer !== renderBody
       || this._originalWearableFit !== fit;
@@ -1050,7 +1078,7 @@ class MobileSprite {
     if (!outfitChanged && !poseChanged && this._outfitComplete && equipment?.size
         && this._equipArt === assets.mobileRevision && this._equipAtlas === assets.mobilesAtlas
         && this._equipHueTable === assets.huesTexture && this._equipTiles === assets.tiledata
-        && this._equipFrame === this._anim.frame && this._equipCount === this._anim._frameCount
+        && this._equipFrame === displayedFrame && this._equipCount === this._anim._frameCount
         && this._equipLift === riderY && this._equipSize === equipment.size) {
       let valid = true;
       for (const [layer, sp] of this._equipSprites) {
@@ -1069,7 +1097,7 @@ class MobileSprite {
     this._equipHueTable = assets.huesTexture;
     this._equipTiles = assets.tiledata;
     this._equipCount = this._anim._frameCount;
-    this._equipFrame = this._anim.frame;
+    this._equipFrame = displayedFrame;
     this._equipLift = riderY;
     this._equipSize = equipment?.size;
     this._equipRevision = mob._equipmentRevision;

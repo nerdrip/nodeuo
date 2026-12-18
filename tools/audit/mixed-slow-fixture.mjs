@@ -13,7 +13,7 @@ export function slowFixture(peers) {
   const dir = process.env.UO_SAVE_DIR;
   assert.ok(
     process.send &&
-      process.env.UO_HOST === '127.0.0.1' &&
+      ['127.0.0.1', '::1'].includes(process.env.UO_HOST) &&
       dirname(resolve(dir)) === resolve(tmpdir()) &&
       basename(dir).startsWith('nodeuo-mixed-shard-'),
   );

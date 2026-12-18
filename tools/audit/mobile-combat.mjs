@@ -3,7 +3,7 @@ import { playerAnimation } from '../../packages/protocol/src/index.js';
 
 // Keep the clock, equipment, loader and renderer untouched. Only the
 // incoming packet is synthetic. Observe the sprites mounted by the game.
-async function observe({ group, packet }) {
+export async function observe({ group, packet }) {
   const { world, gc, net } = window.__uo;
   const { assets } = await import('/src/assets/asset-manager.js');
   const { WORN_LAYERS } = await import('/src/shared/layers.js');
@@ -45,67 +45,70 @@ async function observe({ group, packet }) {
   const cached = new Set([...assets._mobileTextures.values()].map(value => value.texture.uid));
   const frames = new Set(), dressedFrames = new Set();
   const idlePages = tracks.map(track => sprite(track).texture._uoAtlasPageKey);
-  let firstBodyMs, firstDressedMs;
-  let samples = 0, waiting = 0, bodyGaps = 0, layerGaps = 0, outOfSync = 0;
-  const start = performance.now();
-  net._dispatch(Uint8Array.from(packet));
-  if (anim.action !== group) throw Error('Animation packet ignored for group ' + group);
-  while (performance.now() - start < 5000) {
-    await next();
-    if (anim.action !== group) break;
-    const elapsed = performance.now() - start;
-    const rendered = anim._currentGroupId === group && anim._currentTex === actor._sprite?.texture
-      && live(actor._sprite);
-    // An intact standing pose held during a cold load is visible but is
-    // not an attack. Check the first non-combat pose separately below.
-    let complete = true;
-    for (const track of tracks) {
-      const sp = sprite(track);
-      if (!live(sp)) {
-        track.missing++;
-        if (track.layer) complete = false;
-        else bodyGaps++;
+  return async function play() {
+    let firstBodyMs, firstDressedMs;
+    let samples = 0, waiting = 0, bodyGaps = 0, layerGaps = 0, outOfSync = 0;
+    const start = performance.now();
+    net._dispatch(Uint8Array.from(packet));
+    if (anim.action !== group) throw Error('Animation packet ignored for group ' + group);
+    while (performance.now() - start < 5000) {
+      await next();
+      if (anim.action !== group) break;
+      const elapsed = performance.now() - start;
+      const rendered = anim._currentGroupId === group && anim._currentTex === actor._sprite?.texture
+        && live(actor._sprite);
+      // An intact standing pose held during a cold load is visible but is
+      // not an attack. Check the first non-combat pose separately below.
+      let complete = true;
+      for (const track of tracks) {
+        const sp = sprite(track);
+        if (!live(sp)) {
+          track.missing++;
+          if (track.layer) complete = false;
+          else bodyGaps++;
+          continue;
+        }
+        if (!rendered) continue;
+        const tex = sp.texture;
+        const key = tex._uoAtlasPageKey;
+        const info = assets._atlasPageTelemetry.get(key);
+        if (!info || assets._atlasPages.get(key)?.source !== tex.source) throw Error('Untracked Classic frame ' + key);
+        const type = info.url?.startsWith('/assets/classic-poses/') ? 'compact' : info.compact ? 'strip' : 'native';
+        track[type]++;
+        track.pages.add(key);
+        if (!track.frames.size) track.firstCached = cached.has(tex.uid);
+        if (!track.frames.has(tex.uid) && cached.has(tex.uid)) track.cachedFrames++;
+        track.frames.add(tex.uid);
+      }
+      if (!complete) layerGaps++;
+      samples++;
+      if (!rendered) {
+        waiting++;
         continue;
       }
-      if (!rendered) continue;
-      const tex = sp.texture;
-      const key = tex._uoAtlasPageKey;
-      const info = assets._atlasPageTelemetry.get(key);
-      if (!info || assets._atlasPages.get(key)?.source !== tex.source) throw Error('Untracked Classic frame ' + key);
-      const type = info.url?.startsWith('/assets/classic-poses/') ? 'compact' : info.compact ? 'strip' : 'native';
-      track[type]++;
-      track.pages.add(key);
-      if (!track.frames.size) track.firstCached = cached.has(tex.uid);
-      if (!track.frames.has(tex.uid) && cached.has(tex.uid)) track.cachedFrames++;
-      track.frames.add(tex.uid);
+      firstBodyMs ??= elapsed;
+      frames.add(anim.frame);
+      if (actor._equipGroup !== group || actor._equipFrame !== anim.frame) outOfSync++;
+      else if (complete) {
+        firstDressedMs ??= elapsed;
+        dressedFrames.add(anim.frame);
+      }
     }
-    if (!complete) layerGaps++;
-    samples++;
-    if (!rendered) {
-      waiting++;
-      continue;
-    }
-    firstBodyMs ??= elapsed;
-    frames.add(anim.frame);
-    if (actor._equipGroup !== group || actor._equipFrame !== anim.frame) outOfSync++;
-    else if (complete) {
-      firstDressedMs ??= elapsed;
-      dressedFrames.add(anim.frame);
-    }
-  }
-  const ms = value => Number.isFinite(value) ? +value.toFixed(2) : null;
-  const handoff = {
-    action: anim.action, group: anim._currentGroupId, frame: anim.frame,
-    missing: tracks.filter(track => !live(sprite(track))).map(track => track.layer),
-    evicted: [...new Set(idlePages)].filter(key => !assets._atlasPages.has(key)),
-  };
-  return {
-    body: player.body, direction: anim.direction, group, samples, waiting, bodyGaps, layerGaps, outOfSync,
-    ended: anim.action !== group, firstFrame: frames.values().next().value ?? null,
-    firstBodyMs: ms(firstBodyMs), firstDressedMs: ms(firstDressedMs),
-    frames: [...frames], dressedFrames: [...dressedFrames], handoff,
-    tracks: tracks.map(track => ({ ...track, frames: track.frames.size, pages: [...track.pages],
-      residentBefore: [...track.pages].filter(key => pages.has(key)) })),
+    const ms = value => Number.isFinite(value) ? +value.toFixed(2) : null;
+    const handoff = {
+      action: anim.action, group: anim._currentGroupId, frame: anim.frame,
+      missing: tracks.filter(track => !live(sprite(track))).map(track => track.layer),
+      evicted: [...new Set(idlePages)].filter(key => !assets._atlasPages.has(key)),
+    };
+    return {
+      body: player.body, direction: anim.direction, group, samples, waiting, bodyGaps, layerGaps, outOfSync,
+      ended: anim.action !== group, firstFrame: frames.values().next().value ?? null,
+      firstBodyMs: ms(firstBodyMs), firstDressedMs: ms(firstDressedMs), endedMs: ms(performance.now() - start),
+      firstDressedFrame: dressedFrames.values().next().value ?? null,
+      frames: [...frames], dressedFrames: [...dressedFrames], handoff,
+      tracks: tracks.map(track => ({ ...track, frames: track.frames.size, pages: [...track.pages],
+        residentBefore: [...track.pages].filter(key => pages.has(key)) })),
+    };
   };
 }
 
@@ -129,7 +132,13 @@ export async function mobileCombat(page, report, prediction = false) {
     if (prediction && group !== 20) await cue(group === 16);
     const packet = [...playerAnimation({ serial, action: group, frameCount })];
     for (const pass of prediction ? ['predicted'] : ['first', 'repeat']) {
-      const row = { action, pass, frameCount, ...await page.evaluate(observe, { group, packet }) };
+      const pose = await page.evaluateHandle(observe, { group, packet });
+      let row;
+      try {
+        row = { action, pass, frameCount, ...await pose.evaluate(play => play()) };
+      } finally {
+        await pose.dispose();
+      }
       actions.push(row);
       const { tracks, ...summary } = row;
       const sums = keys => Object.fromEntries(keys.map(key => [key, tracks.reduce((n, track) => n + track[key], 0)]));

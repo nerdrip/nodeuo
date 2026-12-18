@@ -29,6 +29,9 @@ export const clientPerfStats = {
   renderMs: 0,
   cpuFrameMs: 0,
   tickMs: 0,
+  uiWindowsMs: 0,
+  uiHudMs: 0,
+  uiTickMs: 0,
   renderScale: 1,
   maxEventLoopLagMs: 0,
   longTaskThresholdMs: LONG_TASK_THRESHOLD_MS,
@@ -460,6 +463,8 @@ export class GameController {
     // Frame heartbeat for managers/UI that need a per-frame timer (e.g.
     // delayedClickManager firing single-clicks after the DC window expires).
     bus.emit('frame:tick', now);
+    // Login, a scene switch or a missing player can skip the in-game UI.
+    clientPerfStats.uiWindowsMs = clientPerfStats.uiHudMs = clientPerfStats.uiTickMs = 0;
     const updateStart = performance.now();
     this.scene?.update(Time.delta, now);
     const drawStart = performance.now();

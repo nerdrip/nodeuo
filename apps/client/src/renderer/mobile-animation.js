@@ -382,6 +382,9 @@ const ACTION_FPS = {
   die2:      6,
 };
 const DEFAULT_FPS = 8;
+// A late first swing can still fit its whole sequence into the remaining
+// time. Below 40 ms per pose, join the current frame instead.
+const MIN_OPENING_FRAME_SECONDS = 0.04;
 const CLASSIC_CHARACTER_FRAME_SECONDS = 0.080;
 
 export function animationFacing(uoDir) {
@@ -413,6 +416,7 @@ export class MobileAnimation {
     this._repeatRemaining = 0;
     this._playReverse = false;
     this._staticFrame = null;
+    this._opening = null;
     /** cached texture for the current frame */
     this._currentTex = null;
     /** cached cx/cy for the current frame (foot-on-tile anchor in src px) */
@@ -482,6 +486,7 @@ export class MobileAnimation {
     this._customDelayMs = 0;
     this._playReverse = false;
     this._staticFrame = null;
+    this._opening = null;
     this._currentTex = null;
     this._frameCount = 0;
     this._queueWarm();
@@ -535,6 +540,7 @@ export class MobileAnimation {
     staticFrame = null,
     priority = ANIMATION_PRIORITY.Locomotion,
     holdLastFrame = false,
+    preserveOpening = false,
   } = {}) {
     const nextPriority = Number.isFinite(priority) ? priority : ANIMATION_PRIORITY.Locomotion;
     // Real movement cancels a resting fidget or a fixed server pose. A fixed
@@ -582,6 +588,8 @@ export class MobileAnimation {
     this._playReverse = !!reverse;
     this._customDelayMs = (delay && delay > 0) ? (delay | 0) : 0;
     this._staticFrame = Number.isFinite(staticFrame) ? Math.max(0, staticFrame | 0) : null;
+    this._opening = preserveOpening && oneShot && this._frameCountOverride >= 2 && this._repeatRemaining <= 1
+      && !reverse && !holdLastFrame && !this._customDelayMs && this._staticFrame == null ? { start: null } : null;
     if (this._staticFrame != null) {
       this.frame = this._staticFrame;
       this._frameAt = 0;
@@ -618,8 +626,22 @@ export class MobileAnimation {
     this._frameAt = rider._frameAt;
   }
 
+  // Only for the first unseen frame of a standard local attack or cast.
+  // Scripted timings, repeated actions and fixed poses retain their clocks.
+  holdOpening(now) {
+    if (!this.frame) this._opening.start ??= now - this._frameAt * 1000;
+  }
+
+  presentOpening() {
+    if (this._opening.start != null && this._frameAt > 1 / DEFAULT_FPS - MIN_OPENING_FRAME_SECONDS) {
+      this._customDelayMs = 1000 * (1 / DEFAULT_FPS - this._frameAt / this._frameCountOverride);
+      this._frameAt = 0;
+    }
+    this._opening = null;
+  }
+
   /** Advance the frame timer. */
-  tick(dt) {
+  tick(dt, now) {
     if (this._staticFrame != null) {
       this.frame = this._staticFrame;
       this._frameAt = 0;
@@ -630,6 +652,7 @@ export class MobileAnimation {
     // Idle frame. Without this, frozen mobs still played the Walk
     // latch and Fidget cycle as if unaffected.
     if (this.frozen) {
+      this._opening = null;
       if (this.frame !== 0) this._currentTex = null;
       this.frame = 0;
       this._frameAt = 0;
@@ -639,7 +662,20 @@ export class MobileAnimation {
       MAX_ANIMATION_DELTA_SECONDS,
       Math.max(0, Number.isFinite(dt) ? dt : 0),
     );
-    this._frameAt += safeDt;
+    if (this._opening?.start != null) {
+      const elapsed = Math.max(0, ((now ?? performance.now()) - this._opening.start) / 1000);
+      const count = this._frameCountOverride;
+      if (elapsed <= count * (1 / DEFAULT_FPS - MIN_OPENING_FRAME_SECONDS)) {
+        this._frameAt = elapsed;
+        return;
+      }
+      // The window closed, possibly after a suspended tab. Join in progress
+      // or complete this action on this tick without replaying unseen frames.
+      this._opening = null;
+      this.frame = Math.min(count - 1, Math.floor(elapsed * DEFAULT_FPS));
+      this._frameAt = Math.min(elapsed, count / DEFAULT_FPS) - this.frame / DEFAULT_FPS;
+      this._currentTex = null;
+    } else this._frameAt += safeDt;
     // Custom-anim delay override (0x6E / 0xE2 per-frame ms). Falls back
     // to the per-action FPS table when none was supplied.
     const isLocomotion = this.action === Action.Walk || this.action === Action.Run;
@@ -685,6 +721,7 @@ export class MobileAnimation {
             break;
           }
           this.action = Action.Idle;
+          this._opening = null;
           this._oneShot = false;
           this._priority = ANIMATION_PRIORITY.Locomotion;
           this._holdLastFrame = false;

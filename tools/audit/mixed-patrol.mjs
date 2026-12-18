@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 export const stepMs = 500;
+const cooldownMs = 410;
+const onTimeMs = 50;
 
 export async function voyage(staff, leg = 0) {
   const at = performance.now();
@@ -84,14 +86,19 @@ export async function patrol(clients, roundCount, metrics, samples, stats, signa
         let lastSent = -Infinity;
         for (let round = 0; round < roundCount && !cancelled; round++) {
           const due = started + offsets[index] + round * stepMs;
-          await sleep(Math.max(0, due - performance.now()));
+          // A slightly late previous move can put the start of this slot
+          // inside the walking cooldown. Use only its on-time margin.
+          // Keep the original deadline, miss counters and independent clocks.
+          const legal = lastSent + cooldownMs;
+          const wake = legal <= due + onTimeMs ? Math.max(due, legal) : due;
+          await sleep(Math.max(0, Math.ceil(wake - performance.now())));
           if (cancelled || signal?.aborted) return;
           const now = performance.now();
-          if (now - due >= stepMs || now - lastSent < 410) {
+          if (now - due >= stepMs || now - lastSent < cooldownMs) {
             missed++;
             continue;
           }
-          if (now - due > 50) late++;
+          if (now - due > onTimeMs) late++;
           lastSent = now;
           await client.step(round);
           if (client.identity.transport === 'tcp' && round % 30 === index % 11) {
@@ -133,6 +140,11 @@ export async function patrol(clients, roundCount, metrics, samples, stats, signa
     lagMs: summary('intervalP99Ms'),
     oldestMs: summary('oldestMs'),
     evictions: difference('evictions'),
+    crowd: {
+      viewers: summary('crowded'),
+      staged: difference('distantStaged'),
+      combined: difference('distantCombined'),
+    },
   };
 }
 

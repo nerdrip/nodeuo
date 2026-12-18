@@ -10,13 +10,14 @@ import {
 } from '../src/net/login-phases.js';
 import { LoginWork } from '../src/net/login-work.js';
 import { Participant } from '../../../tools/audit/mixed-shard-clients.mjs';
-import { summarizeEntry } from '../../../tools/audit/mixed-entry.mjs';
+import { driverClock, summarizeEntry } from '../../../tools/audit/mixed-entry.mjs';
 
 vi.mock('node:timers/promises', () => ({
   setTimeout: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }));
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 function open(connections, transport = 'tcp', admitted = true) {
@@ -154,6 +155,30 @@ describe('login phase diagnostics', () => {
     const late = expect(actor.take(0xa8)).rejects.toThrow('Timed out');
     await vi.advanceTimersByTimeAsync(15010);
     await late;
+  });
+  it('separates a synchronous transport stall from a late poll on a connected peer', async () => {
+    const actor = new Participant({ transport: 'ws' }, {});
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const stop = driverClock();
+    actor.openWeb = async () => {
+      now += 10004;
+      throw new Error('test connection failure');
+    };
+    await expect(actor.enter({}, false)).rejects.toThrow('test connection failure');
+    expect(actor.entry.ms.launch).toBe(10004);
+    expect(actor.entry.failure.phase).toBe('open');
+    expect(stop()).toMatchObject({ over100Ms: 1, maxLagMs: 9984, worst: { wallMs: 10004 } });
+  });
+  it('classifies a failed enhanced upgrade during open, before account login', async () => {
+    const actor = new Participant({ transport: 'nodeuo' }, {});
+    actor.openWeb = async () => {
+      actor.client = { state: 'open', nodeUOJsonTransport: false };
+      actor.send = vi.fn();
+    };
+    await expect(actor.enter({}, false)).rejects.toThrow('Missing NodeUO WebSocket upgrade');
+    expect(actor.send).not.toHaveBeenCalled();
+    expect(actor.entry.failure).toMatchObject({ phase: 'open', type: 'upgrade-missing' });
   });
   it('reports a closed WebSocket before 0xA8 with a safe error category', async () => {
     const actor = new Participant({ transport: 'ws', username: 'private' }, {});

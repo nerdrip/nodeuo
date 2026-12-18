@@ -43,11 +43,52 @@ The inventory index is built during world initialization. Use the item creation,
 
 ### Movement in a crowd
 
-At 24 visible mobiles, Classic keeps up to 32 spectator movement packets in order within a 25 ms window. The first step after an idle period goes out immediately. Another packet, including the player's own movement ACK, drains the group first. This applies only to already visible actors and leaves the existing slow-client policy in place.
+At 24–63 visible mobiles, Classic keeps up to 32 spectator movement packets in order within a 25 ms window. The first step after an idle period goes out immediately. Another packet, including the player's own movement ACK, drains the group first. This applies only to already visible actors and leaves the existing slow-client policy in place.
 
 For the same crowd size, an enhanced client without a subscription gets the protocol default of 30 Hz for position-only deltas. Explicit rates still win. The server keeps the latest coordinates per serial and checks visibility again. Vitals, removals and recovery of an overloaded queue retain their separate scheduling.
 
 Run `node tools/audit/mixed-shard.mjs --groups 16 --seconds 40 --events` to exercise 48 connections, 47 independent walkers, an event actor, a save and a restart. Check `stage.missed`, `stage.late` and per-transport movement tails even after a successful exit. The movement metric measures the actor's round trip. It does not include spectator presentation time.
+
+### Adaptive crowd replication
+
+The count is local to each viewer. From 64 visible mobiles, the server groups position updates for already visible bystanders beyond eight tiles. Self, nearby mobiles, the player's target, combatants, war mode, recently active fighters and the player's pets retain their normal timing. Set `UO_ADAPTIVE_CROWD=0` at startup to use the previous fixed policy.
+
+| Signal | Classic group window | NodeUO background window |
+| --- | ---: | ---: |
+| Healthy | 35 ms | 60 ms |
+| Degraded server, socket at half the soft limit, RTT ≥250 ms or moderate bandwidth pressure | 42 ms | 120 ms |
+| Critical server, socket at 80% of the soft limit, RTT ≥500 ms or high or critical bandwidth pressure | 50 ms | 160 ms |
+
+The strongest signal wins. Classic keeps one ordered group of at most 32 movements. A priority step shortens its deadline to 25 ms from the last write. Another packet drains it first. The existing slow-socket policy still applies above the soft limit.
+
+NodeUO stores serials and the first pending time, then resolves the current position and checks visibility again. At ordinary activity, a normal update can carry distant movement in spare slots. More than two background changes per visible actor in a 250 ms sample trigger full grouping for 250 ms. Repeated inputs never extend the current group deadline. Once due, background work receives a share of each batch even with a one-row subscription. The two queues share the 4,096-position ceiling and one timer. Transport limits, reliable ordering and the negotiated rate can extend actual wait time. Performance lab shows waiting and combined updates for active connections.
+
+A capped world snapshot selects the closest actors first and keeps equipment with its owner. An exceptionally small subscription still includes the player. A wearable follows its owner's area and phase. The server counts only rows accepted by the transport. With 96 characters wearing five items each, a 512-row limit delivers 85 complete outfits including the viewer, or 510 rows. A 576-row limit admits all 96.
+
+#### Reproducing the measurements
+
+Run `node tools/audit/adaptive-crowd.mjs` to compare nine pairs of deterministic, in-memory replays. The observer sees 100 moving actors including a distant combat target. RTT selects a policy without simulating network delay. At 5 Hz with ten nearby movers both modes delivered all 3,000 movements in 178 frames. At 20 Hz the adaptive policy reduced JSON bytes before WebSocket compression by 22–59% across the three pressure levels. Each priority update reached the transport within 34 ms. Final coordinates and revisions matched in all cases.
+
+Use fresh labels for each pair on an idle host. Both commands start disposable loopback shards. One NodeUO observer stands 12 tiles away from 65 walkers using TCP, Classic WebSocket and NodeUO. Each walker takes a step or turns every 500 ms. The observer must receive the matching position and direction before the next request from that actor.
+
+```sh
+node tools/audit/mixed-shard.mjs --groups 22 --seconds 12 --spectator --fixed-crowd --label fixed-01
+node tools/audit/mixed-shard.mjs --groups 22 --seconds 12 --spectator --label adaptive-01
+```
+
+`stage.spectator` measures movement request to decoded position at the observer on the same host. Its byte count includes all received TCP payload on that socket, including WebSocket framing and negotiated compression. `stage.movement` measures the actor's own acknowledgement. Neither metric measures first render. Inspect `stage.crowd` for eligible viewers and sampled changes in the staging and coalescing counters.
+
+One local series of three matched pairs on Node 24.18.0 delivered all 1,560 requested movements to the spectator in each 12-second trial. Medians across trials were as follows.
+
+| Observer measurement | Fixed | Adaptive |
+| --- | ---: | ---: |
+| Received bytes | 275,370 | 114,998 |
+| p95 receipt time | 37.2 ms | 64.0 ms |
+| p99 receipt time | 46.9 ms | 73.5 ms |
+
+This traded 26.8 ms of p95 spectator delay for 58.2% fewer received bytes. The highest adaptive p99 in a single trial was 149.1 ms. The same comparison flagged AI mean and peak cost in two pairs with only 37–38 AI calls per run. Median mean cost went from 0.97 to 1.19 ms. Three separate sustained AI probes each completed 160,000 of 160,000 active updates, with zero missed probe ticks. These probes cannot establish the cause of the mixed-run flags. Measure longer runs before drawing a conclusion.
+
+See the [performance checklist](../operations/optimization-scope.md) for controlled link conditions, renderer testing and the final soak.
 
 ## Crowded entry and world replication
 

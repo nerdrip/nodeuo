@@ -235,6 +235,31 @@ describe('2D crowd continuity', () => {
     waiting.add(522);
     expect(tick()._sprite.visible).toBe(true);
   });
+
+  it('keeps the previous Originals outfit through a cold turn and releases it on the correct facing', () => {
+    assets.graphicsVersion = 'originals';
+    vi.spyOn(player, 'tickMoveStep').mockReturnValue(true);
+    vi.spyOn(assets, 'isMobileCycleLoading').mockImplementation(id => waiting.has(id));
+    player.direction = 2;
+    const vis = tick();
+    const body = vis._sprite.texture;
+    const cloak = vis._equipSprites.get(22);
+    expect(vis._sprite.scale.x).toBe(-1);
+    waiting.add(522);
+    player.direction = 6;
+    tick();
+    tick(200);
+    expect(vis._sprite.texture).toBe(body);
+    expect(cloak.visible).toBe(true);
+    expect(cloak.scale.x).toBe(-1);
+    waiting.clear();
+    tick();
+    expect(vis._equipDirection).toBe(3);
+    expect(vis._sprite.scale.x).toBe(1);
+    expect(cloak.scale.x).toBe(1);
+    expect(vis._sprite.texture).toBe(textures.get('400/0/3/0'));
+    expect(cloak.texture).toBe(textures.get('522/0/3/0'));
+  });
   it.each([9, 16, 20])('holds a dressed pose while combat group %i streams and starts every layer together', action => {
     const vis = tick();
     const before = vis._sprite.texture;
@@ -295,12 +320,14 @@ describe('2D crowd continuity', () => {
     expect(vis._equipSprites.get(22).texture).toBe(textures.get('522/9/1/0'));
   });
 
-  it('waits past the grace period only for an active combat download and joins the current frame', () => {
-    const vis = tick();
+  it('waits past the grace period only for an active remote combat download and joins the current frame', () => {
+    const remote = join(1);
+    tick();
+    const vis = renderer.sprites.get(remote.serial);
     const before = vis._sprite.texture;
     waiting.add(522);
     const loading = vi.spyOn(assets, 'isMobileCycleLoading').mockImplementation(body => body === 522);
-    bus.emit('anim:custom', { serial, action: 16, frameCount: 7 });
+    bus.emit('anim:custom', { serial: remote.serial, action: 16, frameCount: 7 });
     tick();
     for (let i = 0; i < 3; i++) renderer.update(0.09, (clock += 90));
     expect(loading).toHaveBeenCalledWith(522, 16, 1, 400);
@@ -311,6 +338,54 @@ describe('2D crowd continuity', () => {
     tick();
     expect(vis._sprite.texture).toBe(textures.get('400/16/1/2'));
     expect(vis._equipSprites.get(22).texture).toBe(textures.get('522/16/1/2'));
+  });
+
+  it.each([[16, 522], [9, 400]])('presents the entire late local group %i once inside the original deadline', (action, cold) => {
+    const vis = tick();
+    const before = vis._sprite.texture;
+    waiting.add(cold);
+    vi.spyOn(assets, 'isMobileCycleLoading').mockImplementation(body => waiting.has(body));
+    bus.emit('anim:custom', { serial, action, frameCount: 7 });
+    tick();
+    for (let i = 0; i < 4; i++) renderer.update(0.1, (clock += 100));
+    expect(vis._sprite.texture).toBe(before);
+    expect(vis._equipSprites.get(22).visible).toBe(true);
+    waiting.clear();
+    renderer.update(0.055, (clock += 55));
+    for (let frame = 0; frame < 7; frame++) {
+      expect(vis._sprite.texture).toBe(textures.get('400/' + action + '/1/' + frame));
+      expect(vis._equipSprites.get(22).texture).toBe(textures.get('522/' + action + '/1/' + frame));
+      expect(vis._anim.action).toBe(action);
+      renderer.update(frame === 0 ? 0.061 : 0.06, (clock += frame === 0 ? 61 : 60));
+    }
+    expect(vis._anim.action).toBe('idle');
+    expect(vis._anim._customDelayMs).toBe(0);
+  });
+
+  it.each([[675, 9, 5], [1750, 'idle', 0]])('does not replay a local attack after a %i ms stall', (ms, action, frame) => {
+    const vis = tick();
+    waiting.add(400);
+    bus.emit('anim:custom', { serial, action: 9, frameCount: 7 });
+    tick();
+    waiting.clear();
+    renderer.update(ms / 1000, (clock += ms));
+    expect(vis._anim.action).toBe(action);
+    expect(vis._equipFrame).toBe(frame);
+    expect(vis._equipGroup).toBe(action === 'idle' ? 4 : 9);
+  });
+
+  it('drops the pending opening when a fresh action with scripted timing replaces it', () => {
+    const vis = tick();
+    waiting.add(400);
+    bus.emit('anim:custom', { serial, action: 9, frameCount: 7 });
+    tick();
+    bus.emit('anim:custom', { serial, action: 16, frameCount: 7, delay: 80 });
+    for (let i = 0; i < 3; i++) renderer.update(0.08, (clock += 80));
+    waiting.clear();
+    tick();
+    expect(vis._equipGroup).toBe(16);
+    expect(vis._equipFrame).toBe(3);
+    expect(vis._anim._customDelayMs).toBe(80);
   });
 
   it('keeps the outfit visible through a late idle fidget and lets combat interrupt it immediately', () => {
@@ -490,6 +565,72 @@ describe('2D crowd continuity', () => {
       expect(vis._equipSprites.get(22).texture).toBe(textures.get('522/4/1/0'));
     } finally {
       Object.assign(assets, before);
+    }
+  });
+
+  it('uses a fitted Originals walk without downloading an extra wardrobe during a cold turn', () => {
+    const file = '/custom/nodeuo-originals/fits/fit-400-aaaaaaaaaaaaaaaa.json';
+    const frames = {};
+    const saved = {
+      _originalArt: assets._originalArt, _mobileTextures: assets._mobileTextures,
+      _originalWearableManifests: assets._originalWearableManifests,
+      _originalWearableTextureLoads: assets._originalWearableTextureLoads,
+    };
+    try {
+      assets.graphicsVersion = 'originals';
+      const vis = tick();
+      const standing = vis._sprite.texture;
+      assets._originalArt = { wearableFits: { 400: { file } } };
+      assets._originalWearableManifests = new Map([[file, { fit: { file, wearer: 400, frames } }]]);
+      assets._mobileTextures = new Map();
+      vi.spyOn(assets, 'mobileRenderBody').mockImplementation(body => body);
+      vi.spyOn(assets, 'isNonVisualEquipment').mockReturnValue(false);
+      vi.spyOn(player, 'tickMoveStep').mockReturnValue(true);
+      player.direction = 6;
+      const key = (id, frame) => 'wearable-fit:' + file + ':400:' + id + ':0:3:' + frame;
+      for (const id of [400, ...[...player.equipment.values()].map(item => item.itemId)]) {
+        const rows = Array.from({ length: 5 }, (_, i) => {
+          const row = { file: '/custom/nodeuo-originals/art/' + id + '-' + i + '.png', scale: 4, w: 24, h: 60, cx: 12, cy: -4 };
+          const texture = new Texture({ source: Texture.WHITE.source });
+          textures.set(key(id, i), texture);
+          assets._mobileTextures.set(key(id, i), { ...row, texture });
+          return row;
+        });
+        frames[id] = { 0: { 3: rows } };
+      }
+      const cloak = key(522, 0), late = assets._mobileTextures.get(cloak);
+      assets._originalWearableTextureLoads = new Map();
+      for (let frame = 0; frame < 5; frame++) {
+        assets._mobileTextures.delete(key(522, frame));
+        assets._originalWearableTextureLoads.set(key(522, frame), Promise.resolve());
+      }
+      assets.mobileFrameTextureSync.mockClear();
+      tick();
+      expect(vis._sprite.texture).toBe(standing);
+      expect(vis._equipSprites.get(22).visible).toBe(true);
+      assets._mobileTextures.set(cloak, late);
+      tick();
+      expect(vis._sprite.texture).toBe(textures.get(key(400, 0)));
+      expect(vis._equipSprites.get(22).texture).toBe(late.texture);
+      expect(assets.mobileFrameTextureSync.mock.calls.map(([id]) => id)).toEqual([400]);
+
+      // The next cloak is late. Its previous complete pose may be used for
+      // this facing only, without shifting the gait clock or a new garment.
+      player.offsetStartAt = clock;
+      player.offsetEndAt = clock + 400;
+      renderer.update(0.09, (clock += 90));
+      expect(vis._anim.frame).toBe(1);
+      expect(vis._equipFrame).toBe(0);
+      expect(vis._sprite.texture).toBe(textures.get(key(400, 0)));
+      expect(vis._equipSprites.get(22).texture).toBe(late.texture);
+      world.equipOnMobile(player, 22, { serial: 0x40100022, itemId: 523, hue: 11 });
+      tick();
+      expect(vis._anim.frame).toBe(1);
+      expect(vis._equipFrame).toBe(1);
+      expect(vis._equipSprites.get(22).texture).toBe(textures.get('523/0/3/1'));
+      expect(vis._equipSprites.get(22)._uoMobileDye).toBe(11);
+    } finally {
+      Object.assign(assets, saved);
     }
   });
   it('rechecks native frames after a same-pack art revision', () => {

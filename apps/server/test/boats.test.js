@@ -1,4 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import { DEFAULT_DECAY_MS, tickDecay } from '../src/world/decay.js';
+import { restoreWorld, snapshotWorld } from '../src/world/persistence.js';
 import { World } from '../src/world/world.js';
 import { createItem, destroyItem } from '../src/world/items.js';
 import { applyNavalImpact, placeCannon } from '../src/systems/cannons.js';
@@ -33,6 +35,37 @@ function makeApi() {
 }
 
 describe('boat system parity', () => {
+  it.each(['small', 'britannian'])('keeps a %s hull and its mounted parts past ground decay and reload', kind => {
+    const api = makeApi();
+    const boat = placeGalleon(api, { kind, x: 100, y: 100, z: 0, map: 1, ownerSerial: 7 });
+    const ship = [boat.serial, ...boat.boat.planks, ...boat.boat.cannons];
+    const start = Date.now();
+    const loose = createItem(api.world, { itemId: 0x0f51, x: 100, y: 100, z: 0, map: 1 });
+    loose.decayAt = start + DEFAULT_DECAY_MS;
+    tickDecay(api.world, start);
+    for (const serial of ship) expect(api.world.items.get(serial).decayAt == null).toBe(true);
+
+    // Older saves can already contain an expired ground timer.
+    for (const serial of ship) api.world.items.get(serial).decayAt = start;
+    const restored = new World();
+    restoreWorld(restored, snapshotWorld(api.world));
+    const later = start + 2 * DEFAULT_DECAY_MS;
+    tickDecay(restored, later);
+    expect(restored.items.has(loose.serial)).toBe(false);
+    for (const serial of ship) {
+      expect(restored.items.has(serial)).toBe(true);
+      expect(restored.items.get(serial).decayAt == null).toBe(true);
+    }
+    const cannon = restored.items.get(boat.boat.cannons[0]);
+    if (cannon) {
+      // A stale mount serial alone cannot protect a detached item.
+      restored.items.get(boat.serial).boat.cannons = [];
+      cannon.decayAt = later;
+      tickDecay(restored, later);
+      expect(restored.items.has(cannon.serial)).toBe(false);
+    }
+  });
+
   it('maps every canonical editor boat family to a playable hull and removes an unchanged placement', () => {
     const api = makeApi();
     expect(boatPlacementForMultiId(0x06)).toMatchObject({ kind: 'smallDragon', facing: 'S', multiId: 0x06 });

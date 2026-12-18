@@ -55,6 +55,23 @@ describe('independent patrol measurements', () => {
     expect(() => soakLimits({ 'rss-mib': 'NaN' })).toThrow(/positive/);
     expect(() => soakLimits({ 'retained-mib': '0' })).toThrow(/positive/);
   });
+  it('uses the existing on-time margin for a cooldown without shifting subsequent slots', async () => {
+    vi.useFakeTimers();
+    const times = [];
+    const metrics = { ws: { move: [] } };
+    const client = {
+      identity: { transport: 'ws' },
+      async step(round) {
+        times.push(performance.now());
+        if (!round) await new Promise(resolve => setTimeout(resolve, 610));
+        metrics.ws.move.push(1);
+      },
+    };
+    const result = patrol([client], 4, metrics, [], rows => ({ count: rows.length, p95: 1 }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await result).toMatchObject({ offered: 4, completed: 4, missed: 0, late: 1 });
+    expect(times).toEqual([0, 611, 1021, 1500]);
+  });
   it('does not pause a healthy peer or send catch-up bursts after an overrun', async () => {
     vi.useFakeTimers();
     const times = [[], []];

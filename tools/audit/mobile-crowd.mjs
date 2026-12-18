@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mobileIncoming } from '../../packages/protocol/src/index.js';
 import { stations } from '../../apps/server/src/lab/bestiary-island.js';
 import { classicPacketForClient } from '../../apps/server/src/net/classic-packet-compatibility.js';
+import { march, marchReloads, verifyMarch } from './mobile-crowd-march.mjs';
 
 const starterPath = '/assets/classic-poses/';
 const mobileImage = /^\/assets\/(?:mobiles-atlas-(?:page-)?\d+(?:-[a-f0-9]{16})?|classic-poses\/.+)\.(png|ktx2)$/i;
@@ -39,30 +40,40 @@ function logClassic({ downloads: { before, crowd }, atlas }) {
 // so a request in flight at the boundary still belongs to the original phase.
 export function observeCrowd(page) {
   const requests = [];
+  let pass = 0;
   const collect = request => {
     if (request.method() !== 'GET') return;
     const file = new URL(request.url()).pathname;
     const format = mobileImage.exec(file)?.[1].toLowerCase();
-    if (format || /\/(manifests\/mobiles-|runtime\/rest-)/.test(file)) requests.push({ request, file, format });
+    const png = /\/art\/(mobs|mobiles)\/.+\.png$/.test(file);
+    if (png || format || /\/(manifests\/mobiles-|runtime\/rest-|fits\/fit-)/.test(file)) {
+      requests.push({ request, file, format, png, pass });
+    }
   };
   page.context().on('request', collect);
   return async (report, shot) => {
     const before = requests.length;
+    const actors = crowdActors();
     try {
-      report.crowd = await mobileCrowd(page);
+      report.crowd = await mobileCrowd(page, actors);
+      if (report.pack === 'originals' && !report.crowd.missing.length) {
+        await shot('crowd');
+        const rows = report.crowd.march = [];
+        for (pass = 1; pass <= 3; pass++) rows.push(await march(page, actors));
+      }
     } finally {
       page.context().off('request', collect);
     }
-    const transfers = await Promise.all(requests.map(async ({ request, file, format }, i) => {
+    const transfers = await Promise.all(requests.map(async ({ request, file, format, png, pass }, i) => {
       const response = await request.response();
       if (!response?.ok() || response.headers()['content-type']?.includes('text/html')) return null;
       await response.finished();
       const { responseBodySize } = await request.sizes();
-      const row = { file, bytes: Math.max(0, responseBodySize), before: i < before };
+      const row = { file, bytes: Math.max(0, responseBodySize), before: i < before, pass, png };
       return format ? { ...row, format, starter: file.startsWith(starterPath) } : row;
     }));
-    const images = transfers.filter(row => row?.format);
-    const manifests = transfers.filter(row => row && !row.format);
+    const images = transfers.filter(row => row?.format && !row.pass);
+    const manifests = transfers.filter(row => row && !row.format && !row.png && !row.pass);
     report.crowd.manifests = manifests;
     const bytes = before => manifests.filter(m => m.before === before).reduce((sum, m) => sum + m.bytes, 0);
     Object.assign(report.crowd.summary, { beforeBytes: bytes(true), crowdBytes: bytes(false) });
@@ -77,11 +88,28 @@ export function observeCrowd(page) {
     if (report.pack === 'classic' || images.length) logClassic(classic);
     assert.equal(report.crowd.playerLost, false);
     assert.deepEqual(report.crowd.missing, []);
-    await shot('crowd');
+    if (!report.crowd.march) await shot('crowd');
+    else {
+      for (const [i, row] of report.crowd.march.entries()) {
+        const files = transfers.filter(t => t?.pass === i + 1);
+        Object.assign(row, marchReloads(row, files));
+        delete row.resident;
+        row.files = files;
+        row.manifests = files.filter(t => !t.png && !t.format).length;
+        row.manifestBytes = files.reduce((total, t) => total + (!t.png && !t.format ? t.bytes : 0), 0);
+        row.bytes = files.reduce((total, t) => total + t.bytes, 0);
+        console.log('Originals march', i + 1, JSON.stringify({
+          manifests: row.manifests, manifestBytes: row.manifestBytes, requests: files.length, bytes: row.bytes,
+          reloaded: row.reloaded.length, evicted: row.evicted.length, settledMs: row.settledMs, pending: row.pending,
+          frames: row.frames, memory: row.after, stages: row.stages, examples: row.examples.slice(0, 1),
+        }));
+      }
+      verifyMarch(report.crowd.march, actors.length);
+    }
   };
 }
 
-async function mobileCrowd(page) {
+function crowdActors() {
   const kits = stations.find(([key]) => key === 'armour')[2];
   const client = { clientVersion: { major: 7, minor: 0, revision: 99, patch: 0 } };
   const actors = [];
@@ -94,12 +122,15 @@ async function mobileCrowd(page) {
       const equipment = kit.map(([layer, itemId]) => ({
         layer, itemId, serial: 0x70000000 + i * 32 + layer, hue: i % 4 ? 0 : 53,
       }));
-      const packet = mobileIncoming({
-        serial, body, x: 5678 + dx, y: 1206 + dy, z: 0, direction: i % 8, notoriety: i % 2 ? 1 : 7, equipment,
-      });
-      actors.push({ serial, layers: equipment.map(e => e.layer), bytes: [...classicPacketForClient(client, packet)] });
+      const actor = { serial, body, x: 5678 + dx, y: 1206 + dy, notoriety: i % 2 ? 1 : 7 };
+      const packet = mobileIncoming({ ...actor, z: 0, direction: i % 8, equipment });
+      actors.push({ ...actor, layers: equipment.map(e => e.layer), bytes: [...classicPacketForClient(client, packet)] });
     }
   }
+  return actors;
+}
+
+async function mobileCrowd(page, actors) {
   return page.evaluate(async ({ actors, starterPath }) => {
     const { gc, net, world } = window.__uo;
     const { assets } = await import('/src/assets/asset-manager.js');
