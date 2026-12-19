@@ -17,7 +17,7 @@
 //
 // We emit:
 //   {
-//     name, map, x1, y1, x2, y2,
+//     name, map, x1, y1, x2, y2, centreZ,
 //     maxCount, minDelayMs, maxDelayMs, proximityRange, team, isRunning,
 //     kinds: [{ name: "Rat", max: 1 }, { name: "Ratman", max: 1 }]
 //   }
@@ -107,6 +107,7 @@ function parsePointsBlock(block, fileTag) {
   return {
     name, map,
     x1: x, y1: y, x2: x + Math.max(0, w), y2: y + Math.max(0, h),
+    centreZ: tagInt(block, 'CentreZ', null),
     maxCount, minDelayMs, maxDelayMs,
     proximityRange, team, isRunning,
     kinds,

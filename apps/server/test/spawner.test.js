@@ -3,6 +3,25 @@ import { Spawner } from '../src/spawner.js';
 import { World } from '../src/world/world.js';
 
 describe('Spawner', () => {
+  it('reports unfilled slots and leaves the scheduled retry in place', () => {
+    const world = new World();
+    let ready = false;
+    const spawner = new Spawner(world, (w, name, pos) => ready ? w.createMobile({ name, ...pos }) : null);
+    const group = spawner.add({
+      id: 'shop', kinds: ['banker'], map: 1, rect: { x1: 0, y1: 0, x2: 1, y2: 1 },
+      maxCount: 2, respawnMs: [1000, 1000], nextSpawnAt: 100,
+    });
+    const misses = [];
+    expect(spawner.primeWhere(() => true, {
+      now: 50, onMiss: (g, missing) => misses.push([g.id, missing]),
+    })).toBe(0);
+    expect(misses).toEqual([['shop', 2]]);
+    expect(group.nextSpawnAt).toBe(100);
+    ready = true;
+    spawner.tick(100);
+    expect(group.spawnedSerials.size).toBe(1);
+  });
+
   it('only attempts a zero-delay group once per tick even when its factory fails', () => {
     const world = new World();
     const attempts = [];

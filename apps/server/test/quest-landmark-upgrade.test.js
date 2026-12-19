@@ -53,9 +53,15 @@ it('only adds missing quest landmarks on admin request and survives two restarts
   expect(save).not.toHaveBeenCalled();
   run('apply haochi');
   expect(world.mobiles.size).toBe(3);
-  expect(world.items.size).toBe(1);
+  const wardrobe = [...world.items.values()].filter(i => world.mobiles.has(i.parent));
+  for (const npc of world.mobiles.values()) {
+    const layers = wardrobe.filter(i => i.parent === npc.serial).map(i => i.layer);
+    expect(layers.some(layer => [5,13,17,22].includes(layer))).toBe(true);
+    expect(layers.some(layer => [4,22,23,24].includes(layer))).toBe(true);
+  }
+  expect(world.items.size).toBe(1 + wardrobe.length);
   run('apply');
-  const total = 1 + ROOM_ITEMS.length + CITADEL_ITEMS.length + 2 + 1;
+  const total = 1 + wardrobe.length + ROOM_ITEMS.length + CITADEL_ITEMS.length + 2 + 1;
   expect(world.items.size).toBe(total);
   expect(world.mobiles.size).toBe(3);
   expect(save).toHaveBeenCalledTimes(2);

@@ -6,10 +6,12 @@
 // [blacksmith, [mage, [armorer, [innkeeper.
 
 import { normalizeSkillValue } from '../../_rules.js';
-import { equipped, packItems } from '../../_inventory.js';
+import { packItems } from '../../_inventory.js';
+import { applyNpcOutfit, broadcastNpc, hasNpcClothing } from './_spawn.js';
 import { harbourGreeting, inVesper, quoteImports } from '../../commands/system/_vesper.js';
 import { civicGreeting, localTown, residentOf, serveTown } from '../../commands/system/_council.js';
 import { portHeadline, portRestockRate } from '../../commands/system/_port-news.js';
+import { assignedBehavior, listenForService } from './_service-speech.js';
 
 const GREET_RANGE   = 4;
 const GREET_COOLDOWN_MS = 45_000;
@@ -286,9 +288,9 @@ function findNearbyPlayer(world, npc) {
 import fs from 'node:fs';
 import path from 'node:path';
 import url from 'node:url';
-import { allMobiles, allItems, nearbyClients } from '../../_spatial.js';
-import { itemBySerial } from '../../_entities.js';
-import { createItem, destroyItemBySerial } from '../../_items.js';
+import { allMobiles, nearbyClients } from '../../_spatial.js';
+import { itemBySerial, mobileBySerial } from '../../_entities.js';
+import { destroyItemBySerial } from '../../_items.js';
 import { resolveStandingZ } from '../../_movement.js';
 import { createMobile } from '../../_mobiles.js';
 const __HERE = path.dirname(url.fileURLToPath(import.meta.url));
@@ -465,6 +467,7 @@ export const VENDOR_KINDS = {
   animal_trainer: {
     name: 'Sela the Animal Trainer',
     body: 0x0191, hue: 0x03DA,
+    speech: { stable: '[stable gump' },
     stock: [
       { itemId: 0x0E20, name: 'shepherd\'s crook',   price: 35 },
       { itemId: 0x0E21, definitionId: 'bandage', script: 'bandage', stackable: true, name: 'bandage',             price: 5, amount: 25 },
@@ -661,7 +664,7 @@ export const VENDOR_KINDS = {
   banker: {
     name: 'Quinn the Banker',
     body: 0x0190, hue: 0x025F,
-    stock: [],   // Bankers don't sell — their dialog opens the vault.
+    stock: [],   // The extracted SBBanker supplies contracts and deeds.
   },
   herbalist: {
     name: 'Selina the Herbalist',
@@ -732,7 +735,7 @@ export const VENDOR_KINDS = {
   },
   gargish_armorer: {
     name: 'Korbar the Gargish Armorer',
-    body: 0x29A,            // gargoyle female body
+    body: 0x29A,
     hue: 0x88E,
     stock: [
       { itemId: 0x4D6E, name: 'gargish stone arms',   price: 220 },
@@ -871,116 +874,48 @@ export const VENDOR_KINDS = {
 };
 
 /**
- * BUGFIX #134 (PHASE IF) + civic-NPC fix 2026-05-10: vendors spawned
- * naked unless the operator typed `[<kind>` from a player mobile.
- * Civic-npcs.js calls api.vendors.spawnAt(...) which originally
- * skipped the outfit step entirely — every banker, healer, and
- * trainer in town was a bald nude human. Lifted out of spawnVendor
- * so both spawn paths share one outfit table.
- *
- * Per-kind dress matches the ServUO `*Vendor.cs` `InitOutfit` palette
- * (hue + slot). Unknown kinds fall through to the "provisioner"
- * shopkeeper baseline so a freshly-extracted vendor type at least
- * shows up clothed.
+ * ServUO BaseVendor.InitOutfit equips a shirt, trousers or skirt, and
+ * footwear. Craft-specific InitOutfit overrides add pieces on top.
+ * Resolve art and layers from items.json, exactly as for named NPCs.
  */
+function shopClothes(shirtHue, pantsHue, shoes = 'shoes') {
+  return [
+    { template: 'shirt', hue: shirtHue },
+    { template: 'long-pants', hue: pantsHue },
+    { template: shoes },
+  ];
+}
+
+const innkeeperOutfit = [...shopClothes(1153, 1107), { template: 'half-apron', hue: 1153 }];
 const VENDOR_OUTFITS = {
-  provisioner: [
-    { itemId: 0x1517, layer: 5, hue: 904 },     // shirt
-    { itemId: 0x152E, layer: 4, hue: 954 },     // long pants
-    { itemId: 0x170B, layer: 3 },               // shoes
-  ],
-  banker: [
-    { itemId: 0x1F03, layer: 22, hue: 53 },     // robe (gold-trim)
-    { itemId: 0x170B, layer: 3, hue: 53 },      // shoes
-    { itemId: 0x1716, layer: 6, hue: 53 },      // skullcap
-  ],
-  healer: [
-    { itemId: 0x1F03, layer: 22, hue: 56 },     // robe (white)
-    { itemId: 0x170B, layer: 3, hue: 56 },
-  ],
-  animal_trainer: [
-    { itemId: 0x1517, layer: 5, hue: 1109 },    // shirt (brown)
-    { itemId: 0x152E, layer: 4, hue: 1109 },
-    { itemId: 0x170D, layer: 3 },               // boots
-    { itemId: 0x152C, layer: 20, hue: 1109 },   // cloak
-  ],
+  provisioner: shopClothes(904, 954),
+  banker: 'noble',
+  healer: [...shopClothes(904, 954), { template: 'robe', hue: 56 }],
+  animal_trainer: [...shopClothes(1109, 1109, 'boots'), { template: 'cloak', hue: 1109 }],
   blacksmith: [
-    { itemId: 0x1517, layer: 5, hue: 904 },
-    { itemId: 0x152E, layer: 4, hue: 1110 },
-    { itemId: 0x170D, layer: 3 },
-    { itemId: 0x153B, layer: 22, hue: 1107 },   // apron
+    ...shopClothes(904, 1110, 'boots'), { template: 'full-apron', hue: 1107 }, { template: 'bascinet' },
   ],
-  mage: [
-    { itemId: 0x1F03, layer: 22, hue: 38 },     // robe (purple)
-    { itemId: 0x170B, layer: 3, hue: 38 },
-    { itemId: 0x1718, layer: 6, hue: 38 },      // wizard hat
-  ],
+  mage: 'mage',
   armorer: [
-    { itemId: 0x152C, layer: 20, hue: 33 },     // cloak
-    { itemId: 0x152E, layer: 4, hue: 1110 },
-    { itemId: 0x170D, layer: 3 },
+    ...shopClothes(904, 1110, 'boots'), { template: 'half-apron', hue: 53 }, { template: 'bascinet' },
   ],
-  innkeeper: [
-    { itemId: 0x1517, layer: 5, hue: 1153 },
-    { itemId: 0x152E, layer: 4, hue: 1107 },
-    { itemId: 0x170B, layer: 3, hue: 1107 },
-    { itemId: 0x1539, layer: 12, hue: 1153 },   // half apron
-  ],
-  barkeeper: [
-    { itemId: 0x1517, layer: 5, hue: 1153 },
-    { itemId: 0x152E, layer: 4, hue: 1107 },
-    { itemId: 0x170B, layer: 3, hue: 1107 },
-    { itemId: 0x1539, layer: 12, hue: 1153 },
-  ],
-  baker: [
-    { itemId: 0x1517, layer: 5, hue: 0 },
-    { itemId: 0x152E, layer: 4, hue: 1107 },
-    { itemId: 0x170B, layer: 3 },
-    { itemId: 0x153B, layer: 22, hue: 0 },      // apron
-  ],
-  fisherman: [
-    { itemId: 0x1517, layer: 5, hue: 952 },     // blue shirt
-    { itemId: 0x152E, layer: 4, hue: 1110 },
-    { itemId: 0x170B, layer: 3 },
-  ],
+  innkeeper: innkeeperOutfit,
+  barkeeper: innkeeperOutfit,
+  baker: [...shopClothes(0, 1107), { template: 'full-apron' }],
+  fisherman: shopClothes(952, 1110),
   tailor: [
-    { itemId: 0x1517, layer: 5, hue: 1153 },
-    { itemId: 0x1F00, layer: 4, hue: 1107 },    // skirt
-    { itemId: 0x170B, layer: 3, hue: 1107 },
+    { template: 'shirt', hue: 1153 }, { template: 'skirt', hue: 1107 }, { template: 'shoes', hue: 1107 },
   ],
-  scribe: [
-    { itemId: 0x1F03, layer: 22, hue: 41 },
-    { itemId: 0x170B, layer: 3, hue: 41 },
-  ],
-  jeweler: [
-    { itemId: 0x1517, layer: 5, hue: 1153 },
-    { itemId: 0x152E, layer: 4, hue: 1107 },
-    { itemId: 0x170B, layer: 3 },
-  ],
-  bowyer: [
-    { itemId: 0x1517, layer: 5, hue: 1109 },
-    { itemId: 0x152E, layer: 4, hue: 1109 },
-    { itemId: 0x170D, layer: 3 },
-  ],
-  tinker: [
-    { itemId: 0x1517, layer: 5, hue: 1107 },
-    { itemId: 0x152E, layer: 4, hue: 1107 },
-    { itemId: 0x170B, layer: 3 },
-  ],
+  scribe: [...shopClothes(904, 954), { template: 'robe', hue: 41 }],
+  jeweler: shopClothes(1153, 1107),
+  bowyer: shopClothes(1109, 1109, 'boots'),
+  tinker: shopClothes(1107, 1107),
 };
 
-function applyVendorOutfit(api, world, mob, kindKey) {
-  const outfit = VENDOR_OUTFITS[kindKey] ?? VENDOR_OUTFITS.provisioner;
-  for (const piece of outfit) {
-    try {
-      createItem(api, world, {
-        itemId: piece.itemId, hue: piece.hue ?? 0,
-        x: 0, y: 0, z: 0, map: mob.map,
-        parent: mob.serial, layer: piece.layer,
-        movable: false,
-      });
-    } catch (e) { api.log?.(`vendor outfit: ${e?.message ?? e}`); }
-  }
+function applyVendorOutfit(api, mob, kindKey, template) {
+  const preset = template?.outfit;
+  const custom = Array.isArray(preset) || preset === 'none' || preset === 'naked';
+  applyNpcOutfit(api, mob, custom ? preset : (VENDOR_OUTFITS[kindKey] ?? preset));
 }
 
 function spendVendorGold(api, protocol, buyerState, buyer, packSerial, totalCost) {
@@ -1033,22 +968,32 @@ export default function (api) {
     return 'vendor';
   }
 
-  function applySpeechProfile(mob, kindKey, kind) {
-    const behavior = serviceBehavior(kindKey);
-    if (behavior === 'banker') {
-      mob._listensToSpeech = true;
-      mob._speechKeywords = ['bank', 'balance', 'withdraw', 'check'];
+  function preferredVendorBehavior(mob, fallback) {
+    // XML overrides and scripted roles survive a restart. An old generic
+    // binding or a generated template's default wander must not replace the
+    // service of a recognised shop (e.g. GypsyBanker).
+    const assigned = assignedBehavior(mob);
+    if (assigned) return assigned;
+    if (fallback !== 'vendor') return fallback;
+    const tmpl = api.npcs?.get?.(mob.definitionId ?? mob.npcKind ?? mob.vendorKind);
+    if (tmpl?.behavior === 'stablemaster') return 'vendor';
+    if (tmpl?.behavior === 'beggar') return 'wander';
+    if (tmpl?.behavior === 'wander' && tmpl.role === 'npc' && mob.vendorKind !== 'wanderer') return 'vendor';
+    return tmpl?.behavior || mob.aiBehavior || fallback;
+  }
+
+  function applySpeechProfile(mob, behavior, kind, trades) {
+    if (listenForService(mob, behavior)) return;
+    if (behavior !== 'vendor') {
+      mob._listensToSpeech = false;
+      mob._speechKeywords = [];
       return;
     }
-    if (behavior === 'healer') {
-      mob._listensToSpeech = true;
-      mob._speechKeywords = ['heal', 'resurrect', 'resurrection'];
-      return;
-    }
-    mob._listensToSpeech = true;
-    mob._speechKeywords = ['buy', 'sell', 'shop', ...Object.keys(kind?.speech ?? {})];
+    mob._speechKeywords = trades ? ['buy', 'sell', 'shop'] : [];
+    mob._speechKeywords.push(...Object.keys(kind?.speech ?? {}));
     if (inVesper(mob)) mob._speechKeywords.push('lighthouse');
     if (api.systems?.maginciaPlants?.district?.(mob)) mob._speechKeywords.push('news');
+    mob._listensToSpeech = mob._speechKeywords.length > 0;
   }
 
   function hydrateVendorStock(row) {
@@ -1186,7 +1131,7 @@ export default function (api) {
         if (Array.isArray(queue) && queue.length > 0) {
           while (queue.length > 0) {
             const entry = queue.shift();
-            if (!entry?.text || !entry.speaker?.client) continue;
+            if (!entry?.text || !entry.speaker?.client || entry.receipt?.handled) continue;
             if (ctx.now - state.lastSpeechReplyAt < 1500) continue;
             const lcText = String(entry.text).toLowerCase();
             if (/^(?:town |port )?news[?!.]?$/.test(lcText.trim()) && api.systems?.maginciaPlants?.district?.(mob)) {
@@ -1231,9 +1176,9 @@ export default function (api) {
                 }
                 if (triggered) {
                   state.lastSpeechReplyAt = ctx.now;
-                  try { api.commands?.dispatch?.(triggered.replace(/^\[/, '').split(' ')[0], {
+                  if (entry.receipt) entry.receipt.handled = true;
+                  try { api.commands?.dispatch?.(triggered.replace(/^\[/, ''), {
                     sender: entry.speaker, state: entry.speaker.client, world: ctx.world,
-                    args: triggered.replace(/^\[/, '').split(' ').slice(1),
                   }); }
                   catch (e) { api.log?.(`vendor: speech custom (${triggered}) threw: ${e.message}`); }
                   break;
@@ -1343,58 +1288,22 @@ export default function (api) {
   }
 
   function spawnVendor(kindKey, ctx) {
-    const resolvedKey = resolveVendorKind(kindKey) ?? kindKey;
-    const kind = VENDOR_KINDS[resolvedKey];
-    if (!kind) {
-      ctx.state.sendSystemMessage(`Unknown vendor kind: ${kindKey}`);
+    const { state } = ctx;
+    if (!state?.mobile) return;
+    if (!resolveVendorKind(kindKey)) {
+      state.sendSystemMessage?.(`Unknown vendor kind: ${kindKey}`);
       return;
     }
-    const state = ctx.state;
-    if (!state?.mobile) return;
-    const personalName = api.names?.pickForMob?.({ body: kind.body }) ?? kind.name;
-    const mob = createMobile(api, world, {
-      name: personalName,
-      body: kind.body,
-      x: state.mobile.x, y: state.mobile.y, z: state.mobile.z,
-      map: state.mobile.map, hue: kind.hue,
-    });
-    // PHASE BG: persistence — mark the kind so a server restart can
-    // re-register the vendor binding. The reattach pass at script
-    // load reads `mob.vendorKind` and re-runs the registry hook.
-    mob.vendorKind = resolvedKey;
-    mob.kind = resolvedKey;
-    mob.npcRole = resolvedKey;
-    mob.title = kind.title ?? `the ${resolvedKey.replace(/_/g, ' ')}`;
-    // Phase H.1.12 — copy faction tag for the discount handler.
-    if (kind.faction) mob.faction = kind.faction;
-
-    // Outfit per kind — table + helper lifted to module scope so the
-    // civic-NPC spawn path (api.vendors.spawnAt) can share the same
-    // dress code instead of producing naked bankers/healers/trainers.
-    applyVendorOutfit(api, world, mob, resolvedKey);
-
-    // PHASE CC: opt into the speech queue so the AI tick can react to
-    // "vendor buy" / "vendor sell" / `<name> buy`. Keywords are
-    // case-folded substring matches; we keep the list short so the
-    // server-side gate filters cheaply.
-    applySpeechProfile(mob, resolvedKey, kind);
-
-    bindTrade(mob, kind);
-
-    if (api.ai) {
-      try { api.ai.attach(mob, serviceBehavior(resolvedKey)); }
-      catch (e) { console.error('[vendor] attach threw:', e); }
-    }
-
-    for (const c of nearbyClients(world, mob)) {
-      c.client.send(protocol.mobileIncoming({
-        serial: mob.serial, body: mob.body, x: mob.x, y: mob.y, z: mob.z,
-        direction: mob.direction, hue: mob.hue, flags: mob.flags, notoriety: 1,
-      }));
-    }
-
-    state.sendSystemMessage?.(`${mob.name} has arrived.`);
+    // Spawn at the GM's position without inheriting their name or body.
+    // Use the same fully equipped first packet as regional and XML NPCs.
+    const { x, y, z, map } = state.mobile;
+    const mob = api.vendors.spawnAt(kindKey, { x, y, z, map });
+    if (mob) state.sendSystemMessage?.(`${mob.name} has arrived.`);
   }
+
+  // Resolve catalogue metadata once per kind in this script generation.
+  // Quantities, prices and synthetic serials still belong to each shop.
+  const resolvedStock = new Map();
 
   // New shops and persisted NPCs must quote and settle the same transaction.
   function bindTrade(mob, kind) {
@@ -1417,8 +1326,8 @@ export default function (api) {
     // SBInfo entries supply `stock` (e.g. 10 cure potions); hand-authored
     // kinds default to Infinity (back-compat — they never deplete).
     // currentStock is the live amount; maxStock is the cap restocked to.
-    const stockItems = kind.stock.map((raw, i) => {
-      const s = hydrateVendorStock(raw);
+    if (!resolvedStock.has(kind)) resolvedStock.set(kind, kind.stock.map(hydrateVendorStock));
+    const stockItems = resolvedStock.get(kind).map((s, i) => {
       const maxStock = Number.isFinite(s.stock) && s.stock > 0 ? s.stock : Infinity;
       return {
         serial: (0x70000000 + ((mob.serial & 0xFFFFFF) << 8) + ((i + 1) & 0xFF)) >>> 0,
@@ -1747,47 +1656,36 @@ export default function (api) {
     ['armorer',     'armorer',     'Spawn an armorer vendor at your feet.'],
     ['innkeeper',   'innkeeper',   'Spawn an innkeeper vendor at your feet.'],
   ];
-  // PHASE BG: re-attach vendors that survived a save/load. We walk
-  // existing world.mobiles, find any with `vendorKind`, and re-run
-  // the in-memory binding (registry + AI). Only attaches once per
-  // mob — a duplicate vendors.register would shadow the prior entry.
-  function reattachExisting(onlyMob = null, knownDressed = false) {
-    // ServUO `BaseVendor.PendingConvert` maps to our reattach pass:
-    // a persisted vendor is converted back into a live shop binding.
-    // Cheap one-shot check: does this mob already have ANY worn item?
-    // (parent === serial && layer > 0). Without rebuilding the equip
-    // index here, walk world.items once and bucket by parent so we
-    // don't have to repeat the walk for every vendor.
-    const hasWornByMob = new Set();
-    if (!onlyMob && !knownDressed) {
-      for (const it of allItems({ world })) {
-        if (it.parent && (it.layer | 0) > 0) hasWornByMob.add(it.parent);
-      }
-    }
-    const candidates = onlyMob ? [onlyMob] : allMobiles({ world });
+  // Service roles and trade are independent. In ServUO GypsyBanker
+  // inherits Banker speech but explicitly disables IsActiveVendor.
+  function bindShops(candidates, restoring) {
     for (const mob of candidates) {
-      const kindKey = mob.vendorKind;
+      if (restoring && mobileBySerial({ world }, mob.serial) !== mob) continue;
+      if (!mob.vendorKind || mob.isPlayer || mob.client || mob.controlled) continue;
+      // Older saves used the generic wanderer shop for unresolved classes,
+      // including GypsyBanker. Keep the concrete NPC identity intact.
+      const requested = mob.npcKind ?? mob.definitionId ?? mob.vendorKind;
+      const kindKey = (mob.vendorKind === 'wanderer' && resolveVendorKind(requested))
+        || resolveVendorKind(mob.vendorKind);
       if (!kindKey) continue;
-      if (vendors.get?.(mob.serial)) continue; // already bound
       const kind = VENDOR_KINDS[kindKey];
-      if (!kind) continue;
-      // Re-flag persisted vendors so they listen to speech after restart.
-      applySpeechProfile(mob, kindKey, kind);
-      // Re-apply outfit to vendors saved BEFORE the outfit-on-spawn fix
-      // (legacy saves) OR to any vendor that somehow lost its worn
-      // items. Without this every reloaded shard saw naked vendors. The outfit items
-      // are created with movable:false + layer, so the persistence
-      // round-trip will keep them next save.
-      if (!knownDressed && !hasWornByMob.has(mob.serial)) {
-        try { applyVendorOutfit(api, world, mob, kindKey); }
-        catch (e) { api.log?.(`vendor reattach outfit: ${e?.message ?? e}`); }
+      if (kindKey !== mob.vendorKind) {
+        if (!mob.npcRole || mob.npcRole === mob.vendorKind) mob.npcRole = kindKey;
+        mob.vendorKind = kindKey;
+        world.markEntityProperties?.(mob, 'mobile');
       }
-      bindTrade(mob, kind);
-      if (api.ai) {
-        const fallbackBehavior = serviceBehavior(kindKey);
-        const preferredBehavior = typeof mob.aiBehavior === 'string' && mob.aiBehavior
-          ? mob.aiBehavior
-          : fallbackBehavior;
+      if (restoring && !hasNpcClothing(api, mob)) {
+        applyVendorOutfit(api, mob, kindKey, api.npcs?.get?.(mob.definitionId ?? requested));
+      }
+      // Resolve AI and its subscriptions together on both spawn and restore.
+      const fallbackBehavior = serviceBehavior(kindKey);
+      const preferredBehavior = preferredVendorBehavior(mob, fallbackBehavior);
+      const trades = kind.stock.length > 0 && !/^gypsy[-_]?banker$/i.test(requested);
+      applySpeechProfile(mob, preferredBehavior, kind, trades);
+      // The shop can survive a script reload independently of its AI.
+      if (!trades) vendors.unregister?.(mob.serial);
+      else if (!vendors.get?.(mob.serial)) bindTrade(mob, kind);
+      if (api.ai && api.ai.bindings?.get?.(mob.serial)?.behavior !== preferredBehavior) {
         try {
           api.ai.attach(mob, preferredBehavior);
           mob.aiBehavior = preferredBehavior;
@@ -1804,14 +1702,6 @@ export default function (api) {
       }
     }
   }
-  // Run after the AI registerBehavior above so attach() finds it.
-  reattachExisting();
-
-  // Public spawn helper for fixed-location placers (regional-npcs.js,
-  // quest scripts). Mirrors `spawnVendor` but takes explicit
-  // (x,y,z,map) instead of inheriting from a player's mobile, and
-  // re-runs `reattachExisting` immediately so the new mob is wired up
-  // without waiting for the next script reload. Returns the mob.
   // Alias map: external callers (regional-npcs JSON, ServUO-port data,
   // xmlload, quest scripts) use looser kind names. Map them onto our
   // canonical VENDOR_KINDS slot before lookup so missing kinds become
@@ -1822,13 +1712,13 @@ export default function (api) {
     // ServUO uses `stablemaster` / `animaltrainer` (no underscore) in
     // its XML; our canonical kind is `animal_trainer` (with underscore).
     // Map both forms back to the canonical slot.
-    stablemaster: 'stable_master', stable_master: 'stable_master',
-    animaltrainer: 'animal_trainer', trainer: 'animal_trainer',
+    stablemaster: 'stable_master',
+    animaltrainer: 'animal_trainer', gypsyanimaltrainer: 'animal_trainer', trainer: 'animal_trainer',
     mapmaker: 'cartographer', vet: 'animal_trainer',
     // ServUO XmlSpawner aliases — Scripts/Mobiles/Vendors namespace.
     // These appear in `Spawns/trammel.xml` etc. as PascalCase or short
     // forms that don't match our canonical VENDOR_KINDS keys.
-    minter: 'banker',                   // banker/minter spawn pairs
+    minter: 'banker', gypsybanker: 'banker', bankerfemale: 'banker',
     towncrier: 'wanderer', tinkerguildmaster: 'tinker',
     tailorguildmaster: 'tailor', mageguildmaster: 'mage',
     blacksmithguildmaster: 'blacksmith', healerguildmaster: 'healer',
@@ -1868,6 +1758,8 @@ export default function (api) {
     veterinarian: 'animal_trainer',
     // Healer subtypes.
     evilhealer: 'healer', wanderinghealer: 'healer',
+    evilwanderinghealer: 'healer', gargishwanderinghealer: 'healer',
+    wanderingshaman: 'healer', gypsyfortuneteller: 'healer',
     // Misc one-off vendors.
     realtor: 'provisioner', taxidermistguildmaster: 'taxidermist',
     architect: 'carpenter', glassman: 'glassblower',
@@ -1876,14 +1768,40 @@ export default function (api) {
    *  VENDOR_KINDS slot, or null if neither the literal nor the alias
    *  matches. Lowercase-safe — ServUO PascalCase names are normalised
    *  by xmlload before reaching us. */
-  function resolveVendorKind(kindKey) {
+  function vendorSlot(kindKey) {
     if (!kindKey) return null;
-    const k = String(kindKey).toLowerCase();
-    if (VENDOR_KINDS[k]) return k;
-    const aliased = VENDOR_ALIAS[k];
-    if (aliased && VENDOR_KINDS[aliased]) return aliased;
-    return null;
+    const key = String(kindKey).trim().toLowerCase().replaceAll('-', '_');
+    if (Object.hasOwn(VENDOR_KINDS, key)) return key;
+    const compact = key.replaceAll('_', '');
+    if (Object.hasOwn(VENDOR_KINDS, compact)) return compact;
+    const aliased = VENDOR_ALIAS[compact];
+    return aliased && Object.hasOwn(VENDOR_KINDS, aliased) ? aliased : null;
   }
+
+  function resolveVendorKind(kindKey) {
+    return vendorSlot(kindKey) ?? vendorSlot(api.npcs?.get?.(kindKey)?.vendorKind);
+  }
+
+  // A populated save can contain thousands of shops. Snapshot the actors,
+  // then restore them in bounded turns so startup stays within the script
+  // budget. Check object identity at bind time: a wipe or reload may remove
+  // an actor, even recycling its serial. New spawns always bind immediately.
+  function restoreShops() {
+    const restored = [...allMobiles({ world }, mob => !!mob.vendorKind)];
+    const batchSize = 24;
+    if (restored.length <= batchSize || !api.lifecycle?.setImmediate) {
+      bindShops(restored, true);
+      return;
+    }
+    let cursor = 0;
+    const restoreBatch = () => {
+      bindShops(restored.slice(cursor, cursor + batchSize), true);
+      cursor += batchSize;
+      if (cursor < restored.length) api.lifecycle.setImmediate(restoreBatch);
+    };
+    api.lifecycle.setImmediate(restoreBatch);
+  }
+  restoreShops();
   const vendorCatalog = Object.freeze(Object.entries(VENDOR_KINDS).map(([key, value]) => Object.freeze({
     key,
     name: value.name ?? key,
@@ -1904,16 +1822,16 @@ export default function (api) {
     kinds: () => Object.keys(VENDOR_KINDS),
     search: (query) => searchVendorCatalog(query).map(({ search: _search, ...entry }) => entry),
     spawnAt(kindKey, pos) {
-      const requestedKey = String(kindKey ?? 'wanderer').toLowerCase();
-      const resolvedKey = resolveVendorKind(requestedKey) ?? 'wanderer';
+      const requestedKey = String(kindKey ?? 'wanderer').trim().toLowerCase();
+      const resolvedKey = resolveVendorKind(pos.vendorKind ?? requestedKey) ?? 'wanderer';
       const kind = VENDOR_KINDS[resolvedKey] ?? VENDOR_KINDS.wanderer;
       if (!kind) {
         api.log?.(`vendor.spawnAt: unknown kind '${kindKey}'`);
         return null;
       }
       // Defense-in-depth: callers (regional-npcs, quest scripts, admin
-      // gump) sometimes pass `z: 0` for slots inside elevated buildings
-      // (Britain Bank floor sits at z=20). Snap to standing surface so
+        // gump) sometimes pass `z: 0` for slots inside elevated buildings.
+        // Snap to the closest standing surface so
       // the vendor never spawns under the floor.
       const map = pos.map ?? 1;
       let z = pos.z | 0;
@@ -1929,83 +1847,42 @@ export default function (api) {
       // archetype lives in `mob.vendorKind` + `mob.title`; the displayed
       // name is the individual ("Hawkins", "Aldwin", etc.) so towns
       // stop being staffed by twenty identical "a banker"s.
-      let displayName = pos.name ?? null;
-      if (!displayName) {
-        const tmp = { body: kind.body };
-        displayName = api.names?.pickForMob?.(tmp) ?? kind.name;
-      }
-      const tmpl = api.npcs?.get?.(requestedKey);
-      const stats = tmpl?.stats ?? {};
+      const tmpl = api.npcs?.get?.(requestedKey)
+        ?? (resolvedKey !== 'wanderer' ? api.npcs?.get?.(resolvedKey) : undefined);
+      const body = pos.bodyId ?? pos.body ?? tmpl?.bodyId ?? tmpl?.body ?? kind.body;
+      const displayName = pos.name ?? api.names?.pickForMob?.({ body }) ?? kind.name;
+      const stats = tmpl?.stats ?? tmpl ?? {};
       const rollStat = (value, fallback) => Array.isArray(value)
         ? ((value[0] | 0) + Math.floor(Math.random() * Math.max(1, (value[1] | 0) - (value[0] | 0) + 1)))
         : (Number.isFinite(value) ? value : fallback);
       const hpMax = rollStat(stats.hpMax, rollStat(stats.hp, 100));
       const mob = createMobile(api, world, {
-        name: displayName, body: pos.body ?? tmpl?.body ?? kind.body,
+        definitionId: pos.definitionId ?? tmpl?.definitionId ?? requestedKey,
+        name: displayName, body,
         hue: pos.hue ?? tmpl?.hue ?? kind.hue ?? 0,
         x: pos.x, y: pos.y, z, map,
-        notoriety: tmpl?.notoriety ?? 1,
+        notoriety: pos.notoriety ?? tmpl?.notoriety ?? 1,
         hp: Math.min(hpMax, rollStat(stats.hp, hpMax)), hpMax,
         str: rollStat(stats.str, undefined),
         dex: rollStat(stats.dex, undefined),
         int: rollStat(stats.int, undefined),
-        invulnerable: tmpl?.flags?.includes?.('invulnerable') ?? false,
+        skills: { ...tmpl?.skills },
+        invulnerable: pos.invulnerable ?? tmpl?.flags?.includes?.('invulnerable') ?? false,
       });
       mob.vendorKind = resolvedKey;
       mob.npcKind = requestedKey;
+      mob.npcRole = resolvedKey;
+      if (tmpl?.servuoClass) mob.servuoClass = tmpl.servuoClass;
       if (tmpl?.flags?.includes?.('guard')) mob.isGuard = true;
       if (kind.faction) mob.faction = kind.faction;
       // Title is the role suffix ("the banker"); spawnAt callers can
       // override via pos.title (regional NPCs use "the banker of Britain").
       mob.title = pos.title ?? tmpl?.title ?? kind.title
         ?? `the ${resolvedKey.replace(/_/g, ' ')}`;
-      // Dress before reattach so the broadcast frame below carries the
-      // worn equipment in the mobileIncoming payload (otherwise client
-      // sees a naked vendor until the next equip update). Civic NPCs
-      // were universally bald-naked because reattachExisting only
-      // wires registry + AI — not outfit.
-      applyVendorOutfit(api, world, mob, kindKey);
-      // Bind only the newly created vendor. The old all-world reattach here
-      // rebuilt a worn-item index and scanned every mobile 141 times during
-      // regional NPC bootstrap (quadratic cold-start cost).
-      reattachExisting(mob, true);
-      // Override AI behavior when the npcs.json template declares one.
-      // reattachExisting attaches the generic 'vendor' behavior; if the
-      // NPC catalog template names a more specific one (e.g. 'healer',
-      // 'townCrier', 'bard') and that behavior is registered, swap it
-      // in. attach() is a Map.set — last write wins. Unknown behavior
-      // names fall through silently so editing npcs.json can't crash
-      // the spawn path.
-      const behaviorAliases = { stablemaster: 'vendor', beggar: 'wander' };
-      const wantBehavior = behaviorAliases[tmpl?.behavior] ?? tmpl?.behavior;
-      if (wantBehavior && wantBehavior !== 'vendor' && api.ai?.attach) {
-        try {
-          api.ai.attach(mob, wantBehavior);
-          mob.aiBehavior = wantBehavior;
-          mob._listensToSpeech = false;
-          mob._speechKeywords = [];
-        }
-        catch { /* unknown behavior — keep the default 'vendor' */ }
-      }
-      // Broadcast presence to anyone already in range — INCLUDING the
-      // worn-equipment payload so observers don't see a naked frame
-      // until the next 0x77 movement broadcast. Build the equipment
-      // list from items parented to this mob with a non-zero layer.
-      const observers = [...nearbyClients(world, mob)];
-      if (!observers.length) return mob;
-      const equipment = [];
-      for (const it of equipped(api, mob)) {
-        if (!it.layer) continue;
-        equipment.push({
-          serial: it.serial, itemId: it.itemId, layer: it.layer, hue: it.hue ?? 0,
-        });
-      }
-      const incoming = protocol.mobileIncoming({
-        serial: mob.serial, body: mob.body, x: mob.x, y: mob.y, z: mob.z,
-        direction: mob.direction, hue: mob.hue, flags: mob.flags, notoriety: 1,
-        equipment,
-      });
-      for (const c of observers) c.client.send(incoming);
+      if (pos.outfit != null) applyNpcOutfit(api, mob, pos.outfit);
+      else applyVendorOutfit(api, mob, resolvedKey, tmpl);
+      bindShops([mob], false);
+      broadcastNpc(api, mob);
       return mob;
     },
   };
@@ -2153,7 +2030,11 @@ export default function (api) {
     });
   }
 
+  const releaseDestroyHook = world.onMobileDestroyed?.((serial, departing) => {
+    if (departing?.vendorKind) vendors.unregister?.(serial);
+  });
   return () => {
+    releaseDestroyHook?.();
     for (const [name] of cmdSpecs) commands.unregister(name);
     api.ai?.unregisterBehavior?.('vendor');
     // BUGFIX #27 (PHASE BK): the restock timer was left running across

@@ -41,27 +41,30 @@ only a presentation change unless a script incorrectly relies on the graphic.
 
 ## Mobiles and AI
 
+For example, the banker in `config/npcs.json` has these fields.
+
 ```json
 {
-  "kind": "ember-wolf",
-  "name": "an ember wolf",
-  "body": 225,
-  "hue": 1259,
-  "hp": 180,
-  "str": 220,
-  "dex": 140,
-  "int": 60,
-  "dmgMin": 8,
-  "dmgMax": 14,
-  "ai": "predator",
-  "loot": "fire-creature"
+  "definitionId": "banker",
+  "title": "the banker",
+  "bodyId": 400,
+  "hue": 33770,
+  "vendorKind": "banker",
+  "ai": "wander",
+  "behavior": "banker",
+  "outfit": "noble"
 }
 ```
 
-`kind` is the stable definition; `body` is only an animation/graphic ID. `ai`
-should name a behavior from the `npcs/ai` catalog. Do not copy AI code into
-JSON: JSON stores the selection and parameters, while JavaScript implements
-the behavior.
+`definitionId` is the stable identity and `bodyId` selects the graphic.
+The registries also expose `kind` and `body` for older scripts. A lookup by
+ServUO class or by a spelling without hyphens or underscores must identify
+one NPC unambiguously.
+
+The banker service handles speech even when the template also lists
+`wander`. Shops require stock. A gypsy banker provides bank access without
+opening a shop. For working service NPCs, use the
+[vendor factory](../server-scripting.md#mobiles-and-npcs).
 
 ## Spells
 
@@ -93,6 +96,7 @@ and validate the casting lifecycle without executing the spell in the world.
 | `item-types.json` | item tags and families |
 | `monsters.json` | monsters, animals, bosses, and tameables |
 | `npcs.json` | NPC, vendor, and resident archetypes |
+| `mobile-types.json` | generated ServUO definitions for creatures and NPCs missing from the authored catalogs |
 | `skills.json` | canonical skill IDs and metadata |
 | `spells.json` | every spell school and its linked modules |
 | `recipes.json` | crafting requirements, materials, and results |
@@ -108,7 +112,7 @@ and validate the casting lifecycle without executing the spell in the world.
 | `signs.json` | signs and town labels |
 | `teleporters.json` | transitions between locations/facets |
 | `regional-npcs.json` | named NPCs at specific locations |
-| `xmlspawners.json` | spawn groups and rectangles |
+| `xmlspawners.json` | spawn rectangles, entry limits and delays for NPCs, creatures, treasure and items |
 | `quest-chains.json` | quest steps, conditions, and rewards |
 | `seasonal-events.json` | event windows and settings |
 
@@ -126,24 +130,54 @@ and validate the casting lifecycle without executing the spell in the world.
 Use the Admin **World** page or the equivalent commands for bulk world
 maintenance:
 
-- `createworld` populates every deterministic stage once and stamps the current
-  content version. This includes physical faction sigils and script-owned
-  landmarks/controllers such as champion altars, Doom mechanisms, Stygian
-  Abyss links, Despise pillars and canonical service NPCs. Repeating it is
-  explicitly refused until an operator removes or recreates the content.
-- `deleteworld` removes every generated stage, despawns actors owned by its
+- `[createworld` runs all stages on a clean shard. A successful full run
+  stamps the content version. Repeating the bare command then shows the
+  available repair options.
+- `[createworld gump` previews the stages and lets you select which to run.
+  `[createworld force` fills missing content without clearing the world.
+  Use `[createworld force 1` to limit that pass to Trammel. Selecting only
+  certain stages or facets leaves the full-world version unchanged.
+- `[deleteworld` removes every generated stage, despawns actors owned by its
   spawner definitions and cascades their nested inventory. It preserves
   accounts, player characters and player-owned item trees.
-- `wipeworld` removes every NPC, top-level world item, house and dynamic
+- `[wipeworld` removes every NPC, top-level world item, house and dynamic
   side-registry entry. Accounts, player mobiles and their nested
   carried/equipped possessions are preserved. Spawner definitions remain but
   stay dormant until creation succeeds.
-- `recreateworld` performs removal and population as one operator action.
+- `[recreateworld` performs removal and population as one operator action.
 
-All commands accept optional facet numbers in-game. Runtime-landmark and
-spawner teardown honors the same facet filter as decorations, doors and
-teleporters. A clean restart does not auto-seed world entities: content remains
-dormant until a successful full `createworld` reopens the population gate.
+### XML groups and existing saves
+
+The `XmlSpawners` stage registers the selected rectangles. After the other
+stages finish, CreateWorld fills groups made up entirely of town NPCs and
+vendors before refreshing clients and requesting a save. These groups keep
+their configured head counts even at reduced wilderness density. A blocked
+placement is reported as `retry pending` and retried on the normal schedule.
+Groups containing wildlife keep their staggered deadlines.
+
+Restarting a populated shard restores the saved XML groups, reuses their
+occupants and fills vacant town roles. A partial import stays partial.
+Older saves with a completed world but no XML markers rebuild the catalog.
+An empty shard stays empty until an operator requests population. The
+regular spawner tick requires a successful full `[createworld`.
+
+During restore, the server can correct blocked or stacked town positions
+and misplaced floors. It reattaches banker and healer speech and fills
+vacant clothing layers on underdressed vendors. Check a restored bank by
+walking up to a teller and saying `bank` and then `balance` in ordinary chat.
+
+XML item sources have separate respawn slots, including eggs among livestock
+and serpent nests among snakes. Older imports could create NPCs for nine
+item classes. During restore the importer retires a matching placeholder
+only after placing or finding its replacement in the same group. It checks
+the original XML entry, facet, home, identity and equipment. Actors with
+signs of ownership, custom equipment or uncertain identity remain in place.
+Moved or collected items no longer belong to the spawner.
+
+Use `pnpm audit:xml-live` from the repository root to check the catalog
+against the live registries and factories. This uses a separate test world.
+
+### Storage and backups
 
 Before a destructive operation, create a verified backup through the admin
 workflow. Core world entities and accounts live in `world.sqlite`; routine

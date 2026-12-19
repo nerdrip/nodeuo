@@ -11,6 +11,8 @@
 // movement — they stand on assigned coords like ServUO's static spawns.
 
 import { spawnNPC } from './_spawn.js';
+import { serviceKeywords } from './_service-speech.js';
+import { trainerKeywords } from './trainer.js';
 import { allMobiles } from '../../_spatial.js';
 
 const NAMED = {
@@ -176,7 +178,7 @@ const NAMED = {
     role: 'blacksmith', outfit: 'warrior', notoriety: 7,
     city: 'Minoc',
     behavior: 'trainer',
-    teaches: ['Blacksmithy', 'Mining'],
+    teaches: [8, 46], // Blacksmithy, Mining
     says: ['Forge a finer blade today than yesterday.'],
   },
   'yew-tailor-meranna': {
@@ -185,7 +187,7 @@ const NAMED = {
     role: 'tailor', outfit: 'peasant', notoriety: 7,
     city: 'Yew',
     behavior: 'trainer',
-    teaches: ['Tailoring', 'Cooking'],
+    teaches: [35, 14], // Tailoring, Cooking
     says: ['Cloth tells a story, lad. Each thread.'],
   },
   'trinsic-paladin-tristan': {
@@ -194,7 +196,7 @@ const NAMED = {
     role: 'paladin', outfit: 'warrior', notoriety: 7,
     city: 'Trinsic',
     behavior: 'trainer',
-    teaches: ['Chivalry', 'Tactics', 'Swordsmanship'],
+    teaches: [52, 28, 41], // Chivalry, Tactics, Swordsmanship
     says: ['Defend the weak. Honor binds us.'],
   },
   'skara-brae-bard-callum': {
@@ -203,7 +205,7 @@ const NAMED = {
     role: 'bard', outfit: 'peasant', notoriety: 7,
     city: 'Skara Brae',
     behavior: 'trainer',
-    teaches: ['Musicianship', 'Provocation', 'Peacemaking'],
+    teaches: [30, 23, 10], // Musicianship, Provocation, Peacemaking
     says: ['A pleasant tune, traveller?'],
   },
   'magincia-mage-elara': {
@@ -212,7 +214,7 @@ const NAMED = {
     role: 'mage', outfit: 'mage', notoriety: 7,
     city: 'New Magincia',
     behavior: 'trainer',
-    teaches: ['Magery', 'Meditation', 'EvalIntelligence'],
+    teaches: [26, 47, 17], // Magery, Meditation, Evaluating Intelligence
     says: ['Pride was our undoing once. Be humble.'],
   },
   'britain-healer-finna': {
@@ -279,7 +281,7 @@ const NAMED = {
   // ============ Stygian Abyss / Ter Mur ============
   'high-mage-apollo': {
     name: 'High Mage Apollo',
-    body: 0x29A, hue: 0x86F,                // gargoyle female mage
+    body: 0x29A, hue: 0x86F,
     role: 'mage', outfit: 'gargoyle-mage', notoriety: 7,
     city: 'Royal City',
     behavior: 'quest-giver',
@@ -287,7 +289,7 @@ const NAMED = {
   },
   'queen-zhah': {
     name: 'Queen Zhah',
-    body: 0x29A, hue: 0x86E,
+    body: 0x29B, hue: 0x86E,
     role: 'royal', outfit: 'gargoyle-royal', notoriety: 7,
     city: 'Royal City',
     says: ['The Gargish people endure. So shall we.'],
@@ -398,7 +400,7 @@ const NAMED = {
   'kerinaffi-the-armorer': {
     name: 'Kerinaffi',
     body: 0x29A, hue: 0x88E,
-    role: 'armorer', outfit: 'gargoyle-armorer', notoriety: 7,
+    role: 'armorer', vendorKind: 'gargish_armorer', outfit: 'gargoyle-armorer', notoriety: 7,
     city: 'Royal City', behavior: 'vendor',
     says: ['Gargish armor turns more than steel.'],
   },
@@ -407,6 +409,7 @@ const NAMED = {
     body: 0x29A, hue: 0x86D,
     role: 'imbuer', outfit: 'gargoyle-mage', notoriety: 7,
     city: 'Royal City', behavior: 'trainer',
+    teaches: [57], // Imbuing
     says: ['The art of imbuing was born here. Pay attention.'],
   },
   'dafdal-the-stoneworker': {
@@ -444,6 +447,7 @@ const NAMED = {
     body: 0x191, hue: 0x041F,
     role: 'mage', outfit: 'mage', notoriety: 7,
     city: 'Makoto-Jima', behavior: 'trainer',
+    teaches: [56], // Mysticism
     says: ['Mysticism runs deeper than Magery in these isles.'],
   },
   'genshu-the-bonsai-master': {
@@ -460,6 +464,7 @@ const NAMED = {
     body: 0x190, hue: 0x041D,
     role: 'guildmaster-armorer', outfit: 'guild', notoriety: 7,
     city: 'Britain', behavior: 'trainer',
+    teaches: [8], // Blacksmithy
     says: ['The Smiths\' Guild welcomes apprentices of true mettle.'],
   },
   'master-tailor-aluna': {
@@ -467,6 +472,7 @@ const NAMED = {
     body: 0x191, hue: 0x041D,
     role: 'guildmaster-tailor', outfit: 'guild', notoriety: 7,
     city: 'Vesper', behavior: 'trainer',
+    teaches: [35], // Tailoring
     says: ['Stitch with intent. Sloppy seams shame the Guild.'],
   },
   'master-mage-celeste': {
@@ -474,6 +480,7 @@ const NAMED = {
     body: 0x191, hue: 0x0481,
     role: 'guildmaster-mage', outfit: 'mage', notoriety: 7,
     city: 'Moonglow', behavior: 'trainer',
+    teaches: [26], // Magery
     says: ['The Magus Mark is earned, not given.'],
   },
   'master-thief-tharin': {
@@ -481,6 +488,7 @@ const NAMED = {
     body: 0x190, hue: 0x047F,
     role: 'guildmaster-thief', outfit: 'bandit', notoriety: 7,
     city: 'Britain', behavior: 'trainer',
+    teaches: [34], // Stealing
     says: ['Quiet feet, quick hands. That is all you need to know.'],
   },
   'master-bard-corwin': {
@@ -488,6 +496,7 @@ const NAMED = {
     body: 0x190, hue: 0x044E,
     role: 'guildmaster-bard', outfit: 'bard', notoriety: 7,
     city: 'Britain', behavior: 'trainer',
+    teaches: [30], // Musicianship
     says: ['Play with your heart and the beast will listen.'],
   },
   'master-ranger-fairin': {
@@ -495,6 +504,7 @@ const NAMED = {
     body: 0x190, hue: 0x04AD,
     role: 'guildmaster-ranger', outfit: 'ranger', notoriety: 7,
     city: 'Yew', behavior: 'trainer',
+    teaches: [39], // Tracking
     says: ['The wilderness has its own etiquette.'],
   },
 
@@ -527,7 +537,7 @@ const NAMED = {
   'magincia-quartermaster-perissa': {
     name: 'Perissa',
     body: 0x191, hue: 0x044E,
-    role: 'quartermaster', outfit: 'noble', notoriety: 7,
+    role: 'quartermaster', vendorKind: 'provisioner', outfit: 'noble', notoriety: 7,
     city: 'New Magincia', behavior: 'vendor',
     says: ['Welcome to New Magincia. Rebuilding never ends.'],
   },
@@ -543,7 +553,7 @@ const NAMED = {
   'skara-treasurer-ardin': {
     name: 'Ardin',
     body: 0x190, hue: 0x041E,
-    role: 'treasurer', outfit: 'noble', notoriety: 7,
+    role: 'treasurer', vendorKind: 'scribe', outfit: 'noble', notoriety: 7,
     city: 'Skara Brae', behavior: 'vendor',
     says: ['Coinage, ledgers, and quiet sums.'],
   },
@@ -552,6 +562,7 @@ const NAMED = {
     body: 0x191, hue: 0x04AD,
     role: 'ranger', outfit: 'ranger', notoriety: 7,
     city: 'Skara Brae', behavior: 'trainer',
+    teaches: [39], // Tracking
     says: ['Track quietly. The forest forgives no clumsy feet.'],
   },
 
@@ -561,6 +572,7 @@ const NAMED = {
     body: 0x190, hue: 0x0481,
     role: 'paladin', outfit: 'paladin', notoriety: 7,
     city: 'Trinsic', behavior: 'trainer',
+    teaches: [52], // Chivalry
     says: ['Honor is not a creed — it is a discipline.'],
   },
   'sister-of-the-shrine-iolanthe': {
@@ -610,6 +622,22 @@ const NAMED = {
 export default function register(api) {
   if (!api.commands) return () => {};
 
+  // This module loads before trainer.js and vendor.js. Repair legacy
+  // [spawnnamed records before those scripts rebind their services. A
+  // shared display name alone cannot identify a service NPC.
+  const services = new Map(Object.values(NAMED)
+    .filter(cfg => cfg.behavior === 'trainer' || cfg.behavior === 'vendor')
+    .map(cfg => [cfg.name, cfg]));
+  for (const mob of allMobiles({ world: api.world })) {
+    if (mob.isPlayer || mob.controlled || mob.client || mob.vendorKind) continue;
+    const cfg = services.get(mob.name);
+    if (!cfg || mob.aiBehavior !== cfg.behavior || mob.npcKind !== cfg.role) continue;
+    if (cfg.behavior === 'vendor') mob.vendorKind = cfg.vendorKind ?? cfg.role;
+    else if (!mob.teaches?.length || (Array.isArray(mob.teaches) && mob.teaches.every(skill => typeof skill === 'string'))) {
+      mob.teaches = [...cfg.teaches];
+    }
+  }
+
   api.commands.register({
     name: 'spawnnamed',
     help: '[spawnnamed <id> — spawn a named NPC at your feet (GM only).',
@@ -621,7 +649,7 @@ export default function register(api) {
         ctx.state.sendSystemMessage(`Unknown named NPC '${id}'. Try one of: ${Object.keys(NAMED).slice(0, 6).join(', ')}…`);
         return;
       }
-      const mob = spawnNPC(api, ctx.sender, {
+      const options = {
         definitionId: ['well-keeper','honest-beggar','sensei-haru','imbuer-aurvidlem',
           'morwyn-the-lich','elder-arielle','trinity-keeper'].includes(id) ? id : cfg.role,
         name: cfg.name,
@@ -631,12 +659,21 @@ export default function register(api) {
         invulnerable: (cfg.notoriety ?? 7) === 7,
         kind: cfg.role,
         outfit: cfg.outfit,
-        keywords: cfg.behavior === 'banker' ? ['bank', 'balance', 'withdraw', 'check']
-                : cfg.behavior === 'trainer' ? ['train', 'help', 'learn']
-                : null,
+        keywords: cfg.behavior === 'trainer' ? trainerKeywords(cfg.teaches) : serviceKeywords(cfg.behavior),
         behavior: cfg.behavior,
         fields: { teaches: cfg.teaches, _city: cfg.city, _greetings: cfg.says },
-      });
+      };
+      let mob;
+      if (cfg.behavior === 'vendor' && api.vendors?.spawnAt) {
+        const { x, y, z, map } = ctx.sender;
+        mob = api.vendors.spawnAt(cfg.role, {
+          ...options, x, y, z, map, title: `the ${cfg.role}`, vendorKind: cfg.vendorKind,
+        });
+        if (mob) Object.assign(mob, options.fields);
+      } else {
+        mob = spawnNPC(api, ctx.sender, options);
+        if (mob && cfg.behavior === 'healer') mob.canHearGhosts = true;
+      }
       if (mob) ctx.state.sendSystemMessage(`Spawned ${cfg.name}.`);
     },
   });

@@ -141,6 +141,10 @@ describe('NodeUO modern negotiated channels', () => {
 
   it('acknowledges one near-to-far login baseline without sending a duplicate snapshot', () => {
     const { state, mobile, item } = fixture();
+    // The progressive baseline and the classic equipment update below
+    // describe the same worn item. A zero parent would place it on the ground.
+    item.parent = mobile.serial;
+    item.layer = 22;
     const messages = [];
     state.nodeUOJsonTransport = true;
     state.nodeUOProtocol = { major: 2, minor: 0, json: true };
@@ -166,11 +170,13 @@ describe('NodeUO modern negotiated channels', () => {
     });
     expect(clientWorld.items.get(item.serial)).toMatchObject({
       definitionId: 'artifact-book-armour', artId: 0x0e75, itemId: 0x0e75,
+      parent: mobile.serial, layer: 22,
       paperdollGumpId: 0xc351, paperdollMaleGumpId: 0xc352, paperdollFemaleGumpId: 0xea62,
     });
     expect(clientWorld.mobiles.get(mobile.serial).equipment.get(22)).toMatchObject({
       definitionId: 'artifact-book-armour', itemId: 0x0e75, paperdollGumpId: 0xc351,
     });
+    expect(clientWorld.validateGraph().ok).toBe(true);
     expect(acknowledgements.at(-1)).toMatchObject({ kind: NodeUOJsonKind.Ack,
       feature: 'world.progressive-snapshot', ack: progressive.length });
     for (const acknowledgement of acknowledgements) handleServerNodeUOJsonMessage(state, acknowledgement);

@@ -219,7 +219,8 @@ const MOBILE_EXT_KEYS = [
   // Summon expire — bug-hunt #6 P2 #7. Without this a player who
   // relogs mid-summon gets a permanent Daemon.
   'summoned', 'summonedBy', 'summonedUntil', 'commandableSummon',
-  'vendorKind', 'npcKind', 'isGuard', 'teaches', '_regionalId', '_doomBoss',
+  'vendorKind', 'npcKind', 'npcRole', 'isGuard', 'teaches', '_regionalId', '_doomBoss',
+  '_storyteller', '_skyGardenMaster', '_worldContentSeed',
   '_listensToSpeech', '_speechKeywords',
   'profileBody', 'tithingPoints',
   'skillCaps', 'skillLocks',

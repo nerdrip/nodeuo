@@ -5,6 +5,13 @@
 // Ranges are near the default spawn point (1496, 1625) on facet 1 so a
 // freshly logged-in test account can run into hostiles.
 
+import { addLandGroup } from './_placement.js';
+
+const RETIRED_AREAS = {
+  'wilderness-rats': [1, 1680, 1800, 1720, 1840],
+  'dungeon-gazers': [1, 1640, 1830, 1690, 1880],
+};
+
 /** @param {import('@uo/server/src/scripts.js').ScriptAPI} api */
 export default function register(api) {
   if (!api.spawner) {
@@ -22,11 +29,11 @@ export default function register(api) {
   // can still encounter mobs in a short walk, but on the *outside* of
   // the wall in the canonical wilderness biome.
   const groups = [
-    // --- South-east of Britain south gate (~1700, 1820): farmland rats.
+    // --- Farmland south of Britain.
     {
       id: 'wilderness-rats',
       map: 1,
-      rect: { x1: 1680, y1: 1800, x2: 1720, y2: 1840 },
+      rect: { x1: 1405, y1: 1805, x2: 1435, y2: 1835 },
       maxCount: 4,
       respawnMs: [30_000, 90_000],
       kinds: ['rat'],
@@ -77,7 +84,7 @@ export default function register(api) {
     {
       id: 'dungeon-gazers',
       map: 1,
-      rect: { x1: 1640, y1: 1830, x2: 1690, y2: 1880 },
+      rect: { x1: 1580, y1: 1870, x2: 1610, y2: 1900 },
       maxCount: 3,
       respawnMs: [180_000, 360_000],
       kinds: ['gazer', 'gazer', 'lich'],
@@ -352,7 +359,7 @@ export default function register(api) {
     },
   ];
 
-  for (const g of groups) api.spawner.add(g);
+  for (const g of groups) addLandGroup(api, g, RETIRED_AREAS[g.id]);
 
   return () => {
     for (const g of groups) api.spawner.remove(g.id, { preserveRuntime: true });

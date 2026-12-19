@@ -20,6 +20,7 @@
 import { onCriminalFlag } from '../_notoriety.js';
 import { allMobiles } from '../_spatial.js';
 import { createMobile, destroyMobileBySerial } from '../_mobiles.js';
+import { applyNpcOutfit, broadcastNpc } from '../npcs/vendors/_spawn.js';
 
 const CRIMINAL_FLEE_DELAY_MS = 5_000;    // ServUO: 5 s after-flag delay
 const GUARD_COOLDOWN_MS      = 5_000;    // per-region anti-spam
@@ -71,6 +72,10 @@ function spawnGuardAt(api, target) {
       notoriety: 2,                  // guard-blue (CUO Innocent)
       invulnerable: true,
     });
+    if (guard) {
+      applyNpcOutfit(api, guard, 'warrior');
+      broadcastNpc(api, guard);
+    }
   }
   if (!guard) return null;
   // Shout line — ServUO guards yell something like "Halt, knave!" on

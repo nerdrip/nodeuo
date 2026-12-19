@@ -1,6 +1,7 @@
 // The seven local Tokuno trials. Landmarks are installed by [createworld;
 // all progress lives on the existing per-character chain entry.
 import { registerWorldContentSeed } from '../_world-content.js';
+import { applyNpcOutfit, broadcastNpc, hasNpcClothing } from '../npcs/vendors/_spawn.js';
 
 const CHAIN = 'haochis-trials';
 const PILGRIM = 'haochi-pilgrim';
@@ -48,9 +49,17 @@ function removeMobile(api, mob) {
   return true;
 }
 
+function dressNpc(api, npc) {
+  const preset = npc.kind === PILGRIM ? 'peasant' : npc.kind === TRIAL_MASTER ? 'warrior' : 'noble';
+  if (!hasNpcClothing(api, npc)) applyNpcOutfit(api, npc, preset);
+}
+
 function createNpc(api, data) {
   const npc = api.game.mobile.create({ body: 0x190, hp: 75, notoriety: 7, invulnerable: true, ...data });
-  if (npc && api.protocol?.mobileIncoming) api.game.sendToClientsNear(npc, api.protocol.mobileIncoming(npc));
+  if (npc) {
+    dressNpc(api, npc);
+    broadcastNpc(api, npc);
+  }
   return npc;
 }
 
@@ -69,7 +78,8 @@ function seed(api) {
       }
       return { added, failed };
     },
-    remove() {
+    remove(opts) {
+      if (opts?.facets && !opts.facets.includes(TOKUNO)) return { removed: 0 };
       let removed = 0;
       for (const cfg of LANDMARKS) {
         const mob = marker(cfg);
@@ -204,6 +214,9 @@ export default function register(api) {
     tick: (ctx, mob, state) => follow(api, ctx, mob, state),
   });
   for (const mob of api.game.allMobiles()) {
+    if (!mob.isPlayer && !mob.client && (mob.kind === PILGRIM || LANDMARKS.some(cfg => cfg.kind === mob.kind))) {
+      dressNpc(api, mob);
+    }
     if (mob.kind === PILGRIM && mob.escortQuestId === CHAIN) api.ai.attach(mob, PILGRIM);
     if (mob.kind === DUEL_OPPONENT.definitionId && !mob.client && alive(mob)
       && api.ai.behaviors?.has('aggressive') && !api.ai.bindings?.has(mob.serial)) api.ai.attach(mob, 'aggressive');

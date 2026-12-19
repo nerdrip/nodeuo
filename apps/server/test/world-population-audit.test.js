@@ -7,7 +7,12 @@ import { NpcRegistry } from '../src/world/npcs.js';
 import { restoreWorld, snapshotWorld, splitSnapshot } from '../src/world/persistence.js';
 import { World } from '../src/world/world.js';
 import * as templates from '../src/world/templates.js';
-import { applyXmlSpawners, deleteXmlSpawners } from '../../scripts/src/commands/admin/xmlload.js';
+import { applyXmlSpawners, deleteXmlSpawners, primeVendorSpawners } from '../../scripts/src/commands/admin/xmlload.js';
+import { placeRegionalNpcs, deleteRegionalNpcs } from '../../scripts/src/spawns/regional-npcs.js';
+import { hasNpcClothing } from '../../scripts/src/npcs/vendors/_spawn.js';
+import { resolveItemType } from '../src/world/item-types.js';
+import { landProvider } from '../src/world/land-provider.js';
+import { resolveStep } from '../src/world/movement.js';
 import registerMobiles from '../../scripts/src/npcs/00-servuo-mobile-catalog.js';
 import registerAggressive from '../../scripts/src/npcs/ai/aggressive.js';
 import registerVendors from '../../scripts/src/npcs/vendors/vendor.js';
@@ -22,10 +27,12 @@ import * as doomLeverPuzzle from '../src/systems/bosses/doom-lever-puzzle.js';
 
 const data = (file) => JSON.parse(readFileSync(new URL(`../../scripts/src/data/${file}.json`, import.meta.url), 'utf8'));
 
-function fixture() {
+function fixture(previous) {
   const world = new World();
+  if (previous) restoreWorld(world, JSON.parse(JSON.stringify(snapshotWorld(previous))));
   const api = {
     world, ctx: {}, monsters: new MonsterRegistry(), npcs: new NpcRegistry(), templates,
+    itemTypes: { resolve: resolveItemType },
     ai: { registerBehavior() {}, unregisterBehavior() {}, attach() {} },
     combat: {}, vendors: { register() {} }, protocol: { mobileIncoming: vi.fn() },
     commands: { register() {}, unregister() {} }, log: vi.fn(),
@@ -46,18 +53,33 @@ function fixture() {
     dispose() {
       disposeAi();
       disposeVendors();
+      api.spawner.dispose();
       for (const row of items) templates.unregisterTemplate(row.definitionId);
     },
   };
 }
 
 describe('world population audit', () => {
+  it('only follows unambiguous NPC class names, including after script reloads', () => {
+    const npcs = new NpcRegistry();
+    const register = (definitionId, servuoClass) => npcs.register({ definitionId, servuoClass, body: 400 });
+    register('first-teller', 'TownBanker');
+    expect(npcs.get('FirstTeller')?.definitionId).toBe('first-teller');
+    expect(npcs.get('town_banker')?.definitionId).toBe('first-teller');
+    register('second-teller', 'TownBanker');
+    expect(npcs.get('TownBanker')).toBeUndefined();
+    register('first-teller', 'TownMinter');
+    expect(npcs.get('TownBanker')?.definitionId).toBe('second-teller');
+    npcs.unregister('second-teller');
+    expect(npcs.get('TownBanker')).toBeUndefined();
+  });
+
   it('resolves and instantiates the XML, wilderness and camp catalogs without scheduling per-creature world scans', () => {
     const { api, dispose } = fixture();
     try {
       const { world, spawner } = api;
       const result = applyXmlSpawners(api);
-      expect(result.added).toBeGreaterThan(6200);
+      expect(result.added + result.itemGroups).toBeGreaterThan(6200);
       expect(result.chests).toBe(670);
       expect(result.dropped).toBeLessThanOrEqual(32);
       expect(applyXmlSpawners(api)).toMatchObject({ added: 0, chests: 0 });
@@ -83,12 +105,15 @@ describe('world population audit', () => {
       expect(examples.has('monster:ratman-mage')).toBe(true);
       const spawned = new Map();
       const missing = [];
+      const uncovered = [];
       for (const [label, { kind, spawnAs }] of examples) {
         const mob = api.ctx.spawnFactory(world, kind, { x: 100, y: 120, z: 0, map: 1, spawnAs });
         if (!mob) missing.push(label);
+        else if ([400,401,605,606,666,667].includes(mob.body) && !hasNpcClothing(api, mob)) uncovered.push(label);
         spawned.set(label, mob);
       }
       expect(missing).toEqual([]);
+      expect(uncovered).toEqual([]);
       expect(spawned.get('vendor:banker')?.vendorKind).toBe('banker');
       expect(spawned.get('vendor:healer')?.vendorKind).toBe('healer');
       expect(spawned.get('npc:hawkwind')?.name).toBe('Hawkwind');
@@ -98,6 +123,110 @@ describe('world population audit', () => {
       expect(api.log.mock.calls.filter(([line]) => /failed|threw/.test(line))).toEqual([]);
     } finally { dispose(); }
   }, 20_000);
+
+  it('fills both Britain bank roles before the first tick and only replaces the missing one after a restart', () => {
+    const first = fixture();
+    const opts = { facets: [1], fileFilter: 'banker/minter' };
+    const id = 'xml-1-1427-1683-4786';
+    const staff = api => [...api.spawner.groups.get(id).spawnedSerials].map(s => api.world.mobiles.get(s));
+    let restored;
+    try {
+      const { api } = first;
+      const { world, spawner } = api;
+      spawner.maxGroupsPerTick = 1;
+      spawner.setDensity(0.1);
+      const wild = spawner.add({ id: 'due-wild', map: 1, kinds: ['rat'], maxCount: 1,
+        rect: { x1: 10, x2: 12, y1: 10, y2: 12 }, respawnMs: [1000, 1000], nextSpawnAt: 1 });
+      applyXmlSpawners(api, opts);
+      expect(primeVendorSpawners(api, { facets: [0] })).toBe(0);
+      expect(primeVendorSpawners(api, opts)).toBeGreaterThanOrEqual(2);
+      expect(primeVendorSpawners(api, opts)).toBe(0);
+      expect(wild.spawnedSerials.size).toBe(0);
+      expect(wild.nextSpawnAt).toBe(1);
+      const pair = staff(api);
+      expect(spawner.groups.get(id).centreZ).toBe(0);
+      expect(pair.map(m => m.npcKind).sort()).toEqual(['banker', 'minter']);
+      for (const mob of pair) {
+        expect(Math.abs(mob.z)).toBeLessThanOrEqual(8);
+        expect(mob).toMatchObject({ vendorKind: 'banker', _listensToSpeech: true, npcRole: 'banker' });
+        expect(mob._speechKeywords).toContain('bank');
+        expect(hasNpcClothing(api, mob)).toBe(true);
+        if (landProvider.landAt(1, mob.x, mob.y)) {
+          expect(resolveStep(1, mob.x, mob.y, mob.z, mob.x, mob.y)).toBe(mob.z);
+        }
+      }
+      const minter = pair.find(m => m.npcKind === 'minter');
+      minter.z = 20; // legacy save put a teller on the roof
+      world.destroyMobile(pair.find(m => m !== minter).serial);
+      first.dispose();
+      restored = fixture(world);
+      const next = restored.api;
+      applyXmlSpawners(next, { restoreOnly: true });
+      expect(next.world._xmlSpawnersApplied.size).toBe(world._xmlSpawnersApplied.size);
+      expect(primeVendorSpawners(next)).toBe(1);
+      expect(staff(next).map(m => m.npcKind).sort()).toEqual(['banker', 'minter']);
+      expect(staff(next).find(m => m.serial === minter.serial)?.npcRole).toBe('banker');
+      expect(Math.abs(next.world.mobiles.get(minter.serial).z)).toBeLessThanOrEqual(8);
+      expect(primeVendorSpawners(next)).toBe(0);
+      deleteXmlSpawners(next, opts);
+      expect(next.world.mobiles.size).toBe(0);
+      expect(next.world.items.size).toBe(0);
+    } finally { (restored ?? first).dispose(); }
+  });
+
+  it('places every regional character on its own map and scopes removal to the requested facet', () => {
+    const { api, dispose } = fixture();
+    try {
+      const entries = data('world/regional-npcs');
+      const { world } = api;
+      const legacy = api.vendors.spawnAt('wanderer', { name: 'Chief Maklak', map: 1, x: 1495, y: 1635, z: 0 });
+      legacy._regionalId = 'Eodon Maklak';
+      expect(placeRegionalNpcs(api)).toEqual({ placed: entries.length - 1, skipped: 1, errors: [] });
+      expect(legacy.map).toBe(5);
+      const actors = new Map([...world.mobiles.values()].map(m => [m._regionalId, m]));
+      expect(actors.size).toBe(entries.length);
+      expect(actors.get('Lakeshire Innkeeper').map).toBe(2);
+      expect(actors.get('Makoto Bonsai Master').map).toBe(4);
+      for (const entry of entries) {
+        if (entry.region.startsWith('eodon-')) expect(actors.get(entry.id).map).toBe(5);
+      }
+      expect(placeRegionalNpcs(api).placed).toBe(0);
+      expect(deleteRegionalNpcs(api, { facets: [2] }).removed).toBe(1);
+      expect(world.mobiles.size).toBe(entries.length - 1);
+    } finally { dispose(); }
+  });
+
+  it('moves a stranded caravan back to land on restore, keeping its banker and any roaming actors', () => {
+    const world = new World();
+    const spawn = x => Object.assign(world.createMobile({ map: 1, x, y: 1327, z: 0 }), {
+      spawnerId: 'camp-merchant-1', homeX: 2088, homeY: 1327, homeZ: 0, vendorKind: 'banker',
+    });
+    const banker = spawn(2088);
+    const roaming = spawn(2027);
+    const follower = Object.assign(spawn(2086), { controlMaster: 55 });
+    const { api, dispose } = fixture(world);
+    try {
+      const restored = api.world.mobiles.get(banker.serial);
+      expect(restored).toMatchObject({ vendorKind: 'banker', _listensToSpeech: true, map: 1 });
+      expect(restored.y).toBeLessThanOrEqual(1300);
+      expect(restored.homeY).toBe(restored.y);
+      expect(api.world.mobiles.get(roaming.serial).x).toBe(2027);
+      expect(api.world.mobiles.get(follower.serial).y).toBe(1327);
+      for (const group of api.spawner.groups.values()) {
+        expect(group.walkable, group.id).toBe(true);
+        const { x1, y1, x2, y2 } = group.rect;
+        if (!landProvider.landAt(group.map, x1, y1)) continue;
+        let floor = false;
+        for (let x = x1; !floor && x <= x2; x += 10) {
+          for (let y = y1; !floor && y <= y2; y += 10) {
+            const pos = api.spawner.findCivicPosition({ x, y, map: group.map });
+            floor = pos && pos.x >= x1 && pos.x <= x2 && pos.y >= y1 && pos.y <= y2;
+          }
+        }
+        expect(floor, group.id).toBe(true);
+      }
+    } finally { dispose(); }
+  });
 
   it('keeps imported chest ownership through a save, restore and XmlWipe', () => {
     const world = new World();

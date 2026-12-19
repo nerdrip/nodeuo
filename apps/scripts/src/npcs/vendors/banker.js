@@ -4,6 +4,7 @@
 // see the same chest after a restart.
 
 import { spawnNPC } from './_spawn.js';
+import { restoreService, serviceKeywords } from './_service-speech.js';
 import { bankBox, bankGold, issueCheck, showBank, withdraw } from '../../_bank.js';
 import { findBackpack } from '../../_inventory.js';
 import { allMobiles } from '../../_spatial.js';
@@ -42,7 +43,7 @@ export default function register(api) {
         if (Math.abs(entry.speaker.x - mob.x) > HEAR_RANGE) continue;
         if (Math.abs(entry.speaker.y - mob.y) > HEAR_RANGE) continue;
         if (entry.speaker.map !== mob.map) continue;
-        const text = String(entry.text).toLowerCase();
+        const text = String(entry.text).trim().toLowerCase();
         const speaker = entry.speaker;
         let kind = null;
         let amount = 0;
@@ -57,20 +58,7 @@ export default function register(api) {
         } else if (text === 'balance' || text === 'bank balance') kind = 'balance';
         else if (text.includes('bank')) kind = 'bank';
         if (!kind || !speaker.client || speaker.client._closed || entry.receipt?.handled) continue;
-        const speakerKey = speaker.serial >>> 0;
-        const lastGreet = state.lastGreetBySpeaker.get(speakerKey) ?? -Infinity;
-        // Only throttle greetings. A withdrawal right after opening the box
-        // must be processed once even when several bank tellers hear it.
-        if (kind === 'bank' && now - lastGreet < 4_000) continue;
-        if (kind === 'bank') state.lastGreetBySpeaker.set(speakerKey, now);
         if (entry.receipt) entry.receipt.handled = true;
-        // Keep a long-lived banker bounded even on a busy shard.
-        if (state.lastGreetBySpeaker.size > 256) {
-          const cutoff = now - 60_000;
-          for (const [serial, at] of state.lastGreetBySpeaker) {
-            if (at < cutoff) state.lastGreetBySpeaker.delete(serial);
-          }
-        }
         // Criminal lockout — applies to every keyword.
         if ((speaker.criminalUntil ?? 0) > Date.now()) {
           speaker.client?.sendSystemMessage?.('Thou art a criminal and cannot access thy bank box.');
@@ -84,7 +72,15 @@ export default function register(api) {
         if (kind === 'bank') {
           showBank(api, speaker.client, box);
           speaker.client.sendSystemMessage?.(`${mob.name ?? 'The banker'} opens your bank box.`);
-          ctx.broadcastSpeech?.(mob, 'I will safeguard your wares.', 0x35);
+          // Throttle the public greeting, never a request to reopen the box.
+          const greetings = state.lastGreetBySpeaker;
+          const key = speaker.serial >>> 0;
+          if (now - (greetings.get(key) ?? -Infinity) >= 4_000) {
+            greetings.delete(key);
+            greetings.set(key, now);
+            if (greetings.size > 256) greetings.delete(greetings.keys().next().value);
+            ctx.broadcastSpeech?.(mob, 'I will safeguard your wares.', 0x35);
+          }
           continue;
         }
         const balance = bankGold(api, box);
@@ -141,23 +137,13 @@ export default function register(api) {
     const roles = [mob.kind, mob.npcKind, mob.npcRole, mob.vendorKind, mob.behavior, mob.aiBehavior].map(
       (v) => String(v ?? '').toLowerCase(),
     );
-    if (!roles.includes('banker')) continue;
+    if (!roles.includes('banker') || !restoreService(api, mob, 'banker')) continue;
     mob.kind ??= 'banker';
     mob.npcKind ??= 'banker';
     mob.npcRole ??= 'banker';
     mob.title ||= 'the banker';
     if (/^(?:a |an |the )?banker$/i.test(String(mob.name ?? '').trim())) {
       mob.name = api.names?.pickForMob?.({ body: mob.body }) ?? 'Aldwin';
-    }
-    mob._listensToSpeech = true;
-    mob._speechKeywords = ['bank', 'balance', 'withdraw', 'check'];
-    if (!mob.aiBehavior) {
-      try {
-        api.ai?.attach?.(mob, 'banker');
-        mob.aiBehavior = 'banker';
-      } catch {
-        /* registration still enables context-menu service routing */
-      }
     }
   }
 
@@ -177,7 +163,7 @@ export default function register(api) {
         hue: 0x83ea,
         kind: 'banker',
         outfit: 'noble',
-        keywords: ['bank', 'balance', 'withdraw', 'check'],
+        keywords: serviceKeywords('banker'),
         behavior: 'banker',
       });
       ctx.state.sendSystemMessage(

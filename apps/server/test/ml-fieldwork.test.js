@@ -84,7 +84,9 @@ describe('Mondain field quests', () => {
   it('places each giver once and resolves the guide on the right facet', () => {
     const { api, world, command, windows } = setup();
     expect(api.questContent.placeCanonicalNpcs().added).toBe(0);
-    for (const { kind, mapHint } of Object.values(FIELD_NPCS)) {
+    for (const [id, giver] of Object.entries(api.questNamed)) {
+      const { kind = id, mapHint } = giver;
+      if (!mapHint) continue;
       const match = [...world.mobiles.values()].filter(m => m.kind === kind);
       expect(match, kind).toHaveLength(1);
       expect(match[0]).toMatchObject(mapHint);
@@ -108,6 +110,33 @@ describe('Mondain field quests', () => {
     for (const { kind } of Object.values(FIELD_NPCS)) {
       expect([...reloaded.mobiles.values()].filter(m => m.kind === kind), kind).toHaveLength(1);
     }
+  });
+
+  it('moves only generated quest givers from obsolete locations and keeps their serials', () => {
+    const { api, world } = setup();
+    const routes = {
+      'lady-yelena': ['twisted-weald-pixies', 2],
+      'lord-oaks-npc': ['heart-wood-treefellows', 1],
+      'wraith-elder': ['bedlam-wraiths', 3],
+      'solen-emissary-red': ['red-solen-hive', 1],
+      'solen-emissary-black': ['black-solen-hive', 0],
+    };
+    const before = new Map();
+    for (const [kind, [groupId, map]] of Object.entries(routes)) {
+      const cfg = api.questNamed[kind];
+      expect(cfg.mapHint.map).toBe(map);
+      expect(api.spawner.groups.get(groupId)).toMatchObject({ map, walkable: true });
+      const actor = api.game.findMobile(m => m.kind === kind);
+      before.set(kind, actor.serial);
+      api.game.mobile.move(actor, { ...cfg.legacyHint, z: 0 });
+    }
+    const custom = world.createMobile({ name: 'the Wraith Elder', map: 3, x: 100, y: 1667, z: 0 });
+    expect(api.questContent.placeCanonicalNpcs().added).toBe(0);
+    for (const [kind, serial] of before) {
+      expect(world.mobiles.get(serial)).toMatchObject(api.questNamed[kind].mapHint);
+    }
+    expect(custom).toMatchObject({ map: 3, x: 100, y: 1667 });
+    expect(api.questContent.placeCanonicalNpcs().added).toBe(0);
   });
 
   it('has a live spawn source for every hunt including the newly seeded groups', () => {

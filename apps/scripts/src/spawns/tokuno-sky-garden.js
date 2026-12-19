@@ -21,6 +21,7 @@ import { allMobiles, nearbyItems, nearbyMobiles } from '../_spatial.js';
 import { canCreateMobile, createMobile, destroyMobileBySerial } from '../_mobiles.js';
 import { registerWorldContentSeed } from '../_world-content.js';
 import { mobileBySerial } from '../_entities.js';
+import { applyNpcOutfit, broadcastNpc, hasNpcClothing } from '../npcs/vendors/_spawn.js';
 
 const __HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const __DATA = path.resolve(__HERE, '../data/world/spawns/tokuno-sky-garden.json');
@@ -76,6 +77,8 @@ export default function register(api) {
     if (canonicalMaster) {
       canonicalMaster._skyGardenMaster = true;
       canonicalMaster._worldContentSeed = 'sky-garden-master';
+      if (!hasNpcClothing(api, canonicalMaster)) applyNpcOutfit(api, canonicalMaster, 'mage');
+      if (added) broadcastNpc(api, canonicalMaster);
     }
     return { added: canonicalMaster ? added : 0, failed: canonicalMaster ? 0 : 1 };
   };

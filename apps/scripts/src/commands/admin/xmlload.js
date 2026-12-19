@@ -21,6 +21,7 @@ import { itemBySerial, mobileBySerial } from '../../_entities.js';
 import { destroyMobileBySerial } from '../../_mobiles.js';
 import { broadcastItemUpdate } from '../../items/scripts/_shared/broadcast.js';
 import { createItem, destroyItemBySerial } from '../../_items.js';
+import { repairCivicPosition } from '../../spawns/_placement.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // admin → commands → src, then data/{world,config}. Single-`..` left
@@ -221,7 +222,6 @@ const NAME_OVERRIDES = {
   paralithode:          'wanderer',
   nightmare:            'nightmare-piranha',  // closest visual analog
   shadowfiend:          'shadow-dweller',
-  miniaturemushroom:    'wanderer',
   eliteninja:           'wanderer',
   serpentsfangassassin: 'wanderer',
   dragonsflamemage:     'wanderer',
@@ -310,7 +310,6 @@ const NAME_OVERRIDES = {
   moltenearthelemental: 'fire-elemental',
   hungryogre:           'hungry-ogre',
   speckledscorpion:     'scorpion',
-  pumpkin:              'pumpkin-head',
   dragonsflamegrandmage:'evil-mage-lord',
   cavetroll:            'troll',
   cavetrollwrong:       'cave-troll-wrong',
@@ -337,8 +336,6 @@ const NAME_OVERRIDES = {
   warriorguildmaster:   'wanderer',
   bardguildmaster:      'bard',         // bard IS in VENDOR_ALIAS → ambient flavour
   minerguildmaster:     'wanderer',
-  // Misc one-offs.
-  exoduschest:          'wanderer',     // not actually a mob (treasure-like) — skip via wanderer fallback
   // Final-tail audit additions — recovered from the residual 3.7% drop.
   trapdoorspider:       'trapdoor-spider',
   ladyofthesnow:        'lady-of-the-snow',
@@ -372,7 +369,6 @@ const NAME_OVERRIDES = {
   spectralarmour:       'spectral-armour',
   spectralarmor:        'spectral-armour',
   swampdragon:          'swamp-dragon',
-  nestwithegg:          'wanderer',     // not a mob; treasure-like
   // Faction / order / chaos guards — ServUO town guards. wanderer
   // gives them a body; faction logic comes from a different system.
   peasant:              'wanderer',
@@ -385,10 +381,6 @@ const NAME_OVERRIDES = {
   greatermongbat:       'greater-mongbat',
   graygoblin:           'gray-goblin',
   beetle:               'giant-beetle',
-  mushroomtrap:         'wanderer',     // not a mob, world trap
-  powergenerator:       'wanderer',     // exodus dungeon prop
-  serpentnest:          'giant-serpent',
-  eggs:                 'wanderer',     // hatch-triggers, not mobs
   graygoblinmage:       'gray-goblin-mage',
   wolfspider:           'wolf-spider',
   greaterearthelemental:'earth-elemental',
@@ -396,7 +388,6 @@ const NAME_OVERRIDES = {
   flameelemental:       'fire-elemental',
   unboundenergyvortex:  'energy-vortex',
   chaosvortex:          'energy-vortex',
-  barrelofbarley:       'wanderer',     // barrel item, not a mob
 };
 
 function splitTopLevel(text, sep = '/') {
@@ -498,14 +489,7 @@ function createKindResolver(api) {
     // Ambiguous spellings (hell-cat and hellcat) need an exact match.
     compact.set(key, compact.has(key) ? null : id);
   }
-  const npcs = new Map();
-  if (api.vendors?.spawnAt && api.npcs?.get) {
-    for (const id of api.npcs.kinds?.() ?? []) {
-      const npc = api.npcs.get(id);
-      if (npc?.servuoClass) npcs.set(npc.servuoClass.toLowerCase(), id);
-      npcs.set(id.replaceAll('-', '').toLowerCase(), id);
-    }
-  }
+  const npcs = api.vendors?.spawnAt ? api.npcs : null;
   const resolved = new Map();
   return (rawName) => {
     const token = baseKindToken(rawName);
@@ -521,8 +505,8 @@ function createKindResolver(api) {
     let result = null;
     if (api.vendors?.hasKind?.(lower)) result = { kind: lower, spawnAs: 'vendor' };
     else if (monster) result = { kind: monster };
+    else if (npcs?.get?.(token)) result = { kind: npcs.get(token).definitionId, spawnAs: 'npc' };
     else if (api.vendors?.hasKind?.(fallback)) result = { kind: fallback, spawnAs: 'vendor' };
-    else if (npcs.has(lower)) result = { kind: npcs.get(lower), spawnAs: 'npc' };
     else if (known.has(fallback)) result = { kind: fallback };
     resolved.set(token, result);
     return result;
@@ -571,10 +555,24 @@ function treasureKindsFor(rawKinds) {
   return out;
 }
 
-// Item classes are not mobile aliases. Only opt in simple collectibles and
-// existing functional scripts. Addons, teleporters and encounter keys require
-// dedicated handlers even when the item-type catalogue knows their artwork.
+// Explicit opt-in: the item catalogue also contains names shared with
+// mobiles (e.g. SkeletonKey) and cannot alone determine XML spawn types.
 const COLLECTIBLES = new Map([
+  ['miniaturemushroom', { definitionId: 'MiniatureMushroom', itemId: 0x0d16, weight: 1, stackable: true, blessed: true, script: 'food' }],
+  ['pumpkin', { definitionId: 'Pumpkin', itemId: 0x0c6a, weight: 1, stackable: true, script: 'food' }],
+  ['eggs', { definitionId: 'Eggs', itemId: 0x09b5, weight: 1, stackable: true }],
+  ['barrelofbarley', { definitionId: 'BarrelOfBarley', itemId: 4014, weight: 25 }],
+  ['serpentnest', { definitionId: 'SerpentNest', itemId: 0x2233, hue: 0x456, movable: false }],
+  ['mushroomtrap', { definitionId: 'MushroomTrap', itemId: 0x1125, movable: false }],
+  ['exoduschest', {
+    definitionId: 'ExodusChest', itemId: 0x2df3, hue: 2700, weight: 0, movable: false,
+    container: true, gumpId: 0x10c, locked: true, lockLevel: 90, requiredSkill: 90, maxLockLevel: 100,
+    visible: false, trapPower: 100, trapped: { kind: 'poison', damage: 100 },
+  }],
+  // BaseAddon itself has invisible art 1. The first visible component
+  // owns the XML slot, the remaining components follow its lifecycle.
+  ['nestwithegg', { definitionId: 'NestWithEgg', itemId: 3518, hue: 449, labelNumber: 1026869, movable: false }],
+  ['powergenerator', { definitionId: 'PowerGenerator', itemId: 0x73, hue: 0x451, movable: false }],
   ['farmablecotton', { itemId:0x0C50, script:'farmable-plant', movable:false }],
   // The extracted class stores spell 677 as its art. Use the actual
   // Mysticism scroll graphic, matching the Inscription catalogue.
@@ -602,15 +600,15 @@ const BOOKS = new Map([
   ['bookofcircles', 'servuo-book-book-of-circles'],
   ['shrinemantra', 'servuo-book-shrine-mantra'],
 ]);
-const MIXED_ITEMS = new Set(['netherboltscroll', 'farmablecotton']);
+const MIXED_ITEMS = new Set(['netherboltscroll', 'farmablecotton', 'eggs', 'serpentnest']);
 
 function xmlItemSpec(api, sp) {
   if (sp.kinds.length !== 1) return null;
   const raw = sp.kinds[0].name;
   const key = raw.toLowerCase();
   if (!COLLECTIBLES.has(key) && !BOOKS.has(key)) return null;
-  const type = api.itemTypes?.resolve?.(raw);
-  if (!type?.itemId) return null;
+  const type = api.itemTypes?.resolve?.(raw) ?? COLLECTIBLES.get(key);
+  if (!type?.itemId || !type.definitionId) return null;
   const base = { definitionId: type.definitionId, itemId: type.itemId, hue: type.hue, name: type.name };
   if (BOOKS.has(key)) {
     const book = api.catalog?.items?.getItemByTag?.(BOOKS.get(key));
@@ -636,6 +634,53 @@ function sourceOf(item) {
   if (item.parent == null && item.x === src.x && item.y === src.y && item.z === src.z && item.map === src.map) return src;
   delete item._xmlSpawnerEntry;
   return null;
+}
+
+function announceXmlItem(api, item) {
+  if (item.visible === false) return;
+  try { broadcastItemUpdate(api, api.world, item); }
+  catch { /* nearby clients resync on their next world snapshot */ }
+}
+
+// Relative offsets and hues from ServUO DragonTurtleNest.cs and PowerGenerator.cs.
+const ADDON_PARTS = new Map([
+  ['NestWithEgg', [
+    { itemId: 3270, hue: 551, x: 0, y: 0, z: 2, labelNumber: 1026869 },
+    { itemId: 3374, hue: 551, x: 0, y: 0, z: 2, labelNumber: 1026869 },
+    { itemId: 16831, hue: 0, x: 1, y: 1, z: 15, labelNumber: 1112469 },
+  ]],
+  ['PowerGenerator', [
+    { itemId: 0x76, hue: 0x451, x: -1, y: 0, z: 0 },
+    { itemId: 0x75, hue: 0x451, x: 0, y: -1, z: 0 },
+    { itemId: 0x37f4, hue: 0x451, x: 0, y: 0, z: 13 },
+    { itemId: 0xbdc, hue: 0x835, x: 1, y: 0, z: -2, name: 'a control panel' },
+  ]],
+]);
+
+function syncXmlParts(api, anchor, slot) {
+  const parts = ADDON_PARTS.get(anchor.definitionId);
+  if (!parts) return;
+  const src = anchor._xmlSpawnerEntry;
+  slot.parts = src.parts ??= [];
+  for (const [i, part] of parts.entries()) {
+    const serial = slot.parts[i];
+    if (serial && sourceOf(itemBySerial(api, serial))?.anchor === anchor.serial) continue;
+    const point = { x: src.x + part.x, y: src.y + part.y, z: src.z + part.z, map: src.map };
+    let piece;
+    try {
+      piece = createItem(api, {
+        name: anchor.name, ...part, ...point, movable: false,
+        _xmlSpawnerEntry: { ...point, itemGroup: src.itemGroup, index: src.index, component: true, anchor: anchor.serial },
+      });
+    } catch (error) {
+      api.log?.(`[xmlload] component ${i} in ${src.itemGroup}: ${error.message}`);
+      continue; // retry this part on the next tick without replacing its siblings
+    }
+    if (!piece) continue;
+    slot.parts[i] = piece.serial;
+    api.world.markEntityProperties?.(anchor, 'item');
+    announceXmlItem(api, piece);
+  }
 }
 
 function spawnXmlItem(api, group, index, now) {
@@ -677,8 +722,8 @@ function spawnXmlItem(api, group, index, now) {
       return false;
     }
     slots[index] = { serial: item.serial, x, y };
-    try { broadcastItemUpdate(api, api.world, item); }
-    catch { /* nearby clients resync on their next world snapshot */ }
+    announceXmlItem(api, item);
+    syncXmlParts(api, item, slots[index]);
     return true;
   }
   return false;
@@ -693,8 +738,15 @@ function tickItemGroup(api, group, now) {
         const mob = mobileBySerial(api, slot.guardian);
         if (mob?._xmlSpawnerEntry?.itemGroup === group.id && mob.hp > 0 && !mob.ghost) continue;
       } else {
-        const src = sourceOf(itemBySerial(api, slot.serial));
-        if (src?.itemGroup === group.id && src.index === index) continue;
+        const item = itemBySerial(api, slot.serial);
+        const src = sourceOf(item);
+        if (src?.itemGroup === group.id && src.index === index) {
+          syncXmlParts(api, item, slot);
+          continue;
+        }
+        for (const serial of slot.parts ?? []) {
+          if (sourceOf(itemBySerial(api, serial))?.anchor === slot.serial) destroyItemBySerial(api, serial);
+        }
       }
       const delay = sp.minDelayMs + Math.random() * (sp.maxDelayMs - sp.minDelayMs);
       slots[index] = { readyAt: now + Math.ceil(delay) };
@@ -718,9 +770,61 @@ export function tickXmlItems(api, now = Date.now()) {
   return count;
 }
 
+// Exact raw entries and mobile aliases used by the old XML importer.
+// In particular, "giantserpent" is a real sibling of "SerpentNest".
+const LEGACY_ITEM_MOBILES = new Map([
+  ['MiniatureMushroom', 'wanderer'], ['ExodusChest', 'wanderer'], ['NestWithEgg', 'wanderer'],
+  ['mushroomtrap', 'wanderer'], ['PowerGenerator', 'wanderer'], ['eggs', 'wanderer'],
+  ['barrelofbarley', 'wanderer'], ['pumpkin', 'pumpkin-head'], ['SerpentNest', 'giant-serpent'],
+]);
+const LEGACY_GARMENT_FIELDS = new Set([
+  'serial', 'itemId', 'artId', 'hue', 'amount', 'x', 'y', 'z', 'map', 'movable',
+  'parent', 'gumpId', 'gridX', 'gridY', 'gridLocation', 'layer',
+]);
+
+let oldWandererNames;
+function unchangedItemPlaceholder(api, mob, sp) {
+  const raw = sp.kinds[0].name;
+  const kind = LEGACY_ITEM_MOBILES.get(raw);
+  if (!kind || mob._xmlSpawnerEntry !== raw || mob.kind !== kind || mob.definitionId !== kind
+      || mob.map !== sp.map || !(mob.homeX >= sp.x1 && mob.homeX <= sp.x2 && mob.homeY >= sp.y1 && mob.homeY <= sp.y2)) return false;
+  if (mob.isPlayer || mob.accountName || mob.client || mob.playerVendor || mob.ownerSerial || mob.owner
+      || mob.controlMaster || mob.controlled || mob.bonded || mob.stabled || mob.petCommand || mob.tameSince
+      || mob.mounted || mob.summoned || mob.summonedBy || mob.ghost || mob._regionalId || mob.isGuard
+      || mob._customTitle || mob._customTitleHue || mob._lastVendorHues || mob.teaches || mob._origBody
+      || mob._xmlAttach || mob._xmlData || mob.xmlAiOverride || mob.script || (mob.npcRole && mob.npcRole !== kind)) return false;
+
+  // destroyMobile cascades through the entire inventory. Leave any actor
+  // with possessions alone, except the old factory's three fixed garments.
+  if (!api.game?.inventory?.descendantsOf) return false;
+  const gear = [...api.game.inventory.descendantsOf(mob.serial)];
+  if (kind !== 'wanderer') {
+    if (gear.length || mob.vendorKind || mob.npcKind || mob.title) return false;
+    return kind === 'giant-serpent'
+      ? mob.name === 'a giant serpent' && mob.body === 21 && mob.hue === 0
+      : mob.name === 'a pumpkin head' && mob.body === 1246 && mob.hue === 75;
+  }
+  if (mob.vendorKind !== kind || mob.npcKind !== kind || mob.body !== 400 || mob.hue !== 33770
+      || (mob.title && mob.title !== 'the wanderer')) return false;
+  if (!oldWandererNames) {
+    oldWandererNames = new Set(['a wanderer']);
+    try {
+      const names = JSON.parse(readFileSync(resolve(dirname(MONSTERS), 'npc-names.json'), 'utf8'));
+      for (const name of names.human.male) oldWandererNames.add(name);
+    } catch { /* Without the original pool keep every named NPC. */ }
+  }
+  if (!oldWandererNames.has(mob.name)) return false;
+  if (!gear.length) return true;
+  const outfit = [[0x1517, 5, 904], [0x152e, 4, 954], [0x170b, 3, 0]];
+  return gear.length === outfit.length && outfit.every(([art, layer, hue]) => gear.some(it =>
+    it.parent === mob.serial && it.layer === layer && it.itemId === art && it.hue === hue
+    && it.movable === false && it.amount === 1 && it.x === 0 && it.y === 0 && it.z === 0
+    && Object.keys(it).every(key => LEGACY_GARMENT_FIELDS.has(key))));
+}
+
 export function applyXmlSpawners(api, opts = {}) {
   const catalog = loadCatalog();
-  if (!catalog.length) return { added: 0, dropped: 0, chests: 0 };
+  if (!catalog.length) return { added: 0, dropped: 0, chests: 0, failed: 1 };
   const resolveKind = createKindResolver(api);
   if (!api.spawner) {
     api.log?.('[xmlload] api.spawner missing — cannot register');
@@ -734,10 +838,16 @@ export function applyXmlSpawners(api, opts = {}) {
   world._xmlItemGroups ??= new Map();
   const existing = new Map();
   const guardians = new Map();
-  if ((!wantFacets || wantFacets.has(5)) && world._xmlSpawnersApplied.size) {
+  const placeholders = [];
+  const replacements = new Map();
+  if (world._xmlSpawnersApplied.size || world._createWorldDone) {
     for (const mob of allMobiles({ world })) {
+      if (wantFacets && !wantFacets.has(mob.map)) continue;
       const src = mob._xmlSpawnerEntry;
       if (src?.guardian && mob.hp > 0 && !mob.ghost) guardians.set(`${src.itemGroup}:${src.index}`, mob);
+      if (LEGACY_ITEM_MOBILES.has(src) && mob.spawnerId && !api.spawner.groups?.has?.(mob.spawnerId)) {
+        placeholders.push(mob);
+      }
     }
   }
   // Self-heal: rebuild the treasure-chest applied set from existing items
@@ -745,6 +855,13 @@ export function applyXmlSpawners(api, opts = {}) {
   // ones (matches the moongate self-heal pattern).
   for (const it of allItems({ world })) {
     const src = sourceOf(it);
+    if (src?.component) {
+      const owner = sourceOf(itemBySerial(api, src.anchor));
+      if ((!wantFacets || wantFacets.has(it.map)) && !owner?.parts?.includes(it.serial)) {
+        destroyItemBySerial(api, it);
+      }
+      continue;
+    }
     if (src) existing.set(`${src.itemGroup}:${src.index}`, it);
     if (it.script === 'treasure-chest' && it._xmlTreasureId) {
       world._treasureChestsApplied.add(it._xmlTreasureId);
@@ -768,12 +885,19 @@ export function applyXmlSpawners(api, opts = {}) {
     if (parentId) auxiliaryGroups++;
     else itemGroups++;
     items += tickItemGroup(api, group, Date.now());
+    // A definition alone is insufficient if terrain or the factory blocked placement.
+    if (placeholders.length && LEGACY_ITEM_MOBILES.has(sp.kinds[0].name) && slots.some(slot => {
+      const it = slot.serial && itemBySerial(api, slot.serial);
+      return it?.definitionId === spec.definitionId && it.map === sp.map && sourceOf(it)?.itemGroup === id;
+    })) replacements.set(parentId ?? id, sp);
   }
   for (let i = 0; i < catalog.length; i++) {
     const sp = catalog[i];
     if (!sp.isRunning) continue;
     if (wantFacets && !wantFacets.has(sp.map)) continue;
     if (fileFilter && !sp.name?.toLowerCase?.().includes(fileFilter)) continue;
+    const id = `xml-${sp.map}-${sp.x1}-${sp.y1}-${i}`;
+    if (opts.restoreOnly && !world._xmlSpawnersApplied.has(id)) continue;
     // Treasure chests: ServUO writes them as XmlSpawner entries with a
     // `TreasureLevel<N>` kind. Skip the mob-spawner registration and
     // place a single treasure-chest-N item at the spawner's centre tile.
@@ -805,7 +929,6 @@ export function applyXmlSpawners(api, opts = {}) {
         }
       }
     }
-    const id = `xml-${sp.map}-${sp.x1}-${sp.y1}-${i}`;
     // Keep the original ID for mobile respawns and saves. Each item
     // type in a mixed XML group has an independent slot/deadline list.
     // SET directives name external serials and are never creatures.
@@ -842,8 +965,13 @@ export function applyXmlSpawners(api, opts = {}) {
       installItems(id, sp, spec);
       continue;
     }
+    // MX is both the relative weight and a per-entry ceiling. Some
+    // rectangles contain several identical entries, e.g. SeaSerpent.
+    const entryLimits = new Map();
+    for (const { raw, weight } of kinds) entryLimits.set(raw, (entryLimits.get(raw) ?? 0) + weight);
+    const civic = kinds.every(k => k.spawnAs === 'vendor' || k.spawnAs === 'npc');
     try {
-      api.spawner.add({
+      const group = api.spawner.add({
         id, map: sp.map,
         // Some coastal and mine rectangles straddle a map boundary.
         // Keep the original coordinates in the persistent group id.
@@ -851,39 +979,45 @@ export function applyXmlSpawners(api, opts = {}) {
           x1: Math.max(0, sp.x1), y1: Math.max(0, sp.y1),
           x2: Math.min(7167, sp.x2), y2: Math.min(4095, sp.y2),
         },
-        maxCount,
+        maxCount: Math.min(maxCount, kinds.reduce((sum, k) => sum + k.weight, 0)),
+        entryLimits, civic, fixedCount: civic, centreZ: sp.centreZ,
         respawnMs: [Math.max(1000, sp.minDelayMs), Math.max(2000, sp.maxDelayMs)],
         kinds,
         proximityRange: sp.proximityRange > 0 ? sp.proximityRange : 0,
         team: sp.team | 0,
       });
+      if (civic) {
+        for (const serial of group?.spawnedSerials ?? []) {
+          const mob = mobileBySerial(api, serial);
+          const entry = kinds.find(k => k.raw === mob?._xmlSpawnerEntry);
+          repairCivicPosition(api, mob, mob, entry?.z ?? sp.centreZ);
+        }
+      }
       world._xmlSpawnersApplied.add(id);
       added++;
     } catch (e) { dropped++; api.log?.(`[xmlload] add failed ${id}: ${e.message}`); }
   }
+  // Mixed groups first adopt saved occupants so normal destruction hooks
+  // also release the retired mobile's slot in the surviving group.
+  let retired = 0;
+  for (const mob of placeholders) {
+    const sp = replacements.get(mob.spawnerId);
+    if (sp && unchangedItemPlaceholder(api, mob, sp) && destroyMobileBySerial(api, mob)) retired++;
+  }
+  if (retired) api.log?.(`[xmlload] retired ${retired} legacy mobile placeholders for XML items`);
   return { added, dropped, chests, itemGroups, items, ...(auxiliaryGroups ? { auxiliaryGroups } : {}) };
 }
 
-/** Make shop NPCs available immediately after an explicit population or a
- * runtime-registry restore. Hostile/ambient groups keep their stagger. */
-export function primeVendorSpawners(api, passes = 4) {
-  if (!api.spawner?.tick || !api.spawner.groups) return 0;
-  const isVendorKind = (entry) => {
-    const raw = Array.isArray(entry) ? entry[0] : (entry?.kind ?? entry?.name ?? entry);
-    return !!raw && api.vendors?.hasKind?.(String(raw).toLowerCase());
-  };
-  let primed = 0;
-  for (let pass = 0; pass < Math.max(1, passes | 0); pass++) {
-    const now = Date.now() + pass;
-    for (const group of api.spawner.groups.values()) {
-      if (group.spawnedSerials?.size >= group.maxCount) continue;
-      if (!group.kinds?.some?.(isVendorKind)) continue;
-      group.nextSpawnAt = now;
-      primed++;
-    }
-    api.spawner.tick(now);
-  }
-  return primed;
+/** Populate civic groups once. Wilderness groups which happen to include
+ * a wandering healer keep their normal staggered deadlines. */
+export function primeVendorSpawners(api, { facets, onMiss } = {}) {
+  return api.spawner?.primeWhere?.(group =>
+    group.civic && (!facets || facets.includes(group.map)), {
+    onMiss(group, count) {
+      api.log?.(`[xmlload] ${group.id}: ${count} unfilled NPC slots, retrying on the normal spawn schedule`);
+      onMiss?.(group, count);
+    },
+  }) ?? 0;
 }
 
 export function deleteXmlSpawners(api, opts = {}) {
@@ -998,13 +1132,19 @@ export default function register(api) {
     && api.world._createWorldDone;
   if (createWorldDone || api.world?._xmlSpawnersApplied?.size) {
     const restore = () => {
-      const result = applyXmlSpawners(api);
+      // Re-read the flags because a wipe can run between load and this
+      // callback. A partial import must not expand to all maps on restart.
+      if (!api.world._createWorldDone && !api.world._xmlSpawnersApplied?.size) return;
+      const result = applyXmlSpawners(api, { restoreOnly: !!api.world._xmlSpawnersApplied?.size });
       const primed = primeVendorSpawners(api);
       api.log?.(`[xmlload] runtime restore: +${result.added} groups, primed=${primed}`);
     };
-    if (api.lifecycle?.setTimeout) api.lifecycle.setTimeout(restore, 1500);
+    // Script initialization is synchronous after the import batch. The
+    // first turn after it completes has both NPC and vendor registries.
+    if (api.lifecycle?.setImmediate) api.lifecycle.setImmediate(restore);
+    else if (api.lifecycle?.setTimeout) api.lifecycle.setTimeout(restore, 0);
     else {
-      restoreTimer = setTimeout(restore, 1500);
+      restoreTimer = setTimeout(restore, 0);
       restoreTimer.unref?.();
     }
   }

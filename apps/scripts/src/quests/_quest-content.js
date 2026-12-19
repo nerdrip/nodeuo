@@ -50,9 +50,11 @@
 //     black-solen-queen-npc   — Black Solen final NPC
 
 import { mobileBySerial } from '../_entities.js';
-import { createMobile, destroyMobileBySerial } from '../_mobiles.js';
+import { moveMobile } from '../_movement.js';
+import { addLandGroup } from '../spawns/_placement.js';
+import { destroyMobileBySerial } from '../_mobiles.js';
 import { allMobiles } from '../_spatial.js';
-import { spawnNPC } from '../npcs/vendors/_spawn.js';
+import { applyNpcOutfit, hasNpcClothing, spawnNPC } from '../npcs/vendors/_spawn.js';
 import { FIELD_NPCS, FIELD_ROUTES, FIELD_SPAWNS } from './_fieldwork.js';
 
 /** @param {import('@uo/server/src/scripts.js').ScriptAPI} api */
@@ -231,46 +233,50 @@ export default function register(api) {
   }
 
   // ============== SPAWNS ==============
-  if (api.spawner) {
+  if (api.spawner?.add) {
+    const retiredAreas = {
+      'twisted-weald-pixies': [1, 2200, 1200, 2280, 1280],
+      'heart-wood-treefellows': [1, 2280, 1080, 2360, 1160],
+      'bedlam-wraiths': [4, 100, 1500, 220, 1620],
+      'red-solen-hive': [1, 2700, 660, 2780, 740],
+      'black-solen-hive': [1, 5600, 1840, 5680, 1920],
+    };
     const spawnGroups = [
       ...(api.ctx?.isLaboratory ? [] : FIELD_SPAWNS).map(({ kind, map, x, y, z, count, radius }) => ({
-        id: 'ml-field:' + kind, map, walkable: true, fixedCount: true,
+        id: 'ml-field:' + kind, map, fixedCount: true,
         rect: { x1: x-radius, y1: y-radius, x2: x+radius, y2: y+radius },
         maxCount: count, respawnMs: [10_000, 20_000], proximityRange: 32,
         homeRange: 5, roaming: 'home', kinds: [{ kind, z }],
       })),
-      // ML — Twisted Weald (Trammel forest north of Yew, OSI: ~map 1, around 2240, 1240).
+      // ServUO Data/Regions.xml and Spawns/solenhives.xml. Keep encounters
+      // within walking distance of their quest destinations.
       {
-        id: 'twisted-weald-pixies', map: 1,
-        rect: { x1: 2200, y1: 1200, x2: 2280, y2: 1280 },
+        id: 'twisted-weald-pixies', map: 2,
+        rect: { x1: 2150, y1: 1237, x2: 2182, y2: 1264 },
         maxCount: 6, respawnMs: [60_000, 180_000],
         kinds: ['pixie', 'mature-pixie'],
       },
-      // ML — Heart Wood (deeper grove, OSI: map 1, around 2300, 1100).
       {
         id: 'heart-wood-treefellows', map: 1,
-        rect: { x1: 2280, y1: 1080, x2: 2360, y2: 1160 },
+        rect: { x1: 7000, y1: 377, x2: 7020, y2: 397 },
         maxCount: 4, respawnMs: [120_000, 240_000],
         kinds: ['treefellow', 'treefellow-guardian'],
       },
-      // ML — Bedlam asylum (placeholder coords map 4 / Tokuno-side dungeon).
       {
-        id: 'bedlam-wraiths', map: 4,
-        rect: { x1: 100, y1: 1500, x2: 220, y2: 1620 },
+        id: 'bedlam-wraiths', map: 3,
+        rect: { x1: 89, y1: 1641, x2: 109, y2: 1661 },
         maxCount: 5, respawnMs: [120_000, 300_000],
         kinds: ['pyromancer-wraith', 'wraith'],
       },
-      // Solen Hive — Red side (canonical Felucca/Trammel coords ~2740, 700).
       {
         id: 'red-solen-hive', map: 1,
-        rect: { x1: 2700, y1: 660, x2: 2780, y2: 740 },
+        rect: { x1: 5902, y1: 1805, x2: 5925, y2: 1830 },
         maxCount: 8, respawnMs: [60_000, 180_000],
         kinds: ['red-solen-worker', 'red-solen-warrior'],
       },
-      // Solen Hive — Black side (~5640, 1880 in dungeon coordinates).
       {
-        id: 'black-solen-hive', map: 1,
-        rect: { x1: 5600, y1: 1840, x2: 5680, y2: 1920 },
+        id: 'black-solen-hive', map: 0,
+        rect: { x1: 5902, y1: 1805, x2: 5925, y2: 1830 },
         maxCount: 8, respawnMs: [60_000, 180_000],
         kinds: ['black-solen-worker', 'black-solen-warrior'],
       },
@@ -278,7 +284,7 @@ export default function register(api) {
     const registered = [];
     for (const g of spawnGroups) {
       try {
-        api.spawner.add?.(g);
+        addLandGroup(api, g, retiredAreas[g.id]);
         registered.push(g.id);
       } catch (e) {
         api.log(`quest-content: spawn ${g.id} failed: ${e.message}`);
@@ -314,7 +320,8 @@ export default function register(api) {
       outfit: 'mage',
       notoriety: 7,
       city: 'Heartwood',
-      mapHint: { map: 1, x: 1532, y: 1421 },
+      mapHint: { map: 1, x: 6988, y: 340, z: 0 },
+      legacyHint: { map: 1, x: 1532, y: 1421 },
       says: [
         'A great corruption rises in the Twisted Weald.',
         'Speak with Lady Yelena — she will guide you.',
@@ -328,7 +335,8 @@ export default function register(api) {
       outfit: 'mage',
       notoriety: 7,
       city: 'Twisted Weald',
-      mapHint: { map: 1, x: 2240, y: 1240 },
+      mapHint: { map: 2, x: 2139, y: 1269, z: -57 },
+      legacyHint: { map: 1, x: 2240, y: 1240 },
       says: [
         'The forest weeps. Bring me 5 pixie wings as proof of your resolve.',
         'When you have them, I will take you to Lord Oaks.',
@@ -342,7 +350,8 @@ export default function register(api) {
       outfit: null,
       notoriety: 7,
       city: 'Heart Wood',
-      mapHint: { map: 1, x: 2320, y: 1120 },
+      mapHint: { map: 1, x: 6986, y: 344, z: 0 },
+      legacyHint: { map: 1, x: 2320, y: 1120 },
       says: [
         'Welcome, mortal. The Heart Wood thanks you.',
         'Three corrupted treefellows roam the grove. Slay them.',
@@ -356,7 +365,8 @@ export default function register(api) {
       outfit: null,
       notoriety: 7,
       city: 'Bedlam',
-      mapHint: { map: 4, x: 145, y: 1555 },
+      mapHint: { map: 3, x: 119, y: 1681, z: 0 },
+      legacyHint: { map: 4, x: 145, y: 1555 },
       says: [
         'Through madness, clarity. Through fire, rebirth.',
         'Bring me proof of the pyromancer\'s defeat.',
@@ -370,7 +380,8 @@ export default function register(api) {
       outfit: null,
       notoriety: 5,
       city: 'Red Solen Hive',
-      mapHint: { map: 1, x: 2740, y: 700 },
+      mapHint: { map: 1, x: 5916, y: 1793, z: 0 },
+      legacyHint: { map: 1, x: 2740, y: 700 },
       says: [
         'You stand at the entrance of the Red Hive. Will you serve our queen?',
       ],
@@ -383,7 +394,8 @@ export default function register(api) {
       outfit: null,
       notoriety: 5,
       city: 'Black Solen Hive',
-      mapHint: { map: 1, x: 5640, y: 1880 },
+      mapHint: { map: 0, x: 5916, y: 1793, z: 0 },
+      legacyHint: { map: 1, x: 5640, y: 1880 },
       says: [
         'The Black Hive welcomes a worthy ally. Sapphires for the queen!',
       ],
@@ -396,7 +408,8 @@ export default function register(api) {
       outfit: null,
       notoriety: 7,
       city: 'Red Solen Hive',
-      mapHint: { map: 1, x: 2755, y: 720 },
+      mapHint: { map: 1, x: 5797, y: 1988, z: 0 },
+      legacyHint: { map: 1, x: 2755, y: 720 },
       says: [
         'Kneel, hatchling. The crown is yours.',
       ],
@@ -409,7 +422,8 @@ export default function register(api) {
       outfit: null,
       notoriety: 7,
       city: 'Black Solen Hive',
-      mapHint: { map: 1, x: 5660, y: 1900 },
+      mapHint: { map: 0, x: 5797, y: 1988, z: 0 },
+      legacyHint: { map: 1, x: 5660, y: 1900 },
       says: [
         'Kneel, hatchling. The crown is yours.',
       ],
@@ -420,51 +434,63 @@ export default function register(api) {
   // duplicating the schema.
   api.questNamed = namedQuestNPCs;
   const spawned = new Set();
-  const placeGiver = (cfg, pos) => spawnNPC(api, pos, {
-    ...cfg, title: '', fields: { name: cfg.name, kind: cfg.kind, _questGiver: cfg.questGiver },
+  const questFields = cfg => ({
+    _greetings: cfg.says, _questGiver: cfg.questGiver, _questStage: cfg.questStage, _side: cfg.side,
   });
-  const placeCanonicalNpcs = () => {
+  const placeGiver = (id, cfg, pos) => spawnNPC(api, pos, {
+    ...cfg, kind: cfg.kind ?? id, title: '', invulnerable: (cfg.notoriety ?? 7) === 7,
+    fields: { name: cfg.name, kind: cfg.kind ?? id, ...questFields(cfg) },
+  });
+  const placeCanonicalNpcs = ({ facets } = {}) => {
     let added = 0;
     let skipped = 0;
     const present = new Map();
     const key = m => [m.map, m.x, m.y, m.name].join(':');
     for (const m of allMobiles(api)) {
-      if (!m.isPlayer && !m.client) present.set(key(m), m);
+      if (!m.isPlayer && !m.client && !m.controlMaster && !m.controlled) present.set(key(m), m);
     }
     for (const [id, cfg] of Object.entries(namedQuestNPCs)) {
       const hint = cfg.mapHint;
-      if (!hint || (api.ctx?.isLaboratory && FIELD_NPCS[id])) continue;
-      const existing = present.get(key({ ...hint, name: cfg.name }));
+      if (!hint || (facets && !facets.includes(hint.map)) || (api.ctx?.isLaboratory && FIELD_NPCS[id])) continue;
+      let existing = present.get(key({ ...hint, name: cfg.name }));
+      // Migrate only the exact old generated NPC. Keep custom placements,
+      // inventory, ongoing quests and the original serial intact.
+      if (!existing && cfg.legacyHint) {
+        const previous = present.get(key({ ...cfg.legacyHint, name: cfg.name }));
+        if (previous?.kind === (cfg.kind ?? id) && previous.z === 0) {
+          moveMobile(api, previous, hint);
+          existing = previous;
+        }
+      }
       if (existing) {
-        if (existing.kind === (cfg.kind ?? id)) spawned.add(existing.serial);
+        if (existing.kind === (cfg.kind ?? id)) {
+          spawned.add(existing.serial);
+          Object.assign(existing, questFields(cfg));
+          if (cfg.outfit && !hasNpcClothing(api, existing)) applyNpcOutfit(api, existing, cfg.outfit);
+        }
         skipped++;
         continue;
       }
-      const mob = FIELD_NPCS[id] ? placeGiver(cfg, hint) : createMobile(api, api.world, {
-        definitionId: id, kind: id, name: cfg.name, body: cfg.body, hue: cfg.hue ?? 0,
-        notoriety: cfg.notoriety ?? 7,
-        invulnerable: (cfg.notoriety ?? 7) === 7,
-        x: hint.x, y: hint.y, z: 0, map: hint.map,
-      });
+      const mob = placeGiver(id, cfg, hint);
       if (!mob) continue;
-      mob._greetings = cfg.says;
-      mob._questGiver = cfg.questGiver;
-      mob._questStage = cfg.questStage;
-      mob._side = cfg.side;
       spawned.add(mob.serial);
       added++;
     }
     return { added, skipped };
   };
-  const removeCanonicalNpcs = () => {
+  const removeCanonicalNpcs = ({ facets } = {}) => {
     let removed = 0;
     for (const serial of spawned) {
       try {
         const mob = mobileBySerial(api, serial);
-        if (mob && !mob.client) { destroyMobileBySerial(api, mob); removed++; }
+        if (facets && mob && !facets.includes(mob.map)) continue;
+        if (mob && !mob.client && !mob.isPlayer && !mob.controlMaster && !mob.controlled) {
+          destroyMobileBySerial(api, mob);
+          removed++;
+        }
+        spawned.delete(serial);
       } catch { /* already removed */ }
     }
-    spawned.clear();
     return { removed };
   };
   api.questContent = { placeCanonicalNpcs, removeCanonicalNpcs };
@@ -483,17 +509,8 @@ export default function register(api) {
           ctx.state.sendSystemMessage(`Unknown quest NPC '${id}'. Try one of: ${Object.keys(api.questNamed).join(', ')}`);
           return;
         }
-        const mob = FIELD_NPCS[id] ? placeGiver(cfg, ctx.sender) : createMobile(api, api.world, {
-          definitionId: cfg.kind ?? id, kind: cfg.kind ?? id, name: cfg.name, body: cfg.body, hue: cfg.hue ?? 0,
-          notoriety: cfg.notoriety ?? 7,
-          invulnerable: (cfg.notoriety ?? 7) === 7,
-          x: ctx.sender.x, y: ctx.sender.y, z: ctx.sender.z, map: ctx.sender.map,
-        });
+        const mob = placeGiver(id, cfg, ctx.sender);
         if (mob) {
-          mob._greetings = cfg.says;
-          mob._questGiver = cfg.questGiver;
-          mob._questStage = cfg.questStage;
-          mob._side = cfg.side;
           ctx.state.sendSystemMessage(`Spawned ${cfg.name}.`);
         }
       },
@@ -520,7 +537,9 @@ export default function register(api) {
     disposers.push(() => {
       api.commands.unregister('questnpc');
       api.commands.unregister('questnpc-list');
-      removeCanonicalNpcs();
+      // The world owns these NPCs. Rebind the same serials on reload or
+      // restart. Only the explicit world removal stage despawns them.
+      spawned.clear();
       delete api.questNamed;
       delete api.questContent;
     });

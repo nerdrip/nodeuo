@@ -36,7 +36,7 @@ script helper.
 | Player/admin command | `apps/scripts/src/commands/` |
 | Item template | `apps/scripts/src/items/definitions/` or `data/config/items.json` |
 | Item behavior | `apps/scripts/src/items/scripts/` or `items/behaviors/` |
-| Mobile/NPC template | `apps/scripts/src/npcs/templates/` or `data/config/npcs.json` |
+| Mobile/NPC template | `apps/scripts/src/data/config/npcs.json` or `apps/scripts/src/data/config/monsters.json` |
 | Vendor/dialog NPC | `apps/scripts/src/npcs/vendors/` |
 | AI | `apps/scripts/src/npcs/ai/` |
 | Skill | `apps/scripts/src/skills/` and `data/config/skills.json` |
@@ -423,36 +423,33 @@ serializable data on the item, and delete through `api.game.item.destroy`.
 
 ## Mobiles And NPCs
 
-Keep data-driven mobiles/NPCs in:
+Define local NPCs in `data/config/npcs.json` and creatures in
+`data/config/monsters.json`. The generated `mobile-types.json` fills
+missing registry entries after the local definitions load.
 
-```text
-apps/scripts/src/data/config/monsters.json
-apps/scripts/src/data/config/npcs.json
-apps/scripts/src/npcs/templates/
-```
-
-For spawns and rewards, do not create manual dependencies on raw world maps.
-Use the API:
+Use `api.vendors.spawnAt` in a placement handler once the vendor registry
+is ready. It resolves the template, equips the NPC before broadcasting its
+first appearance, and binds its service behavior. The lower-level
+`api.game.mobile.create` allocates a mobile without those steps.
 
 ```js
-const mob = api.game.mobile.create({
-  kind: 'healer',
-  name: 'a healer',
-  body: 0x190,
-  x: 1498,
-  y: 1626,
-  z: 10,
-  map: 1,
-});
+const healer = api.vendors.spawnAt('healer', { x: 1498, y: 1626, z: 10, map: 1 });
 ```
 
-For speech-based NPC lookup:
+Use the role for lookups. A banker may have a personal name or a more
+specific `npcKind` such as `minter`.
 
 ```js
-const banker = api.game.findMobileNear(speaker, (m) => {
-  return m.npcRole === 'banker' || /banker/i.test(m.name ?? '');
-}, { range: 4, self: speaker });
+const banker = api.game.findMobileNear(speaker,
+  m => m.npcRole === 'banker' || m.vendorKind === 'banker',
+  { range: 12, self: speaker });
 ```
+
+The standard banker listens for `bank`, `balance`, `withdraw <amount>` and
+`check <amount>` within twelve tiles on the same facet. A criminal flag
+blocks access. Each speech request can be handled by only one teller.
+The [world lifecycle](scripting/configuration.md#world-lifecycle) describes
+how saved placements and service bindings return after a restart.
 
 ### Rich NPC conversations
 

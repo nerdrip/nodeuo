@@ -68,12 +68,14 @@ does not stringify a message a second time and calculates sorting/averages only
 when diagnostics are requested. The Operations cockpit exposes the history and
 dry-run recommendations.
 
-Spawner definitions are scheduled in a deadline min-heap. A pulse therefore
-visits only due groups instead of scanning the full CreateWorld catalogue
-(currently 6,788 groups). Mobile death and taming release slots immediately;
-admin edits to `nextSpawnAt` remain live because the deadline property queues a
-new versioned entry. `Spawner.runtimeSnapshot()` exposes heap, spawn, stale-row
-and compaction counters.
+Mobile spawner definitions are scheduled in a deadline min-heap. A pulse
+visits only due groups. The 6,788 XML rectangles currently yield 6,145
+mobile groups. Item sources and treasure chests follow separate paths.
+At world creation and restore, `Spawner.primeWhere()` fills eligible town
+groups without advancing wilderness deadlines. Mobile death and taming
+release slots immediately. Admin edits to `nextSpawnAt` queue a new versioned
+entry. `Spawner.runtimeSnapshot()` exposes heap, spawn, stale-row and
+compaction counters.
 
 Engine periodic work uses one deadline scheduler instead of dozens of native
 intervals. Each wake has a callback/time budget and missed periods are skipped

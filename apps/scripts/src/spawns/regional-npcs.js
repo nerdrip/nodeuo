@@ -24,6 +24,7 @@ import url from 'node:url';
 import { resolveStandingZ } from '../_movement.js';
 import { allMobiles } from '../_spatial.js';
 import { destroyMobileBySerial } from '../_mobiles.js';
+import { repairCivicPosition } from './_placement.js';
 
 const HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const DATA = path.resolve(HERE, '../data/world/regional-npcs.json');
@@ -61,7 +62,12 @@ const REGION_ANCHOR = {
   haven:          { x: 3503, y: 2575, map: TRAMMEL },
   'new-haven':    { x: 3503, y: 2575, map: TRAMMEL },
   'new-magincia': { x: 3724, y: 2167, map: TRAMMEL },
-  lakeshire:      { x:  590, y: 1990, map: TRAMMEL },
+  // ServUO Data/Locations/{ilshenar,trammel,tokuno}.xml
+  lakeshire:      { x: 1203, y: 1124, map: 2 },
+  'wrong-passage':{ x: 2043, y:  238, map: TRAMMEL },
+  destard:        { x: 1176, y: 2637, map: TRAMMEL },
+  'makoto-jima':  { x:  802, y: 1204, map: 4 },
+  'homare-jima':  { x:  270, y:  628, map: 4 },
   'royal-city':   { x:  769, y: 3469, map: 5 },                   // TerMur
   termur:         { x:  769, y: 3469, map: 5 },
   ter_mur:        { x:  769, y: 3469, map: 5 },
@@ -69,6 +75,16 @@ const REGION_ANCHOR = {
   tokuno:         { x:  735, y: 1255, map: 4 },                   // Zento (Tokuno facet)
   zento:          { x:  735, y: 1255, map: 4 },
   eodon:          { x:  725, y: 1838, map: 5 },                   // Eodon shares TerMur facet id
+  // Village and expedition anchors from MyrmidexThreat/Items/Rewards.cs.
+  'eodon-barako':  { x: 642, y: 1721, map: 5 },
+  'eodon-jukari':  { x: 701, y: 2106, map: 5 },
+  'eodon-kurak':   { x: 355, y: 1873, map: 5 },
+  'eodon-sakkhra': { x: 552, y: 1471, map: 5 },
+  'eodon-urali':   { x: 412, y: 1595, map: 5 },
+  'eodon-central': { x: 269, y: 1726, map: 5 },
+  // NodeUO-only quest givers live near the tiger habitat and Eodon gate.
+  'eodon-tiger-island': { x: 373, y: 1871, map: 5 },
+  'eodon-kahn':    { x: 715, y: 1866, map: 5 },
 };
 
 /** mulberry32 keyed on the id hash → repeatable offset. */
@@ -92,16 +108,27 @@ function pickPos(entry) {
   if (Array.isArray(entry.locations) && entry.locations.length) {
     return entry.locations[0];
   }
-  const anchor = REGION_ANCHOR[entry.region] ?? REGION_ANCHOR.britain;
+  const anchor = REGION_ANCHOR[entry.region];
+  if (!anchor) return null;
   const rng = mulberry32(djb2(entry.id || entry.name));
   const dx = Math.floor(rng() * 11) - 5;     // ±5 tile spread
   const dy = Math.floor(rng() * 11) - 5;
   return { x: anchor.x + dx, y: anchor.y + dy, map: anchor.map };
 }
 
-function alreadyPlaced(world, entry, pos) {
-  for (const m of allMobiles({ world })) {
-    if (m._regionalId === entry.id) return true;
+function alreadyPlaced(api, entry, pos) {
+  for (const m of allMobiles(api)) {
+    if (m.isPlayer || m.client) continue;
+    if (m._regionalId === entry.id) {
+      // Older definitions silently put every unknown region in Britain,
+      // and put Lakeshire in the sea off Trammel. Limit migration to
+      // generated actors still at those obsolete anchors.
+      const old = entry.region === 'lakeshire' ? { x: 590, y: 1990 } : REGION_ANCHOR.britain;
+      const misplaced = m.map === TRAMMEL && Math.abs(m.x - old.x) <= 5 && Math.abs(m.y - old.y) <= 5
+        && (pos.map !== TRAMMEL || ['wrong-passage', 'destard'].includes(entry.region));
+      repairCivicPosition(api, m, misplaced ? pos : m);
+      return true;
+    }
     if (m.map !== (pos.map ?? 1)) continue;
     if (m.name !== entry.name) continue;
     if (Math.abs(m.x - pos.x) > 6) continue;
@@ -113,7 +140,7 @@ function alreadyPlaced(world, entry, pos) {
 
 /** Public: spawn every regional NPC. Idempotent; safe to call from
  *  [createworld and at script load. Returns `{ placed, skipped, errors }`. */
-export function placeRegionalNpcs(api, entries = null) {
+export function placeRegionalNpcs(api, entries = null, { facets } = {}) {
   if (!api.vendors?.spawnAt) {
     return { placed: 0, skipped: 0, errors: ['vendors.spawnAt unavailable'] };
   }
@@ -126,11 +153,16 @@ export function placeRegionalNpcs(api, entries = null) {
   const out = { placed: 0, skipped: 0, errors: [] };
   for (const entry of list) {
     const pos = pickPos(entry);
+    if (!pos) {
+      out.errors.push(`${entry.id}: unknown region ${entry.region}`);
+      continue;
+    }
+    if (facets && !facets.includes(pos.map ?? TRAMMEL)) continue;
     // Snap to walkable z. createMobile defaults to caller's z, but
     // banks / abbey floors / pagodas live above land level.
     let z = pos.z ?? 0;
     try {
-      const standZ = resolveStandingZ(api, pos.map ?? 1, pos.x, pos.y, 0);
+      const standZ = resolveStandingZ(api, pos.map ?? 1, pos.x, pos.y, z);
       if (Number.isFinite(standZ)) z = standZ;
     } catch { /* fall back to provided z */ }
     const target = {
@@ -138,7 +170,15 @@ export function placeRegionalNpcs(api, entries = null) {
       name: entry.name, title: entry.title,
       body: entry.body, hue: entry.hue,
     };
-    if (alreadyPlaced(api.world, entry, target)) { out.skipped++; continue; }
+    if (alreadyPlaced(api, entry, target)) { out.skipped++; continue; }
+    if (api.spawner?.findCivicPosition) {
+      const floor = api.spawner.findCivicPosition({ ...target, z: pos.z });
+      if (!floor) {
+        out.errors.push(`${entry.id}: no reachable floor at ${pos.x},${pos.y}`);
+        continue;
+      }
+      Object.assign(target, floor);
+    }
 
     // Fall back to a generic vendorKind when entry omits it (NPC is
     // ambient flavor — pacing the streets, no shop). `wanderer` is the
@@ -170,8 +210,9 @@ export function placeRegionalNpcs(api, entries = null) {
   return out;
 }
 
-export function deleteRegionalNpcs(api) {
-  const victims = [...allMobiles(api)].filter((mobile) => mobile._regionalId).map((mobile) => mobile.serial);
+export function deleteRegionalNpcs(api, { facets } = {}) {
+  const victims = [...allMobiles(api)].filter(m => m._regionalId && !m.isPlayer && !m.client
+    && (!facets || facets.includes(m.map))).map(m => m.serial);
   let removed = 0;
   for (const serial of victims) {
     try { destroyMobileBySerial(api, serial); removed++; }
@@ -205,6 +246,7 @@ export default function register(api) {
   let cursor = 0;
   const schedule = api.lifecycle?.setImmediate ?? setImmediate;
   const populateSlice = () => {
+    if (api.world._createWorldDone === false) return;
     const slice = list.slice(cursor, cursor + 12);
     cursor += slice.length;
     const result = placeRegionalNpcs(api, slice);

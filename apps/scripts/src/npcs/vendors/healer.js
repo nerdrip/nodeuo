@@ -1,4 +1,5 @@
 import { spawnNPC } from './_spawn.js';
+import { restoreService, serviceKeywords } from './_service-speech.js';
 import { allMobiles, nearbyClients, nearbyMobiles } from '../../_spatial.js';
 
 // Healer NPC behavior.
@@ -184,20 +185,13 @@ export default function register(api) {
   for (const mob of allMobiles({ world: api.world })) {
     const roles = [mob.kind, mob.npcKind, mob.npcRole, mob.vendorKind,
       mob.behavior, mob.aiBehavior].map((v) => String(v ?? '').toLowerCase());
-    if (!roles.includes('healer')) continue;
+    if (!roles.includes('healer') || !restoreService(api, mob, 'healer')) continue;
     mob.kind ??= 'healer';
     mob.npcKind ??= 'healer';
     mob.npcRole ??= 'healer';
     mob.title ||= 'the healer';
     if (/^(?:a |an |the )?healer$/i.test(String(mob.name ?? '').trim())) {
       mob.name = api.names?.pickForMob?.({ body: mob.body }) ?? 'Roberta';
-    }
-    mob._listensToSpeech = true;
-    mob.canHearGhosts = true;
-    mob._speechKeywords = ['heal', 'resurrect', 'resurrection'];
-    if (!mob.aiBehavior) {
-      try { api.ai.attach?.(mob, 'healer'); mob.aiBehavior = 'healer'; }
-      catch { /* context-menu service routing remains available */ }
     }
   }
 
@@ -222,7 +216,7 @@ export default function register(api) {
         hp: tmpl.hp ?? 80, hpMax: tmpl.hp ?? 80,
         invulnerable: false,
         behavior: 'healer',
-        keywords: ['heal', 'resurrect', 'resurrection'],
+        keywords: serviceKeywords('healer'),
         fields: { title: tmpl.title, str: tmpl.str, dex: tmpl.dex, int: tmpl.int },
       });
       npc.canHearGhosts = true;

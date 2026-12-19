@@ -27,6 +27,7 @@ import vendor from '../../apps/scripts/src/npcs/vendors/vendor.js';
 import banker from '../../apps/scripts/src/npcs/vendors/banker.js';
 import healer from '../../apps/scripts/src/npcs/vendors/healer.js';
 import aggressive from '../../apps/scripts/src/npcs/ai/aggressive.js';
+import { hasNpcClothing } from '../../apps/scripts/src/npcs/vendors/_spawn.js';
 import encounters from '../../apps/scripts/src/quests/xml-encounters.js';
 import { CITADEL_QUESTS } from '../../apps/scripts/src/items/scripts/world/citadel.js';
 import { PRIDE } from '../../apps/scripts/src/items/scripts/world/kurak.js';
@@ -125,6 +126,16 @@ try {
       }
     }
   }
+  const components = new Set();
+  for (const item of world.items.values()) {
+    const source = item._xmlSpawnerEntry;
+    if (!source?.component) continue;
+    const parent = world.items.get(source.anchor);
+    assert.ok(serials.has(source.anchor) && parent?._xmlSpawnerEntry?.parts?.includes(item.serial),
+      'Orphan XML component ' + item.serial);
+    assert.equal(parent._xmlSpawnerEntry.itemGroup, source.itemGroup);
+    components.add(item.serial);
+  }
   const ids = [...world.items.keys()], mobIds = [...world.mobiles.keys()];
   const second = applyXmlSpawners(api);
   const localMaps = [...new Set(source.map(row=>row.map))].filter(map => landProvider.landAt(map,0,0)).sort();
@@ -132,14 +143,14 @@ try {
   console.log(JSON.stringify({ active, mobiles, mobileRefs, distinctKinds:kinds.size,
     extraEntriesInMobileGroups:Object.fromEntries(unresolved), ignoredDirectives:directives,
     treasureOnly, mixed, itemGroups, primarySlots:slots-auxiliarySlots, auxiliarySlots, slots,
-    fences:fences.size, cubs:cubs.size, localMaps, first, second, omitted, pending }, null, 2));
+    fences:fences.size, components:components.size, cubs:cubs.size, localMaps, first, second, omitted, pending }, null, 2));
   assert.equal(active, source.length, 'Unexpected disabled XML entries');
   assert.equal(first.added, mobiles);
   assert.equal(first.itemGroups, itemGroups);
   assert.equal(first.auxiliaryGroups ?? 0, auxiliary.length);
   assert.equal(unresolved.size, 0, 'Unresolved entries in mobile groups');
   assert.equal(first.items, serials.size);
-  assert.equal(first.chests + first.items + fences.size, ids.length);
+  assert.equal(first.chests + first.items + fences.size + components.size, ids.length);
   assert.equal(cubs.size, mobIds.length);
   assert.equal(first.dropped, omitted.length);
   assert.equal(mobiles + treasureOnly + itemGroups, active, 'Unresolved XML groups');
@@ -151,7 +162,7 @@ try {
   // Probe each distinct factory dispatch once, after checking the import
   // itself. This exercises constructors, not the spawner's timed placement.
   if (process.argv.includes('--probe-kinds')) {
-    const failed = [];
+    const failed = [], uncovered = [];
     for (const [label, { entry, row }] of kinds) {
       try {
         const mob = ctx.spawnFactory(world, entry.kind, {
@@ -159,12 +170,14 @@ try {
           z:entry.z ?? 0, spawnAs:entry.spawnAs,
         });
         if (!mob?.serial || world.mobiles.get(mob.serial) !== mob) failed.push(label);
+        else if ([400,401,605,606,666,667].includes(mob.body) && !hasNpcClothing(api, mob)) uncovered.push(label);
       } catch (error) {
         failed.push(label + ' ' + error.message);
       }
     }
-    console.log(JSON.stringify({ factoryProbes:kinds.size, failed }));
+    console.log(JSON.stringify({ factoryProbes:kinds.size, failed, uncovered }));
     assert.deepEqual(failed, [], 'Unusable factory results');
+    assert.deepEqual(uncovered, [], 'Missing humanoid outfits');
   }
 } finally {
   for (const fn of dispose.reverse()) fn();

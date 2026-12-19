@@ -11,4 +11,6 @@ Główny serwer i GM Land wczytują świat przed uruchomieniem dziennika zmian, 
 
 Przy błędzie zatrzymaj automatyczne restarty. Zachowaj kopię całego katalogu, w tym `world.sqlite-wal` i `world.sqlite-shm`, jeśli istnieją. Sprawdź przyczynę z logu i dostęp do katalogu. Kopię zapasową sprawdzaj w osobnym katalogu. Usunięcie bazy w celu wymuszenia pierwszego startu grozi utratą postępu.
 
+Po udanym odczycie zaludnionego świata serwer odtwarza zapisane grupy XML i uzupełnia wolne miejsca wśród miejskich NPC. Wpis `[xmlload] runtime restore` podaje liczbę odtworzonych grup i nowo utworzonych postaci. Wartość `primed=0` jest prawidłowa, gdy wszystkie stanowiska są już obsadzone. Przed ponownym generowaniem zawartości sprawdź [zasady odtwarzania świata i naprawy brakujących etapów](../scripting/configuration.md#world-lifecycle).
+
 Testy używają wyłącznie tymczasowych katalogów i obejmują rzeczywisty proces serwera. Uruchom je z `apps/server` poleceniem `pnpm exec vitest run test/world-boot-recovery.test.js`.

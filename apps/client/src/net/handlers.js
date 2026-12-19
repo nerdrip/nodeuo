@@ -89,6 +89,9 @@ function _applySelfWarLatch(m) {
 }
 
 function _applyMobilePacketFields(m, info) {
+  // The classic visibility window outlives changes to the optional
+  // component subscription. Its own remove packets end this sighting.
+  m._classicVisible = true;
   m.body = info.body;
   m.hue = info.hue;
   m.flags = info.flags;
@@ -912,12 +915,8 @@ export function registerHandlers(net) {
   });
   net.on(0x2E, (pkt) => {
     const info = decodeEquipUpdate(pkt);
-    const m = world.mobiles.get(info.mobile);
-    if (m) {
-      world.equipOnMobile(m, info.layer, {
-        serial: info.serial, itemId: info.itemId, hue: info.hue,
-      });
-    }
+    // Like attribute updates, equipment can precede the first 0x77/0x78.
+    const m = info.mobile && world.ensureMobile(info.mobile);
     // Mirror the item into `world.items` so callers that hold a serial
     // (e.g. ContainerGump opening the player's backpack) can resolve
     // its world data without needing the equipment Map. Without this
@@ -927,10 +926,11 @@ export function registerHandlers(net) {
     const oldParent = it.parent | 0;
     const oldX = it.x, oldY = it.y, oldMap = it.map ?? 1;
     const prevHue = it.hue;
-    it.itemId = info.itemId;
+    it.itemId = it.artId = info.itemId;
     it.hue    = info.hue;
     it.layer  = info.layer;
     it.parent = info.mobile;
+    if (m) world.equipOnMobile(m, it.layer, { serial: it.serial, itemId: it.itemId, hue: it.hue });
     world.linkItemParent(it, oldParent);
     world.reindexItem?.(it, oldX, oldY, oldMap, oldParent);
     bus.emit('mobile:equip', info);

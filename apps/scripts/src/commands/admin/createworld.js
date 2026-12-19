@@ -1,16 +1,6 @@
-// `[createworld` / `[deleteworld` — agregator porting ServUO's
-// `CreateWorld.cs`. Runs every world-population sub-command in sequence:
-//
-//   1. [decorate     — 107 951 statics + furniture across 6 facets
-//   2. [signgen      — 868 sign placements (Felucca + Trammel)
-//   3. [doorgen      — door / gate items wired to the door script
-//   4. [telgen       — 1374 teleporter pads (5 facets)
-//
-// The aggregator is idempotent: each underlying command tracks an
-// "applied" flag per facet on the world, so re-running [createworld
-// without [deleteworld is a no-op. ServUO supports a `nogump` argument
-// to skip the menu — we always run "all on" since we don't have the
-// gump yet.
+// ServUO CreateWorld lifecycle. Only a complete, successful pass opens
+// the normal spawner tick gate. Explicit stage selection also supports
+// repairing individual facets without recreating the whole world.
 
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -34,8 +24,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const DATA_DIR  = resolve(__dirname, '..', '..', 'data', 'world');
 // Bump whenever a full population pass changes its deterministic stages.
 // Stored in world metadata so operators can distinguish an already-current
-// shard from one that needs an explicit `[recreateworld` migration.
-export const WORLD_CONTENT_VERSION = 5;
+// shard from one that needs a fresh population pass.
+export const WORLD_CONTENT_VERSION = 6;
 
 const STAGES = [
   { name: 'Decorations', apply: applyDecorations,  remove: deleteDecorations  },
@@ -57,8 +47,9 @@ const STAGES = [
   // (Old `CivicNPCs` stage removed 2026-05-16: it placed anonymous
   // duplicates of vendors that regional already covers.)
   { name: 'RegionalNPCs',
-    apply: (api) => {
-      const r = placeRegionalNpcs(api);
+    apply: (api, opts) => {
+      const r = placeRegionalNpcs(api, null, opts);
+      for (const error of r.errors) api.log?.(`[createworld] RegionalNPCs: ${error}`);
       return { added: r.placed, failed: r.errors?.length ?? 0 };
     },
     remove: deleteRegionalNpcs,
@@ -71,8 +62,8 @@ const STAGES = [
     remove: deleteStandardSigils,
   },
   { name: 'QuestNPCs',
-    apply: (api) => api.questContent?.placeCanonicalNpcs?.() ?? { added: 0, skipped: 0 },
-    remove: (api) => api.questContent?.removeCanonicalNpcs?.() ?? { removed: 0 },
+    apply: (api, opts) => api.questContent?.placeCanonicalNpcs?.(opts) ?? { added: 0, skipped: 0 },
+    remove: (api, opts) => api.questContent?.removeCanonicalNpcs?.(opts) ?? { removed: 0 },
   },
   // Script-owned physical landmarks (champion altars, dungeon links,
   // Doom mechanisms, etc.). Their behaviours load at boot, but their
@@ -123,6 +114,7 @@ function queueWorldSave(api, state) {
 
 function runStages(api, state, opts, enabled = 0xffff, priorFailures = 0) {
   const totals = { added: 0, ran: 0, failed: priorFailures };
+  let populateNpcs = false;
   state.sendSystemMessage('CreateWorld: starting bulk population…');
   for (let i = 0; i < STAGES.length; i++) {
     if (!((enabled >> i) & 1)) {
@@ -133,7 +125,8 @@ function runStages(api, state, opts, enabled = 0xffff, priorFailures = 0) {
     try {
       const r = stage.apply(api, opts);
       const n = r.added ?? 0;
-      const stageFailures = r.failed ?? 0;
+      const stageFailures = (r.failed ?? 0) + (r.dropped ?? 0);
+      if (stage.apply === applyXmlSpawners) populateNpcs = true;
       totals.added += n;
       totals.failed += stageFailures;
       totals.ran++;
@@ -144,16 +137,19 @@ function runStages(api, state, opts, enabled = 0xffff, priorFailures = 0) {
       api.log?.(`[createworld] ${stage.name} threw: ${e.stack ?? e.message}`);
     }
   }
-  // Drain the spawner once so the first wave of mobs lands before save.
-  // ORDERING — `_createWorldDone` must be set BEFORE priming the spawner.
-  // The spawner's `tick()` early-outs when `world._createWorldDone === false`
-  // (the gate exists to prevent respawn-during-bulk-population phantom
-  // mobs), so without flipping the flag first these 4 prime ticks were
-  // silent no-ops — bankers, blacksmiths, miners and ~150 other
-  // canonical vendors never spawned at `[createworld` time, only
-  // trickling in 10 s/tick afterward. User report 2026-05-19 "no NPCs
-  // in Britain (banker should be there)". Set the flag now, prime the
-  // spawner, then continue with broadcast + save.
+  // Run after all landmarks are installed and before the first visibility
+  // refresh/save. Explicitly selected facets work even on an empty shard.
+  if (populateNpcs) {
+    try {
+      let deferred = 0;
+      const count = primeVendorSpawners(api, { ...opts, onMiss: () => { deferred++; } });
+      state.sendSystemMessage(`  XmlSpawner NPCs: +${count}` + (deferred ? `, retry pending for ${deferred} groups` : ''));
+    } catch (e) {
+      totals.failed++;
+      state.sendSystemMessage(`  XmlSpawner NPCs: FAILED — ${e.message}`);
+      api.log?.(`[createworld] spawner prime: ${e.stack ?? e.message}`);
+    }
+  }
   const allStagesSelected = STAGES.every((_, i) => ((enabled >> i) & 1) === 1);
   const fullWorldRun = !opts?.facets && allStagesSelected;
   if (fullWorldRun && totals.ran === STAGES.length && totals.failed === 0) {
@@ -161,15 +157,9 @@ function runStages(api, state, opts, enabled = 0xffff, priorFailures = 0) {
     api.world._createWorldVersion = WORLD_CONTENT_VERSION;
   }
   try {
-    // Spawner.add deliberately staggers normal first spawns by minutes;
-    // explicit world creation primes only bankers/shopkeepers immediately.
-    primeVendorSpawners(api, 4);
-  } catch (e) { api.log?.(`[createworld] spawner prime: ${e.message}`); }
-  try {
     const refreshed = refreshConnectedClients(api);
     if (refreshed > 0) state.sendSystemMessage(`  Visibility refreshed for ${refreshed} client(s)`);
   } catch (e) { api.log?.(`[createworld] mob refresh: ${e.message}`); }
-  // `_createWorldDone` was set above (before the spawner prime tick).
   queueWorldSave(api, state);
   const npcCount = countNonPlayerMobs(api.world);
   state.sendSystemMessage(
@@ -280,7 +270,7 @@ export default function register(api) {
 
   api.commands.register({
     name: 'createworld',
-    help: '[createworld [facet... | gump | force] — populate every facet with decorations, signs, doors and teleporters extracted from ServUO data. `[createworld gump` opens a preview with per-stage toggles. Refuses if the world is already populated; use [wipeworld first or [recreateworld to re-run.',
+    help: '[createworld [facet... | gump | force] — populate the world with ServUO decorations, travel routes and NPCs. Use [createworld gump to preview stages or [createworld force to fill missing content without a wipe.',
     access: 'Admin',
     run(ctx) {
       const args = ctx.args ?? [];
@@ -305,11 +295,12 @@ export default function register(api) {
       const force = args[0] === 'force';
       if (api.world._createWorldDone && !force && !args.length) {
         const applied = api.world._createWorldVersion | 0;
-        const versionHint = applied && applied !== WORLD_CONTENT_VERSION
-          ? ` Content version ${applied} is older than ${WORLD_CONTENT_VERSION}; use [recreateworld to migrate.`
+        const versionHint = applied < WORLD_CONTENT_VERSION
+          ? ` Content version ${applied} is older than ${WORLD_CONTENT_VERSION}.`
           : '';
         ctx.state.sendSystemMessage(
-          'CreateWorld: already run on this shard. Use [wipeworld for a clean slate or [recreateworld to wipe-and-repopulate in one step. Or `[createworld gump` for a per-stage preview.' + versionHint,
+          'CreateWorld: already run on this shard.' + versionHint +
+          ' Use [createworld force to fill missing content without a wipe or [createworld gump to preview stages.',
         );
         return;
       }

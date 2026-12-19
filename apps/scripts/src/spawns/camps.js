@@ -7,6 +7,14 @@
 // Maps:
 //   0 = Felucca, 1 = Trammel. These groups belong to Trammel.
 
+import { addLandGroup } from './_placement.js';
+
+const RETIRED_CAMPS = {
+  'camp-ratman-1': [1, 1650, 1730, 1680, 1760],
+  'camp-merchant-1': [1, 2070, 1310, 2090, 1330],
+  'camp-pirate-1': [1, 4200, 2900, 4230, 2930],
+};
+
 export default function register(api) {
   if (!api.spawner?.add) {
     api.log('spawn/camps: api.spawner.add unavailable');
@@ -34,16 +42,16 @@ export default function register(api) {
     { id: 'camp-lizardman-1', map: 1, rect: { x1: 1310, y1: 2360, x2: 1340, y2: 2390 }, maxCount: 5, respawnMs: [600_000, 1_200_000], kinds: ['lizardman', 'lizardman', 'lizardman-shaman'] },
 
     // Ratman camps
-    { id: 'camp-ratman-1',    map: 1, rect: { x1: 1650, y1: 1730, x2: 1680, y2: 1760 }, maxCount: 5, respawnMs: [600_000, 1_200_000], kinds: ['ratman', 'ratman', 'ratman-archer'] },
+    { id: 'camp-ratman-1',    map: 1, rect: { x1: 1740, y1: 1510, x2: 1770, y2: 1540 }, maxCount: 5, respawnMs: [600_000, 1_200_000], kinds: ['ratman', 'ratman', 'ratman-archer'] },
 
     // Banker / merchant camp (caravans)
-    { id: 'camp-merchant-1',  map: 1, rect: { x1: 2070, y1: 1310, x2: 2090, y2: 1330 }, maxCount: 4, respawnMs: [3_600_000, 7_200_000], kinds: [vendor('banker'), vendor('wanderer'), vendor('wanderer')] },
+    { id: 'camp-merchant-1',  map: 1, rect: { x1: 2070, y1: 1280, x2: 2090, y2: 1300 }, maxCount: 4, respawnMs: [3_600_000, 7_200_000], kinds: [vendor('banker'), vendor('wanderer'), vendor('wanderer')] },
 
     // Pirate camp (coastal)
-    { id: 'camp-pirate-1',    map: 1, rect: { x1: 4200, y1: 2900, x2: 4230, y2: 2930 }, maxCount: 5, respawnMs: [900_000, 1_800_000], kinds: ['pirate', 'pirate-captain'] },
+    { id: 'camp-pirate-1',    map: 1, rect: { x1: 4380, y1: 3080, x2: 4410, y2: 3110 }, maxCount: 5, respawnMs: [900_000, 1_800_000], kinds: ['pirate', 'pirate-captain'] },
   ];
 
-  for (const c of camps) api.spawner.add(c);
+  for (const c of camps) addLandGroup(api, c, RETIRED_CAMPS[c.id]);
   api.log(`spawn/camps: registered ${camps.length} camp groups`);
 
   return () => {

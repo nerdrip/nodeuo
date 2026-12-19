@@ -6,8 +6,7 @@
 // Creature stats live in data/config/monsters.json and are loaded via data.js into
 // `api.monsters`. This script is purely behavior + a spawn command.
 
-import { applyOutfit } from '../../items/behaviors/clothing-presets.js';
-import { _OUTFIT_TABLE_FOR_TEST as OUTFIT_TABLE } from '../vendors/_spawn.js';
+import { applyNpcOutfit, hasNpcClothing } from '../vendors/_spawn.js';
 import { allMobiles, nearbyClients, sendToClientsNear } from '../../_spatial.js';
 import { equipped } from '../../_inventory.js';
 import { approach, face, focus, inReach, isHumanoid, meleeDamage, retreat } from './_pursuit.js';
@@ -121,8 +120,7 @@ function reconcileAiBindings(api) {
  *  `spawner.tick`. Map cfg metadata (name keywords + magery + body) to
  *  one of the OUTFIT presets defined in items/clothing-presets.js. */
 function pickHumanoidPreset(kind, cfg) {
-  const HUMAN_BODIES = new Set([400, 401, 0x190, 0x191]);
-  if (!HUMAN_BODIES.has(cfg.body | 0)) return null;
+  if (!HUMANOID_BODIES.has(cfg.body | 0)) return null;
   const name = (kind || cfg.name || '').toLowerCase();
   // Order matters — most specific first.
   if (name.includes('mage')   || name.includes('lich')  || name.includes('necro')
@@ -271,10 +269,11 @@ export default function register(api) {
     api.ctx.spawnFactory = (world, kind, pos) => {
       // XML can name a non-shop NPC. Use the existing townsfolk factory,
       // retaining the concrete class for dialog and quest lookups.
-      if (pos?.spawnAs === 'npc') {
+      if (pos?.spawnAs === 'npc' || (!pos?.spawnAs && !api.monsters.get(kind)
+        && !api.vendors?.hasKind?.(kind) && api.npcs?.get?.(kind))) {
         const npc = api.npcs?.get?.(kind);
         if (!npc || !api.vendors?.spawnAt) return null;
-        const mob = api.vendors.spawnAt(kind, { ...pos, name: npc.name, title: npc.title ?? '' });
+        const mob = api.vendors.spawnAt(kind, { ...pos, name: pos.name ?? npc.name, title: npc.title });
         if (mob) {
           mob.kind = mob.definitionId = npc.definitionId;
           mob.servuoClass = npc.servuoClass;
@@ -341,6 +340,10 @@ export default function register(api) {
     if (!kind) continue;
     const cfg = api.monsters.get(kind);
     if (!cfg) continue;
+    if (!mob.controlMaster && !mob.summoned && !mob.ghost && HUMANOID_BODIES.has(mob.body)
+      && !hasNpcClothing(api, mob)) {
+      applyNpcOutfit(api, mob, cfg.outfit ?? pickHumanoidPreset(kind, cfg));
+    }
     stampStealable(mob);
     // Persisted `mob.aiBehavior` wins (set by spawnAggressive). Saves
     // predating the field fall back to the cfg.ai dispatch table just
@@ -480,22 +483,8 @@ function spawnAggressive(api, world, kind, pos) {
     api.systems.paragons.maybeParagon(mob, cfg);
   }
   stampStealable(mob);
-  // Dress humanoids. Templates in monsters.json don't ship outfits so
-  // brigands / evil-mages / ronin / chaos-dragoons spawned NAKED
-  // through every spawner path (xmlload, classic dungeons, spawner
-  // ticks at end of [createworld). Pick a preset by kind/cfg
-  // heuristic and apply via the existing clothing-presets helper.
-  // Templates may explicitly opt out by setting `outfit: 'none'`.
-  if (cfg.outfit !== 'none') {
-    const preset = cfg.outfit ?? pickHumanoidPreset(kind, cfg);
-    if (preset && typeof preset === 'string') {
-      const def = OUTFIT_TABLE?.[preset];
-      if (def) {
-        try { applyOutfit(api, world, mob, def); }
-        catch (e) { api.log?.(`[spawnAggressive] outfit ${preset} failed: ${e.message}`); }
-      }
-    }
-  }
+  const preset = cfg.outfit ?? pickHumanoidPreset(kind, cfg);
+  if (preset) applyNpcOutfit(api, mob, preset);
   // Most spawns on a large shard have no observers. Skip the inventory
   // lookup and both packet builders for them, encode just once otherwise.
   const observers = [...nearbyClients(api, mob)];

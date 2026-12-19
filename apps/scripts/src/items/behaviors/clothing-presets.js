@@ -142,4 +142,4 @@ export function applyOutfit(api, world, mob, preset) {
   }
 }
 
-export const _PRESETS_FOR_TEST = PRESETS;
+export { PRESETS as CLOTHING_PRESETS, PRESETS as _PRESETS_FOR_TEST };

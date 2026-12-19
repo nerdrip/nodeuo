@@ -85,7 +85,7 @@ const LOCATIONS = {
   'lost-lands':      { x: 5276, y: 4017, z: 37, map: 1, label: 'Lost Lands (Delucia)' },
   'tomb-of-kings':   { x: 1923, y:  836, z:  0, map: 1, label: 'Tomb of Kings' },
   'sanctuary':       { x: 6995, y:  396, z:  6, map: 1, label: 'Sanctuary (ML)' },
-  'twisted-weald':   { x: 6772, y:  511, z:  0, map: 1, label: 'Twisted Weald (ML)' },
+  'twisted-weald':   { x: 2189, y: 1253, z:  0, map: 2, label: 'Twisted Weald (ML)' },
   'citadel':         { x: 6444, y:  290, z:  0, map: 1, label: 'Citadel of Doom (ML)' },
   'champion-britain':{ x: 1170, y: 2231, z:  0, map: 1, label: 'Champion Spawn — Despise (Britain)' },
   'champion-destard':{ x: 1290, y: 2624, z:  0, map: 1, label: 'Champion Spawn — Destard' },

@@ -18,6 +18,8 @@ import { allMobiles } from '../_spatial.js';
 import { canCreateMobile, createMobile, destroyMobileBySerial } from '../_mobiles.js';
 import { registerWorldContentSeed } from '../_world-content.js';
 import { mobileBySerial } from '../_entities.js';
+import { moveMobile } from '../_movement.js';
+import { applyNpcOutfit, broadcastNpc, hasNpcClothing } from '../npcs/vendors/_spawn.js';
 
 const __HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const __DATA = path.resolve(__HERE, '../data/world/spawns/storyteller-tales.json');
@@ -98,6 +100,8 @@ function placeStoryteller(api, x, y, z, map) {
     if (npc) {
       npc._storyteller = true;
       npc.flags = (npc.flags | 0) | 0x10;        // frozen
+      applyNpcOutfit(api, npc, 'bard');
+      broadcastNpc(api, npc);
     }
     return npc;
   } catch (e) {
@@ -109,30 +113,35 @@ function placeStoryteller(api, x, y, z, map) {
 export default function register(api) {
   if (!api.commands || !api.world) return () => {};
 
-  const canonical = { x: 1496, y: 1624, z: 10, map: 1 };
+  const canonical = { x: 1496, y: 1624, z: 20, map: 1 };
   let canonicalNpc = null;
   const applyStoryteller = (opts = {}) => {
     if (opts.facets && !opts.facets.includes(canonical.map)) return { added: 0 };
     canonicalNpc = [...allMobiles(api)].find((mobile) =>
-      (mobile._storyteller || mobile.kind === 'storyteller') &&
+      !mobile.isPlayer && !mobile.client && (mobile._storyteller || mobile.kind === 'storyteller') &&
       mobile.name === 'Master Storyteller' && mobile.map === canonical.map &&
-      mobile.x === canonical.x && mobile.y === canonical.y && mobile.z === canonical.z);
+      mobile.x === canonical.x && mobile.y === canonical.y && (mobile.z === canonical.z || mobile.z === 10));
     const added = canonicalNpc ? 0 : 1;
     canonicalNpc ??= placeStoryteller(api, canonical.x, canonical.y, canonical.z, canonical.map);
-    if (canonicalNpc) canonicalNpc._worldContentSeed = 'canonical-storyteller';
+    if (canonicalNpc) {
+      if (canonicalNpc.z === 10) moveMobile(api, canonicalNpc, canonical);
+      canonicalNpc._storyteller = true;
+      canonicalNpc._worldContentSeed = 'canonical-storyteller';
+      if (!added && !hasNpcClothing(api, canonicalNpc)) applyNpcOutfit(api, canonicalNpc, 'bard');
+    }
     return { added: canonicalNpc ? added : 0, failed: canonicalNpc ? 0 : 1 };
   };
   const removeStoryteller = (opts = {}) => {
     if (opts.facets && !opts.facets.includes(canonical.map)) return { removed: 0 };
     const serials = new Set();
     for (const mobile of allMobiles(api)) {
+      if (mobile.isPlayer || mobile.client || mobile.controlMaster) continue;
       if ((mobile._worldContentSeed === 'canonical-storyteller') ||
           (mobile.name === 'Master Storyteller' && mobile.kind === 'storyteller' &&
            mobile.map === canonical.map && mobile.x === canonical.x && mobile.y === canonical.y)) {
         serials.add(mobile.serial >>> 0);
       }
     }
-    if (canonicalNpc) serials.add(canonicalNpc.serial >>> 0);
     let removed = 0;
     for (const serial of serials) {
       try { if (mobileBySerial(api, serial)) { destroyMobileBySerial(api, serial); removed++; } }

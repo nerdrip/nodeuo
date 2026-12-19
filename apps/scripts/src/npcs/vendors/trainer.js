@@ -2,6 +2,7 @@ import { spawnNPC } from './_spawn.js';
 import { normalizeSkillValue } from '../../_rules.js';
 import { packItems } from '../../_inventory.js';
 import { destroyItemBySerial } from '../../_items.js';
+import { allMobiles } from '../../_spatial.js';
 
 // Trainer NPC — port of ServUO `Engines/SkillTeachers/SBSkillTeacher.cs`.
 //
@@ -69,6 +70,13 @@ const SKILL_NAME_TO_ID = {
   'bushido': 53, 'ninjitsu': 54, 'spellweaving': 55, 'mysticism': 56,
   'imbuing': 57, 'throwing': 58,
 };
+
+// The speech dispatcher filters words before the trainer sees them. Use
+// the same vocabulary for command-spawned, named and restored teachers.
+export function trainerKeywords(skills) {
+  const names = Object.keys(SKILL_NAME_TO_ID).filter(name => skills.includes(SKILL_NAME_TO_ID[name]));
+  return ['teach', 'train', 'skill', ...names];
+}
 
 function distance(a, b) { return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)); }
 
@@ -170,6 +178,14 @@ export default function register(api) {
     },
   });
 
+  for (const mob of allMobiles({ world: api.world })) {
+    if (mob.isPlayer || mob.controlled || mob.client || mob.aiBehavior !== 'trainer') continue;
+    if (!Array.isArray(mob.teaches) || !mob.teaches.length) continue;
+    mob._listensToSpeech = true;
+    mob._speechKeywords = trainerKeywords(mob.teaches);
+    if (api.ai?.bindings?.get?.(mob.serial)?.behavior !== 'trainer') api.ai?.attach?.(mob, 'trainer');
+  }
+
   api.commands.register({
     name: 'trainer',
     help: '[trainer <combat|weapon|magery|craft|thief|bard> — spawn a skill trainer.',
@@ -184,13 +200,10 @@ export default function register(api) {
       }
       // BUGFIX #44 (PHASE CB): same fix as banker — was created without
       // mobileIncoming broadcast and naked. Routes through spawnNPC.
-      const lcSkillNames = (cfg.teaches || [])
-        .map((id) => (api.skills?.byId?.get?.(id)?.name ?? '').toLowerCase())
-        .filter(Boolean);
       const mob = spawnNPC(api, ctx.sender, {
         name: cfg.name, body: cfg.body, hue: cfg.hue,
         kind: 'trainer', outfit: 'mage',
-        keywords: ['teach', 'train', ...lcSkillNames],
+        keywords: trainerKeywords(cfg.teaches),
         behavior: 'trainer',
         fields: { teaches: cfg.teaches },
       });

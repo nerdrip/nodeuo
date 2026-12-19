@@ -1071,17 +1071,21 @@ export class World {
     mob._equipmentHashRevision = -1;
   }
 
-  /** Merge definition-owned appearance arriving on the NodeUO component
-   * stream into the matching classic equipment slot. Returns the owner mobile
-   * so the network layer can refresh an already-open paperdoll. */
+  /** Components can supply an entire worn item even if only movement has
+   * arrived for its owner. Keep the first item per layer as in 0x78. */
   syncEquipmentPresentation(item) {
-    const slot = this._equipIndex.get(item?.serial >>> 0);
-    if (!slot?.mob?.equipment) return null;
-    const equipped = slot.mob.equipment.get(slot.layer);
-    if (!equipped || !copyEquipmentPresentation(equipped, item)) return null;
-    slot.mob._equipmentRevision = ((slot.mob._equipmentRevision | 0) + 1) >>> 0;
-    slot.mob._equipmentHashRevision = -1;
-    return slot.mob;
+    const serial = item?.serial >>> 0;
+    const slot = this._equipIndex.get(serial);
+    const mob = item?.layer && this.mobiles.get(item.parent);
+    if (slot && (slot.mob !== mob || slot.layer !== item.layer)) {
+      this.unequipFromMobile(slot.mob, slot.layer);
+    }
+    if (!mob || !item.itemId) return null;
+    const current = mob.equipment.get(item.layer);
+    if (current && current.serial !== serial) return null;
+    const revision = mob._equipmentRevision;
+    this.equipOnMobile(mob, item.layer, { serial, itemId: item.itemId, hue: item.hue });
+    return mob._equipmentRevision !== revision ? mob : null;
   }
 
   /** Inverse of equipOnMobile — pulls a worn item off a layer. */

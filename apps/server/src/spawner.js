@@ -15,12 +15,13 @@ const spawnCap = (group, density) => Math.max(0,
 // Spawning inside a closed room, on a cliff or on a blocked wet tile can make
 // a quest impossible. Require an actual return step from an adjacent tile.
 const NEIGHBORS = [[0, 1], [1, 0], [0, -1], [-1, 0]];
-function accessibleZ(world, map, x, y, floor) {
+function accessibleZ(world, map, x, y, floor, ignoreSerial = 0) {
   if (!landProvider.landAt(map, x, y)) return null;
   const z = findStandingZ(map, x, y, floor ?? 0);
   if (z == null || (floor != null && Math.abs(z - floor) > 8)) return null;
   if (resolveStep(map, x, y, z, x, y) !== z) return null;
   for (const serial of world.sectors?.mobileSerialsNear(map, x, y, 0) ?? []) {
+    if (serial === ignoreSerial) continue;
     const mob = world.mobiles.get(serial);
     if (mob?.x === x && mob.y === y && mob.map === map && Math.abs(mob.z - z) < 16) return null;
   }
@@ -485,6 +486,91 @@ export class Spawner {
     return { groupsRemoved, trackedMobilesRemoved };
   }
 
+  _pruneOccupants(g) {
+    for (const serial of g.spawnedSerials) {
+      const m = this.world.mobiles.get(serial);
+      if (!m || m.controlMaster || m.isPlayer || (g.map != null && m.map !== g.map)) {
+        if (m?.spawnerId === g.id) delete m.spawnerId;
+        g.spawnedSerials.delete(serial);
+        this._mobileToGroup.delete(serial >>> 0);
+      }
+    }
+  }
+
+  // ServUO XmlSpawner.SpawnObject.MaxCount limits each type independently.
+  // Restored mobiles keep their raw XML entry even when two types share a
+  // service (Banker and Minter), or the same type has several directives.
+  _availableKinds(g) {
+    if (!g.entryLimits || !g.spawnedSerials.size) return g.kinds;
+    const remaining = new Map(g.entryLimits);
+    for (const serial of g.spawnedSerials) {
+      const raw = this.world.mobiles.get(serial)?._xmlSpawnerEntry;
+      if (remaining.has(raw)) remaining.set(raw, remaining.get(raw) - 1);
+    }
+    return g.kinds.filter(entry => remaining.get(entry.raw) > 0);
+  }
+
+  _spawnOne(g, now) {
+    let entry = this._pickKindEntry(this._availableKinds(g));
+    if (!entry) return false;
+    const plan = !g.civic && this.world._livingWorld?.wilds && frontierSpawn(this.world, g, entry, now);
+    if (plan && plan.kind !== entry.kind) entry = { kind: plan.kind };
+    const kind = entry?.kind;
+    if (!kind) return false;
+    const pos = g.civic
+      ? this._pickCivicPosition(g, entry.z)
+      : (plan?.rect && this._pickPos(plan.rect, g.map, entry.z, true))
+        || this._pickPos(g.rect, g.map, entry.z, g.walkable);
+    if (!pos) return false;
+    if (entry.displayName) pos.name = entry.displayName;
+    if (entry.spawnAs) pos.spawnAs = entry.spawnAs;
+    let mob;
+    try { mob = this.factory(this.world, kind, pos); }
+    catch (e) { console.error('[spawner] factory threw:', e); return false; }
+    if (!mob) return false;
+    // Stamp anchor + team so wander AI / aggro can use them.
+    mob.kind ??= kind;
+    mob.spawnerId = g.id;
+    mob.homeX = pos.x;
+    mob.homeY = pos.y;
+    mob.homeZ = pos.z;
+    mob.homeRange = g.roaming === 'stationary' ? 0 : g.roaming === 'free' ? 0 : (g.homeRange ?? 10);
+    mob.roaming = g.roaming ?? 'home';
+    if (typeof g.team === 'number') mob.team = g.team;
+    mob._xmlSpawnerEntry = entry.raw ?? entry.kind;
+    g.spawnedSerials.add(mob.serial);
+    this._mobileToGroup.set(mob.serial >>> 0, g.id);
+    plan?.commit?.();
+    try { applySpawnDirectives(mob, { world: this.world, group: g, entry }); }
+    catch (e) { console.error(`[spawner ${g.id}] xml directives threw:`, e); }
+    try { g.onSpawn?.(this.world, mob, g); }
+    catch (e) { console.error(`[spawner ${g.id}] onSpawn threw:`, e); }
+    this.diagnostics.groupsSpawned++;
+    return true;
+  }
+
+  // Explicit population must not compete with the normal, adaptive tick
+  // budget or consume deadlines from unrelated groups. Spawn through the
+  // same ownership, placement and directive path used for timed respawns.
+  primeWhere(predicate, { now = Date.now(), onMiss } = {}) {
+    let spawned = 0;
+    for (const g of this.groups.values()) {
+      if (!predicate(g) || g.enabled === false || g.recoverUntil > now
+          || !this._scheduleActive(g, now) || !this._regionConditionsMet(g)
+          || (g.proximityRange > 0 && !this._playerNear(g))) continue;
+      this._pruneOccupants(g);
+      const vacancies = spawnCap(g, this._densityFactor) - g.spawnedSerials.size;
+      for (let i = 0; i < vacancies; i++) {
+        if (!this._spawnOne(g, now)) {
+          onMiss?.(g, vacancies - i);
+          break;
+        }
+        spawned++;
+      }
+    }
+    return spawned;
+  }
+
   tick(now = Date.now()) {
     const tickStarted = performance.now();
     // Don't tick spawner until `[createworld` has finished. Bug-hunt #3
@@ -517,19 +603,7 @@ export class Spawner {
         }
         continue;
       }
-      // Cull dead/missing/escaped/tamed serials. Bug-hunt #10 #5: a
-      // tamed mob keeps eating spawner slots forever (`controlMaster` set
-      // → still in world.mobiles but not the spawner's responsibility).
-      // Same for a mob that wandered or got `[teled` far outside the
-      // group's spawn rect — let the spawner refill the wild.
-      for (const serial of g.spawnedSerials) {
-        const m = this.world.mobiles.get(serial);
-        if (!m || m.controlMaster || m.isPlayer || (g.map != null && m.map !== g.map)) {
-          if (m?.spawnerId === g.id) delete m.spawnerId;
-          g.spawnedSerials.delete(serial);
-          this._mobileToGroup.delete(serial >>> 0);
-        }
-      }
+      this._pruneOccupants(g);
       if (g.recoverUntil > now) {
         g.nextSpawnAt = g.recoverUntil;
         continue;
@@ -555,38 +629,7 @@ export class Spawner {
       // its factory cannot spawn or the target tile is blocked.
       if (delay <= 0) deferred.push(deadline);
       else g.nextSpawnAt = now + delay;
-      let entry = this._pickKindEntry(g.kinds);
-      const plan = this.world._livingWorld?.wilds && frontierSpawn(this.world, g, entry, now);
-      if (plan && plan.kind !== entry.kind) entry = { kind: plan.kind };
-      const kind = entry?.kind;
-      if (!kind) continue;
-      const pos = (plan?.rect && this._pickPos(plan.rect, g.map, entry.z, true))
-        || this._pickPos(g.rect, g.map, entry.z, g.walkable);
-      if (!pos) continue;
-      if (entry.displayName) pos.name = entry.displayName;
-      if (entry.spawnAs) pos.spawnAs = entry.spawnAs;
-      let mob;
-      try { mob = this.factory(this.world, kind, pos); }
-      catch (e) { console.error('[spawner] factory threw:', e); continue; }
-      if (!mob) continue;
-      // Stamp anchor + team so wander AI / aggro can use them.
-      mob.kind ??= kind;
-      mob.spawnerId = g.id;
-      mob.homeX = pos.x;
-      mob.homeY = pos.y;
-      mob.homeZ = pos.z;
-      mob.homeRange = g.roaming === 'stationary' ? 0 : g.roaming === 'free' ? 0 : (g.homeRange ?? 10);
-      mob.roaming = g.roaming ?? 'home';
-      if (typeof g.team === 'number') mob.team = g.team;
-      mob._xmlSpawnerEntry = entry.raw ?? entry.kind;
-      g.spawnedSerials.add(mob.serial);
-      this._mobileToGroup.set(mob.serial >>> 0, g.id);
-      plan?.commit?.();
-      try { applySpawnDirectives(mob, { world: this.world, group: g, entry }); }
-      catch (e) { console.error(`[spawner ${g.id}] xml directives threw:`, e); }
-      try { g.onSpawn?.(this.world, mob, g); }
-      catch (e) { console.error(`[spawner ${g.id}] onSpawn threw:`, e); }
-      this.diagnostics.groupsSpawned++;
+      this._spawnOne(g, now);
     }
     for (const deadline of deferred) {
       const group = this._validDeadline(deadline);
@@ -615,6 +658,42 @@ export class Spawner {
     this._removeDestroyHook?.();
     this._removeDestroyHook = null;
     if (this.world?._spawner === this) this.world._spawner = null;
+  }
+
+  _pickCivicPosition({ rect, map, centreZ }, z) {
+    const { x1, y1, x2, y2 } = rect;
+    const pick = floor => {
+      if (x1 !== x2 || y1 !== y2) {
+        const pos = this._pickPos(rect, map, floor, true);
+        if (pos) return pos;
+      }
+      return this.findCivicPosition({ x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, map, z: floor });
+    };
+    // ServUO CentreZ keeps bank staff on the bank floor even when an
+    // upper floor is walkable above a blocked tile. Only an explicit /Z/
+    // directive is mandatory: some outdoor areas span a steep slope.
+    const pos = pick(z ?? centreZ);
+    return !pos && z == null && centreZ != null ? pick(null) : pos;
+  }
+
+  // Many ServUO shops have a one-tile anchor but several different NPCs.
+  // Prefer the anchor, then the closest vacant floor with a way in and out.
+  // Explicit XML floor hints must stay on the requested storey.
+  findCivicPosition({ map, x, y, z }, ignoreSerial = 0) {
+    const mapped = !!landProvider.landAt(map, x, y);
+    for (let radius = 0; radius <= 5; radius++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        for (let dy = -radius; dy <= radius; dy++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0) continue;
+          const nz = mapped ? accessibleZ(this.world, map, nx, ny, z, ignoreSerial) : z ?? 0;
+          if (nz == null || this.world.canSpawnMobile?.(nx, ny, nz, map) === false) continue;
+          return { x: nx, y: ny, z: nz, map };
+        }
+      }
+    }
+    return null;
   }
 
   _pickPos(rect, map, fixedZ = null, walkable = false) {

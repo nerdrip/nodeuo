@@ -2806,15 +2806,16 @@ const DIRECTION_DELTAS = [
   [-1, -1], // 7 NW
 ];
 
+const speechUtf8 = new TextDecoder('utf-8', { fatal: true });
+
 function handleUnicodeSpeech(state, pkt) {
-  if (state.stage !== Stage.InWorld || !state.mobile) return;
+  if (state.stage !== Stage.InWorld || !state.mobile || pkt.length < 12) return;
   const r = new PacketReader(pkt);
   r.readU8(); r.readU16();     // opcode + length
   const type = r.readU8();
   const hue = r.readU16();
   const font = r.readU16();
   const lang = r.readAsciiFixed(4);
-  // If type has high bit set, keywords follow (ignored for MVP).
   let text;
   // Bug-hunt #8 #7: ServUO + CUO cap player speech at 128 unicode chars.
   // The reader was unbounded — a 64 KB unicode burst gets re-broadcast
@@ -2822,11 +2823,24 @@ function handleUnicodeSpeech(state, pkt) {
   // Cap defensively here.
   const MAX_SPEECH_CHARS = 128;
   if ((type & 0xC0) !== 0) {
-    text = r.readUnicodeNull(MAX_SPEECH_CHARS);
+    // ClassicUO packs the count and each keyword into 12 bits, followed
+    // by UTF-8. Match services against the actual words as with plain 0xAD.
+    if (r.remaining < 2) return;
+    const count = r.readU16() >>> 4;
+    if (count > 50) return;
+    const extra = Math.ceil((count + 1) * 12 / 8) - 2;
+    if (r.remaining <= extra || r.remaining - extra > 4 * MAX_SPEECH_CHARS + 1) return;
+    r.skip(extra);
+    const bytes = r.readBytes(r.remaining);
+    const end = bytes.indexOf(0);
+    if (end < 1) return;
+    try { text = speechUtf8.decode(bytes.subarray(0, end)); }
+    catch { return; }
+    if (text.length > MAX_SPEECH_CHARS) return;
   } else {
     text = r.readUnicodeNull(MAX_SPEECH_CHARS);
   }
-  processPlayerSpeech(state, { type, hue, font, lang, text });
+  processPlayerSpeech(state, { type: type & 0x3f, hue, font, lang, text });
 }
 
 function vendorSpeechIntent(text, vendor) {
@@ -2845,7 +2859,7 @@ function vendorSpeechIntent(text, vendor) {
     ) ? 'sell' : null;
 }
 
-function tryOpenVendorFromSpeech(state, speaker, text, hue = 0x03B2) {
+function tryOpenVendorFromSpeech(state, speaker, text, hue, range) {
   const world = state.ctx?.world;
   // Living vendors cannot understand ghost speech and a dead player must not
   // be able to invoke the direct buy/sell fast path. NPCs which explicitly
@@ -2854,7 +2868,7 @@ function tryOpenVendorFromSpeech(state, speaker, text, hue = 0x03B2) {
   let best = null;
   let bestIntent = null;
   let bestDist = Infinity;
-  for (const mob of nearbyMobiles(world, speaker, speaker, 18)) {
+  for (const mob of nearbyMobiles(world, speaker, speaker, Math.min(range, VENDOR_USE_RANGE))) {
     if (mob.client) continue;
     if (!vendors.get(mob.serial)) continue;
     const intent = vendorSpeechIntent(text, mob);
@@ -3019,7 +3033,9 @@ function processPlayerSpeech(state, { type = 0, hue = 0x03B2, font = 3, lang = '
     state.ctx?.events?.emit?.('speech', { speaker: mob, state, text, hue, type });
   } catch (e) { console.error('[net] speech event threw:', e); }
   transmitCommunicationCrystals(state, mob, text);
-  const handledVendorSerial = tryOpenVendorFromSpeech(state, mob, text, hue);
+  // The trade session is already live. A second shop processing the same
+  // line on its AI tick would replace that session and open a second window.
+  if (tryOpenVendorFromSpeech(state, mob, text, hue, range)) return;
 
   // PHASE AG/AY/BH — push speech into nearby NPCs' `_heardSpeech` queue
   // so AI behaviours can react on their next tick.
@@ -3035,19 +3051,15 @@ function processPlayerSpeech(state, { type = 0, hue = 0x03B2, font = 3, lang = '
   //      can skip this by leaving the field undefined; PHASE BH wires
   //      banker/trainer/town-crier to declare their keywords so we
   //      stop pushing pure noise.
-  //   3. Distance + map filter — same 18-tile bound as visibility.
+  //   3. Sector, map, layer and distance filters use the speech range.
   //
   // Drop OLDEST when overflowing (PHASE AT #10): AI consumes via
   // shift(), so keeping the latest 16 utterances mirrors the FIFO.
-  // A single utterance may reach several bank tellers. Share one receipt
-  // so only one listener can debit the account for a given request.
-  const bankReceipt = /^(?:withdraw|check)\s+\d+\s*$/i.test(text) ? {} : null;
-  const queueForNpc = (other) => {
-    if (!other || other === mob || other.client) return;
-    if ((other.serial >>> 0) === handledVendorSerial) return;
-    if (!other._listensToSpeech) return;
-    if (other.map !== mob.map) return;
-    if (Math.abs(other.x - mob.x) > range || Math.abs(other.y - mob.y) > range) return;
+  // As in ServUO's SpeechEventArgs.Handled, tellers share one receipt per
+  // utterance, including opens and balance requests as well as debits.
+  let receipt;
+  for (const other of nearbyMobiles(state.ctx.world, mob, mob, range)) {
+    if (other.client || !other._listensToSpeech) continue;
     const heardText = ghostSpeaker && !canHearGhostSpeech(other) ? getGhostText() : text;
     const lcText = String(heardText ?? '').toLowerCase();
     const keywords = other._speechKeywords;
@@ -3056,26 +3068,13 @@ function processPlayerSpeech(state, { type = 0, hue = 0x03B2, font = 3, lang = '
       for (const k of keywords) {
         if (typeof k === 'string' && lcText.includes(k)) { hit = true; break; }
       }
-      if (!hit) return;
+      if (!hit) continue;
     }
     other._heardSpeech ??= [];
-    other._heardSpeech.push({ speaker: mob, text: heardText, hue, receipt: bankReceipt });
+    other._heardSpeech.push({ speaker: mob, text: heardText, hue, receipt: receipt ??= {} });
     while (other._heardSpeech.length > 16) other._heardSpeech.shift();
-  };
-  // Sector-aware fan-out — walks only mobile buckets in the 18-tile
-  // earshot radius instead of all 11.7k mobiles. Speech is one of the
-  // highest-frequency events (player chat + NPC barks); the old full
-  // walk dominated handler-tick on populated shards. Bug-hunt #2 B7.
-  const w = state.ctx.world;
-  const sectors = w.sectors;
-  if (sectors?.mobileSerialsNear) {
-    for (const s of sectors.mobileSerialsNear(mob.map, mob.x, mob.y, range)) {
-      queueForNpc(w.mobiles.get(s));
-    }
-    return;
-  }
-  for (const other of w.mobiles.values()) {
-    queueForNpc(other);
+    // No combat target: just wake the listener when its queue becomes nonempty.
+    if (other._heardSpeech.length === 1) state.ctx.ai?.wake?.(other);
   }
 }
 

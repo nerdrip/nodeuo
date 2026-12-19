@@ -1,22 +1,11 @@
-// PHASE CB — shared NPC spawn helper.
-//
-// Centralises the "create mobile + apply default clothing + broadcast
-// mobileIncoming" pipeline that every NPC-spawning script needs. Before
-// this file:
-//
-//   - Bankers and Trainers were spawned but NEVER broadcast — invisible
-//     until the player walked away and back (BUGFIX #44).
-//   - Different NPCs had subtly different broadcast loops; some
-//     forgot to send equipment, some forgot to filter by map.
-//   - NPCs spawned naked (BUGFIX #44: newly created NPCs need clothing).
-//
-// Now every NPC goes through `spawnNPC(api, sender, opts)` and looks the
-// part on day one.
+// Shared clothing and first appearance for NPC commands, shops and spawners.
 
-import { applyOutfit } from '../../items/behaviors/clothing-presets.js';
+import { readFileSync } from 'node:fs';
+import { CLOTHING_PRESETS } from '../../items/behaviors/clothing-presets.js';
 import { equipped } from '../../_inventory.js';
-import { allMobiles } from '../../_spatial.js';
+import { nearbyClients } from '../../_spatial.js';
 import { createMobile } from '../../_mobiles.js';
+import { createItem } from '../../_items.js';
 
 /** Heuristic: an article-prefixed name like "a banker" / "an alchemist"
  *  is generic — replace it with a personal name from the pool. Anything
@@ -36,7 +25,7 @@ function titleForKind(kind) {
 
 /**
  * Default outfit per kind. Wardrobe presets live in
- * apps/scripts/src/items/clothing-presets.js — we reference them by name
+ * items/behaviors/clothing-presets.js — we reference them by name
  * so a balance pass on the preset table propagates to every NPC.
  */
 const KIND_OUTFIT = {
@@ -47,6 +36,115 @@ const KIND_OUTFIT = {
   guard:   'warrior',
   crier:   'peasant',
 };
+
+// Named characters use more specific wardrobe labels than [outfit.
+const OUTFIT_ALIASES = {
+  druid: 'mage', necro: 'mage', robed: 'mage',
+  ranger: 'warrior', paladin: 'warrior', guard: 'warrior', samurai: 'warrior',
+  ninja: 'bandit', bard: 'noble', guild: 'noble',
+};
+
+const HUMAN_OR_ELF = new Set([400, 401, 605, 606]);
+
+// ServUO BaseVendor.InitOutfit uses race-specific art. Gargish cloth kilts
+// occupy Gloves, so they can coexist with the leggings on Pants.
+function gargishOutfit(body) {
+  const female = body === 667 ? 1 : 0;
+  return [
+    { itemId: 0x0406 - female, layer: 13, hue: 904 },
+    { itemId: 0x040A - female, layer: 4, hue: 954 },
+    { itemId: 0x0408 - female, layer: 7, hue: 1107 },
+  ];
+}
+
+// Script hosts without the active item registry still have the authored
+// clothes. Read once, and only when a template cannot be resolved live.
+let fallbackClothing;
+function fallbackDefinition(name) {
+  if (!fallbackClothing) {
+    const file = new URL('../../data/config/items.json', import.meta.url);
+    const rows = JSON.parse(readFileSync(file, 'utf8'));
+    fallbackClothing = new Map(rows.filter(row => row.clothing).map(row => [row.definitionId, row]));
+  }
+  return fallbackClothing.get(name);
+}
+
+// Shop packs, hair, hats, weapons and cloaks are not clothing coverage.
+// In particular older armorers had trousers and a cloak, but no shirt.
+export function hasNpcClothing(api, mob) {
+  let torso = false;
+  let legs = false;
+  const body = mob.bodyId ?? mob.body;
+  const gargoyle = body === 666 || body === 667;
+  for (const { layer, itemId } of equipped(api, mob)) {
+    if (layer === 22 && itemId !== 0x153B) return true;
+    // Older vendors in Ter Mur were given a human shirt on layer 5.
+    if (layer === 13 || (!gargoyle && (layer === 5 || (layer === 17 && itemId !== 0x1541)))) torso = true;
+    if (layer === 4 || layer === 23 || layer === 24 || itemId === 0x407 || itemId === 0x408) legs = true;
+    if (torso && legs) return true;
+  }
+  return false;
+}
+
+/** Fill vacant layers only. Both creation and save repair use this path.
+ * The caller sends one mobileIncoming after all layers have been created. */
+export function applyNpcOutfit(api, mob, requestedPreset) {
+  if (!mob || mob.isPlayer || requestedPreset === 'none' || requestedPreset === 'naked') return;
+  const body = mob.bodyId ?? mob.body;
+  let pieces = requestedPreset;
+  // Explicit art lists are already tailored to the creature. The human
+  // templates used by shopkeepers must not be put on animals or gargoyles.
+  if (!HUMAN_OR_ELF.has(body) && (!Array.isArray(pieces) || pieces.some(piece => piece.template))) {
+    if (body !== 666 && body !== 667) return;
+    pieces = gargishOutfit(body);
+  } else if (!Array.isArray(pieces)) {
+    const key = String(requestedPreset ?? 'peasant').replace(/^elf-/, '');
+    const name = OUTFIT_ALIASES[key] ?? key;
+    pieces = Object.hasOwn(CLOTHING_PRESETS, name) ? CLOTHING_PRESETS[name] : CLOTHING_PRESETS.peasant;
+  }
+  const occupied = new Set(Array.from(equipped(api, mob), item => item.layer));
+  for (const piece of pieces) {
+    try {
+      const live = piece.template && (api.templates?.getTemplate?.(piece.template) ?? api.templates?.get?.(piece.template));
+      const def = live ?? (piece.template && fallbackDefinition(piece.template));
+      if (piece.template && !def) throw new Error('unknown clothing template');
+      const layer = def?.equipLayer ?? piece.layer;
+      if (!Number.isInteger(layer) || layer < 1 || layer > 24 || layer === 21 || occupied.has(layer)) continue;
+      const data = {
+        parent: mob.serial, layer, movable: false,
+        x: mob.x, y: mob.y, z: mob.z, map: mob.map,
+        hue: piece.hue ?? def?.defaultHue ?? def?.hue ?? 0,
+      };
+      const item = live && api.templates?.spawn
+        ? api.templates.spawn(api.world, piece.template, data)
+        : createItem(api, {
+          ...data, definitionId: def?.definitionId, itemId: def?.artId ?? def?.itemId ?? piece.artId ?? piece.itemId,
+        });
+      if (!item) continue;
+      occupied.add(layer);
+      api.itemScripts?.dispatch?.(api.world, item, 'onEquip', mob);
+    } catch (e) {
+      api.log?.(`NPC outfit: ${piece?.template ?? piece?.itemId} failed: ${e.message}`);
+    }
+  }
+}
+
+export function broadcastNpc(api, mob) {
+  if (!api.protocol?.mobileIncoming) return;
+  const observers = [...nearbyClients(api, mob)];
+  if (!observers.length) return;
+  const equipment = Array.from(equipped(api, mob), it => ({
+    serial: it.serial, itemId: it.itemId, layer: it.layer, hue: it.hue ?? 0,
+  }));
+  const incoming = api.protocol.mobileIncoming({
+    serial: mob.serial, body: mob.body,
+    x: mob.x, y: mob.y, z: mob.z,
+    direction: mob.direction ?? 0, hue: mob.hue ?? 0,
+    flags: mob.flags ?? 0, notoriety: mob.notoriety ?? 1,
+    equipment,
+  });
+  for (const other of observers) other.client.send(incoming);
+}
 
 /**
  * @param {import('@uo/server/src/scripts.js').ScriptAPI} api
@@ -60,7 +158,7 @@ const KIND_OUTFIT = {
  * @param {number}  [opts.notoriety]   default 7 (Invulnerable yellow)
  * @param {boolean} [opts.invulnerable]   default true
  * @param {string}  [opts.kind]        for default-outfit lookup
- * @param {string}  [opts.outfit]      preset name override (peasant|warrior|mage|noble|bandit|pirate)
+ * @param {string|Array<{itemId:number, layer:number, hue?:number}>} [opts.outfit]
  * @param {string[]} [opts.keywords]   speech-listen keywords; sets _listensToSpeech
  * @param {string}  [opts.behavior]    AI behavior name to attach via api.ai.attach
  * @param {string}  [opts.title]       role suffix, e.g. "the banker"
@@ -113,25 +211,7 @@ export function spawnNPC(api, sender, opts) {
     mob._speechKeywords = opts.keywords;
   }
 
-  // Default outfit. Skips silently when no preset is registered yet
-  // (cold boot before items.json loaded).
-  const presetName = opts.outfit ?? KIND_OUTFIT[opts.kind] ?? 'peasant';
-  if (api.templates && presetName) {
-    try {
-      // Build the per-piece list inline so we don't pull the full
-      // CREATOR_PRESETS table; this keeps the spawn helper self-contained.
-      // We call applyOutfit which handles the layered equip + broadcast
-      // of equipUpdate per piece.
-      const preset = OUTFIT_TABLE[presetName] ?? OUTFIT_TABLE.peasant;
-      applyOutfit(api, world, mob, preset);
-      // Fire onCreate for any scripted clothing piece.
-      for (const it of equipped(api, mob)) {
-        api.itemScripts?.dispatch?.(world, it, 'onCreate');
-      }
-    } catch (e) {
-      api.log?.(`spawn: outfit ${presetName} failed: ${e.message}`);
-    }
-  }
+  applyNpcOutfit(api, mob, opts.outfit ?? KIND_OUTFIT[opts.kind]);
 
   // Attach AI.
   if (opts.behavior && api.ai) {
@@ -142,77 +222,6 @@ export function spawnNPC(api, sender, opts) {
     catch (e) { api.log?.(`spawn: attach ${opts.behavior} failed: ${e.message}`); }
   }
 
-  // Broadcast — every nearby client must see the mob (with equipment) or
-  // the NPC is invisible until they walk away and back.
-  if (api.protocol?.mobileIncoming) {
-    const equipment = [];
-    for (const it of equipped(api, mob)) {
-      equipment.push({
-        serial: it.serial, itemId: it.itemId,
-        layer: it.layer, hue: it.hue ?? 0,
-      });
-    }
-    const incoming = api.protocol.mobileIncoming({
-      serial: mob.serial, body: mob.body,
-      x: mob.x, y: mob.y, z: mob.z,
-      direction: mob.direction ?? 0, hue: mob.hue ?? 0,
-      flags: mob.flags ?? 0, notoriety: mob.notoriety ?? 1,
-      equipment,
-    });
-    // BUGFIX #65 (PHASE CW): the previous loop filtered by map only —
-    // missing the canon UO 18-tile visibility radius. An NPC spawned
-    // in Britain would emit a mobileIncoming to every player on the
-    // SAME facet regardless of distance. Add the radius check.
-    for (const other of allMobiles({ world })) {
-      if (!other.client) continue;
-      if (other.map !== mob.map) continue;
-      if (Math.abs(other.x - mob.x) > 18 || Math.abs(other.y - mob.y) > 18) continue;
-      other.client.send(incoming);
-    }
-  }
-
+  broadcastNpc(api, mob);
   return mob;
 }
-
-/**
- * Outfit catalogue mirrors `apps/scripts/src/items/clothing-presets.js`.
- * Inlined here to avoid a circular import between npcs/_spawn.js and
- * items/clothing-presets.js (which imports from server packages).
- */
-const OUTFIT_TABLE = {
-  peasant: [
-    { template: 'shirt',      layer:  5, hue: 904 },
-    { template: 'long-pants', layer:  4, hue: 954 },
-    { template: 'sandals',    layer:  3, hue: 1107 },
-  ],
-  warrior: [
-    { template: 'leather-tunic',    layer: 13 },
-    { template: 'leather-leggings', layer: 24 },
-    { template: 'leather-cap',      layer:  6 },
-    { template: 'boots',            layer:  3 },
-    { template: 'cloak',            layer: 20, hue: 0x21 },
-  ],
-  mage: [
-    { template: 'fancy-shirt', layer:  5, hue: 1109 },
-    { template: 'long-pants',  layer:  4, hue:   38 },
-    { template: 'robe',        layer: 22, hue:   38 },
-    { template: 'wizard-hat',  layer:  6, hue:   38 },
-    { template: 'shoes',       layer:  3, hue:   68 },
-  ],
-  noble: [
-    { template: 'doublet',       layer:  5, hue:   68 },
-    { template: 'long-pants',    layer:  4, hue: 1175 },
-    { template: 'shoes',         layer:  3, hue:   68 },
-    { template: 'cloak',         layer: 20, hue: 1175 },
-    { template: 'feathered-hat', layer:  6 },
-  ],
-  bandit: [
-    { template: 'shirt',       layer:  5, hue: 37 },
-    { template: 'short-pants', layer:  4, hue: 38 },
-    { template: 'bandana',     layer:  6, hue: 37 },
-    { template: 'boots',       layer:  3 },
-    { template: 'body-sash',   layer: 12, hue: 37 },
-  ],
-};
-
-export const _OUTFIT_TABLE_FOR_TEST = OUTFIT_TABLE;

@@ -438,8 +438,8 @@ function componentEntityToLegacy(entity) {
   }
   if (components.containment) {
     mask |= NodeUOWorldField.Parent;
-    row.parent = Number(components.containment.parent) >>> 0;
-    row.layer = Number(components.containment.layer) | 0;
+    if (components.containment.parent !== undefined) row.parent = Number(components.containment.parent) >>> 0;
+    if (components.containment.layer !== undefined) row.layer = Number(components.containment.layer) | 0;
   }
   row.mask = mask;
   return row;
@@ -546,6 +546,14 @@ function applyNodeUOWorldDelta(net, message) {
       && message.sequence >= message.acknowledge) {
     for (const serial of state.worldSnapshotPrevious) {
       if (!state.worldSnapshotPending.has(serial)) {
+        // A lower component budget can omit entire outfits still visible in
+        // the classic window. The next 0x77 only carries movement, so losing
+        // their 0x78 here would leave a bare actor until another full spawn.
+        if (world.mobiles.get(serial)?._classicVisible) continue;
+        const item = world.items.get(serial);
+        const owner = item?.layer && world.mobiles.get(item.parent);
+        if (owner?._classicVisible && !state.worldSnapshotPending.has(owner.serial)
+            && owner.equipment.get(item.layer)?.serial === serial) continue;
         world.removeEntity(serial);
         bus.emit('entity:removed', { serial });
       }
