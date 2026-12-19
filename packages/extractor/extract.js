@@ -2,12 +2,13 @@
 // apps/client/public/assets/. One step per asset class. The default
 // `--only` list covers *every* extractor module we ship — running with
 // no `--only` flag (which is how the Control Panel "Extract" button
-// invokes us) reproduces a full client+server asset/content build.
+// invokes us) produces the full Classic asset set. Refreshing the
+// separately versioned ServUO data requires explicit selection.
 // Use `--only=hues,tiledata,...` to run a narrow subset.
 //
 //   node packages/extractor/extract.js --src "D:\Games\..." --out apps\client\public\assets [--only hues,tiledata,art,statics,gumps,map,cliloc] [--ktx2]
 
-import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -20,6 +21,7 @@ import { extractCliloc } from './cliloc.js';
 import { extractSounds } from './sounds.js';
 import { extractAnim } from './anim.js';
 import { publishClassicPoses } from './classic-poses.js';
+import { checkClassicAssets } from './classic-ready.mjs';
 import { extractMusic } from './music.js';
 import { extractMulti } from './multi.js';
 import { extractAnimData } from './animdata.js';
@@ -91,15 +93,43 @@ const OPTIONAL_SERVUO_REFRESH = [
 // step set so a single click rebuilds BOTH the UO_SRC assets and the
 // apps/scripts/src/data/*.json content files. Without the flag the
 // default pass stays asset-only (matches the prior fast workflow).
+// PowerShell can pass an unquoted comma list through pnpm as one
+// space-separated string. Step names never contain whitespace.
 const baseSteps = args.only
-  ? args.only.split(',').map((s) => s.trim()).filter(Boolean)
+  ? String(args.only).split(/[,\s]+/).filter(Boolean)
   : [...DEFAULT_STEPS];
 if (args['include-servuo']) {
   for (const s of OPTIONAL_SERVUO_REFRESH) if (!baseSteps.includes(s)) baseSteps.push(s);
 }
 const only = new Set(baseSteps);
+const fullClassic = DEFAULT_STEPS.every(step => only.has(step));
+const pending = join(out, '.extract-in-progress');
+
+// Reject an incomplete installation before touching a working extraction.
+// Older installations may contain only one facet. Its map and statics
+// must belong to the same facet, even when the output still has old files.
+if (fullClassic) {
+  const present = name => {
+    const file = statSync(join(src, name), { throwIfNoEntry: false });
+    return file?.isFile() && file.size > 0;
+  };
+  const missing = [
+    'hues.mul', 'tiledata.mul', 'artLegacyMUL.uop', 'gumpartLegacyMUL.uop', 'anim.mul', 'anim.idx',
+  ].filter(name => !present(name));
+  if (!FACET_IDS.some(id => (present(`map${id}LegacyMUL.uop`) || present(`map${id}.mul`))
+    && present(`staidx${id}.mul`) && present(`statics${id}.mul`))) {
+    missing.push('a matching map, staidx and statics set');
+  }
+  if (missing.length) {
+    console.error(`[extract] incomplete Classic source at ${src}. Missing or empty: ${missing.join(', ')}`);
+    process.exit(1);
+  }
+}
 
 mkdirSync(out, { recursive: true });
+// An interrupted full run can leave a mixture of old and new atlases.
+// A selective update must never certify that mixture as complete.
+if (fullClassic) writeFileSync(pending, 'Full Classic extraction has not finished.\n');
 console.log(`[extract] src: ${src}`);
 console.log(`[extract] out: ${out}`);
 console.log(`[extract] steps: ${[...only].join(', ')}`);
@@ -176,6 +206,9 @@ if (only.has('map')) {
     }
     console.log(`[map]     decoding facet ${facet} (${facetName(facet)}) land blocks…`);
     const r = await extractMap(src, out, facet);
+    if (fullClassic && r.written !== r.total) {
+      throw new Error(`Incomplete map ${facet}: ${r.written}/${r.total} blocks`);
+    }
     if (r.skipped) console.log(`[map]     facet ${facet} skipped`);
     else { console.log(`[map]     ${r.written}/${r.total} blocks → map${facet}.bin + map${facet}.json`); any = true; }
   }
@@ -192,6 +225,9 @@ if (only.has('statics')) {
     console.log(`[statics] copying facet ${facet} (${facetName(facet)}) statics…`);
     const r = await extractStatics(src, out, facet);
     if (r.skipped) continue;
+    if (fullClassic && r.blocks !== r.total) {
+      throw new Error(`Incomplete statics index ${facet}: ${r.blocks}/${r.total} blocks`);
+    }
     console.log(`[statics] facet ${facet}: ${r.blocks} blocks, ${r.datBytes} bytes → staidx${facet}.bin + statics${facet}.bin`);
     any = true;
   }
@@ -252,7 +288,7 @@ if (only.has('music')) {
   console.log(`[music]   copying mp3s + parsing Config.txt…`);
   const r = await extractMusic(src, out);
   console.log(`[music]   ${r.copied}/${r.count} tracks copied → music/ + music.json`);
-  any = true;
+  if (r.copied) any = true;
 }
 
 if (only.has('sounds')) {
@@ -388,7 +424,17 @@ if (only.has('housedata')) {
   const summary = Object.entries(r.totals)
     .map(([k, v]) => `${k}=${v.categories}c/${v.styles}s`).join(' ');
   console.log(`[housedata] ${summary} → housedata.json`);
-  any = true;
+  if (r.suppinfo || Object.values(r.totals).some(row => row.styles)) any = true;
+}
+
+if (fullClassic) {
+  const problems = checkClassicAssets(out);
+  if (problems.length) {
+    console.error(`[extract] incomplete Classic output: ${problems.join(', ')}`);
+    process.exit(1);
+  }
+  unlinkSync(pending);
+  console.log('[extract] Classic asset checks passed');
 }
 
 // ---- ServUO content extractors -------------------------------------------

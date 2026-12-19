@@ -6,10 +6,10 @@ load_node_pnpm
 ensure_assets
 
 echo "[run-all] starting server+admin and client"
-"$SCRIPT_DIR/run-server-admin.sh" &
+sh "$SCRIPT_DIR/run-server-admin.sh" &
 SERVER_PID=$!
 sleep 2
-"$SCRIPT_DIR/run-client.sh" &
+sh "$SCRIPT_DIR/run-client.sh" &
 CLIENT_PID=$!
 
 cleanup() {

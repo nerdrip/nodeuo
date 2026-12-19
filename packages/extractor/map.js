@@ -111,8 +111,8 @@ export async function extractMap(src, outDir, facet = 0) {
       const content = await readEntryContent(fd, e);
       const startBlock = c * blocksPerCluster;
       const blockCount = Math.min(blocksPerCluster, total - startBlock);
-      content.copy(out, startBlock * BLOCK_SIZE, 0, blockCount * BLOCK_SIZE);
-      written += blockCount;
+      const copied = content.copy(out, startBlock * BLOCK_SIZE, 0, blockCount * BLOCK_SIZE);
+      written += Math.floor(copied / BLOCK_SIZE);
     }
 
     await writeFile(join(outDir, `map${facet}.bin`), out);
@@ -147,7 +147,7 @@ export async function extractStatics(src, outDir, facet = 0) {
     const idxBuf  = Buffer.alloc(idxStat.size);
     await idxFd.read(idxBuf, 0, idxStat.size, 0);
 
-    const blockEntries = Math.min(total, idxStat.size / 12);
+    const blockEntries = Math.min(total, Math.floor(idxStat.size / 12));
     // Build a compact 8-byte-per-block index file: u32 offsetInDat, u32 size.
     // Skip blocks with `position === 0xFFFFFFFF` or `size <= 0` (mark as 0xFFFFFFFF).
     const compactIdx = Buffer.alloc(total * 8);
@@ -185,7 +185,7 @@ export async function extractStatics(src, outDir, facet = 0) {
         staticBytes: 7,      // u16 graphic + u8 x + u8 y + i8 z + u16 hue
       }),
     );
-    return { blocks: blockEntries, datBytes: datStat.size };
+    return { blocks: blockEntries, total, datBytes: datStat.size };
   } finally {
     await idxFd.close();
     await datFd.close();

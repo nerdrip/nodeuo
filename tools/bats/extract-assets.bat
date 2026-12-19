@@ -34,7 +34,7 @@ if errorlevel 1 (
 
 if not exist "packages\extractor\extract.js" (
   echo.
-  echo [extract] FAILED: packages\extractor\extract.js missing under %CD%
+  echo [extract] FAILED: packages\extractor\extract.js missing under "%CD%"
   echo Run from inside the UltimaOnline repository root.
   echo.
   pause
@@ -47,9 +47,9 @@ if "%UO_SRC%"=="" (
 if not exist "%UO_SRC%" (
   echo.
   echo [extract] Ultima Online install not found at:
-  echo     %UO_SRC%
+  echo     "%UO_SRC%"
   echo.
-  echo Set UO_SRC to the folder that contains art.mul / map0.mul / hues.mul / ...
+  echo Set UO_SRC to the folder that contains artLegacyMUL.uop, tiledata.mul and hues.mul.
   echo Example:
   echo     set "UO_SRC=C:\Program Files (x86)\Electronic Arts\Ultima Online Classic"
   echo     tools\bats\extract-assets.bat
@@ -68,9 +68,9 @@ if not exist "%UO_OUT%" mkdir "%UO_OUT%"
 
 echo [extract] node:
 node --version
-echo [extract] cwd:   %CD%
-echo [extract] src:   %UO_SRC%
-echo [extract] out:   %UO_OUT%
+echo [extract] cwd:   "%CD%"
+echo [extract] src:   "%UO_SRC%"
+echo [extract] out:   "%UO_OUT%"
 echo [extract] A full extraction can take several minutes.
 echo.
 
@@ -79,9 +79,7 @@ if defined UO_ONLY (
 ) else (
   node packages\extractor\extract.js --src "%UO_SRC%" --out "%UO_OUT%"
 )
-REM `if errorlevel N` is the canonical way to check exit codes in cmd
-REM batch files - it returns true when ERRORLEVEL >= N.
-if errorlevel 1 (
+if not "%errorlevel%"=="0" (
   echo.
   echo [extract] FAILED - see the log above.
   echo.
@@ -90,7 +88,8 @@ if errorlevel 1 (
 )
 
 echo.
-echo [extract] OK. Assets are in %UO_OUT%
+echo [extract] OK. Assets are in "%UO_OUT%"
 echo.
 pause
 endlocal
+exit /b 0

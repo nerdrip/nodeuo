@@ -8,8 +8,8 @@
 // Some files have a blank line between the type header and the column
 // header — skip blank lines defensively.
 
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { join, dirname, isAbsolute, resolve } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** Read a UO TSV table.
  *  Returns { columns: string[], rows: Record<string, string|number>[] }.
@@ -114,27 +114,9 @@ export async function extractHouseData(src, out) {
       .map(([k, v]) => [k, { categories: v.length, styles: v.reduce((a, e) => a + e.styles.length, 0) }])
   );
 
-  const json = JSON.stringify(data);
-  writeFileSync(join(out, 'housedata.json'), json);
-
-  // Auto-copy into the scripts side too. Server-side scripts ship with
-  // the same housedata via `apps/scripts/src/data/housedata.json` so
-  // door-auto-bind / region heuristics get the same authoritative table
-  // without manual copying. Tries a few likely paths so the extractor
-  // can be invoked from a workspace root with a non-default `--out`.
-  const candidates = [
-    'apps/scripts/src/data/housedata.json',                      // monorepo root
-    join(out, '..', '..', '..', 'scripts', 'src', 'data', 'housedata.json'),
-  ];
-  for (const c of candidates) {
-    try {
-      const target = isAbsolute(c) ? c : resolve(c);
-      if (existsSync(dirname(target))) {
-        writeFileSync(target, json);
-        break;
-      }
-    } catch { /* keep trying */ }
-  }
+  // Both runtimes read this file from client assets. An alternate --out
+  // must not write an extra copy into the caller's scripts tree.
+  writeFileSync(join(out, 'housedata.json'), JSON.stringify(data));
   return { totals, suppinfo: data.suppinfo.length };
 }
 

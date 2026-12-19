@@ -43,8 +43,10 @@ default_uo_src() {
 }
 
 ensure_assets() {
-  if [ ! -f "$REPO_ROOT/apps/client/public/assets/land-atlas.json" ]; then
-    echo "[$SCRIPT_NAME] no extracted assets found; running extract-assets.sh"
-    "$SCRIPT_DIR/extract-assets.sh"
+  if node packages/extractor/classic-ready.mjs; then return 0; fi
+  echo "[$SCRIPT_NAME] Running a full Classic extraction."
+  if ! UO_ONLY= UO_OUT= sh "$SCRIPT_DIR/extract-assets.sh" || ! node packages/extractor/classic-ready.mjs; then
+    echo "[$SCRIPT_NAME] Classic extraction failed. Check UO_SRC and the messages above. Services were not started." >&2
+    exit 1
   fi
 }
