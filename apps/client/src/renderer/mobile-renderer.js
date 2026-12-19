@@ -25,13 +25,14 @@ import { camera } from './camera.js';
 import { world } from '../world/world.js';
 import { assets } from '../assets/asset-manager.js';
 import { applyHueTo, applyMountHueTo } from './hue-filter.js';
-import { MobileAnimation, Action, ANIMATION_PRIORITY, resolveRenderableGroup } from './mobile-animation.js';
+import { MobileAnimation, Action, ANIMATION_PRIORITY, resolveGroup, resolveRenderableGroup } from './mobile-animation.js';
 import { bus } from '../core/event-bus.js';
 import { audio } from '../managers/audio-manager.js';
 import { lightPoints } from './light-points.js';
 import { atmosphere, shadowVector } from './atmosphere-settings.js';
 import { auraManager } from '../managers/aura-manager.js';
 import { targetManager } from '../managers/target-manager.js';
+import { CHARACTER_FALL_MS, corpseManager } from '../managers/corpse-manager.js';
 import { garmentState } from '../world/garment-weather.js';
 import { profile } from '../managers/profile-manager.js';
 import { acquireSprite, releaseSprite, retainTexture, releaseTexture } from './sprite-pool.js';
@@ -41,11 +42,15 @@ import { CombatPreparation } from './combat-preparation.js';
 import { CreatureEncounters } from './creature-encounters.js';
 import { mountInfoForItem } from '../shared/mount-data.js';
 import { originalTribalPaintReferenceBody } from '../assets/originals-creature-animations.js';
+import { characterPose, reusableCharacterPose } from '../assets/originals-character-set.js';
 import { originalMobileFit, originalSupplementalMobileFit, originalsFitDescriptor, PENDING_FIT, warmOriginalWearableFit } from '../assets/originals-wearable-fit.js';
 import { GARGOYLE_FLIGHT_FRAME_COUNT, originalsGargoyleFlightAction } from '../assets/originals-fit-supplemental-actions.js';
 import { pickLayerOrder, worldLayerOrder, isLayerCovered } from './mobile-layer-order.js';
-import { LAYER_BACKPACK, LAYER_MOUNT, LAYER_HAIR, LAYER_HELM, LAYER_ROBE, isHeadCoveredByRobe } from '../shared/layers.js';
-import { BODY_ELF_FEMALE, BODY_ELF_MALE, BODY_GARGOYLE_FEMALE, BODY_GARGOYLE_MALE, canRenderWearables } from '../shared/bodies.js';
+import { LAYER_BACKPACK, LAYER_MOUNT, LAYER_HAIR, LAYER_HELM, LAYER_ROBE, LAYER_ONE_HANDED, LAYER_TWO_HANDED,
+  isHeadCoveredByRobe } from '../shared/layers.js';
+import { FLAG_WEAPON } from '../shared/tiledata-flags.js';
+import { BODY_HUMAN_MALE, BODY_HUMAN_FEMALE, BODY_ELF_FEMALE, BODY_ELF_MALE,
+  BODY_GARGOYLE_FEMALE, BODY_GARGOYLE_MALE, canRenderWearables } from '../shared/bodies.js';
 
 // Shared shadow indices buffer — every MobileSprite reuses it (Pixi only
 // reads it on geometry construction). Saves an allocation per mob.
@@ -56,9 +61,116 @@ const SHADOW_INDICES = new Uint32Array([0, 1, 2, 1, 3, 2]);
 const WALK_LATCH_SLACK_MS = 80;
 
 const ORIGINALS_MOBILE_HUE = { resolution: 2, premultiplied: true };
+const ORIGINALS_PEOPLE = new Set([BODY_HUMAN_MALE, BODY_HUMAN_FEMALE, BODY_ELF_MALE, BODY_ELF_FEMALE]);
 const ORIGINALS_ELF_HOOD_TRACKS = new Set([898, 987, 65019]);
-const equipmentHueOptions = texture => texture?._uoGfxV2 && texture.source?.resolution > 1
-  ? ORIGINALS_MOBILE_HUE : undefined;
+const highResolutionMobile = texture => texture?._uoGfxV2 && texture.source?.resolution > 1;
+const equipmentHueOptions = texture => highResolutionMobile(texture) ? ORIGINALS_MOBILE_HUE : undefined;
+
+// Compact-only group. Never ask a native body or its overlays for a chair clip.
+const SEATED_GROUP = 255;
+
+// All sixteen coats in the Originals horse rig share saddle registration.
+// Positions in logical pixels relative to the projected tile, before mirroring.
+// The back stays almost still at a walk. At a gallop the saddle drops and
+// slides backwards during extension, particularly in the two side views.
+const HORSE_RIG = new Set([114, 115, 116, 117, 118, 119, 120, 121, 177, 178, 179, 190, 200, 204, 226, 228]);
+// A few other painted backs sit substantially higher or lower than the
+// canonical mount table assumes (e.g. wild tiger vs amber riding tiger).
+// Use their measured seat heights only on the matching Originals mounts.
+const PAINTED_BACK_OFFSETS = new Map([
+  [187, -10], [193, -10], [194, -5], [195, -7], [276, -4], [284, -7],
+  [791, -7], [794, -5], [1069, 10], [1254, 1], [1407, 8], [1408, -5],
+  [1410, 6], [1424, -6], [1440, 12], [1510, -6], [1549, -8], [1553, 6],
+  [1638, -8], [1651, -9],
+]);
+const AT_REST = [[0, -49], [-2, -48], [0, -46], [1, -49], [0, -49]];
+const LEFT_STEP = [[0, -49], [-2, -48], [1, -46], [1, -49], [0, -49]];
+const RIGHT_STEP = [[0, -49], [-1, -48], [0, -46], [1, -49], [0, -49]];
+const COLLECTED = [[0, -49], [-2, -45], [1, -44], [0, -48], [0, -49]];
+const EXTENDED = [[0, -49], [0, -43], [2, -42], [1, -47], [0, -48]];
+const SADDLE = [LEFT_STEP, AT_REST, RIGHT_STEP, RIGHT_STEP, LEFT_STEP];
+const GALLOP = [COLLECTED, COLLECTED, EXTENDED, EXTENDED, COLLECTED];
+const FOREGROUND_INDICES = new Uint32Array([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6,
+  5, 7, 6, 6, 7, 8, 7, 9, 8, 8, 9, 10, 9, 11, 10]);
+
+// Six horizontal sections of the mount in front of the rider. Only reveal
+// the neck between the reins and the flank beyond the near knee. A profile
+// already hides the far leg in the painting and needs no extra draw.
+function foregroundSections(d, knee) {
+  const edge = Math.max(2, Math.min(12, Math.abs(knee) - 5));
+  switch (d) {
+    case 0: return [[-60,-14,14], [-15,-9,9], [-8,-6,6], [0,-5,5], [6,-edge,edge], [28,-edge,edge]];
+    case 1: return [[-32,-32,-21], [-10,-32,-12], [-6,-32,-6], [-2,-32,-2], [4,-32,1], [28,-32,0]];
+    case 3: return [[-6,10,32], [-4,6,32], [-1,3,32], [1,0,32], [8,-2,32], [28,0,32]];
+    case 4: return [[-3,-3,3], [-1,-5,5], [1,-7,7], [5,-edge,edge], [15,-edge,edge], [28,-edge,edge]];
+  }
+}
+
+function gargoyleAirGroup(anim, flight) {
+  if (flight != null) return flight;
+  const action = anim.action;
+  if (action === 'block' || action === 'parry' || action === 'flyBlock') return 76;
+  // Only the semantic hover selector uses 64 in this set. A native
+  // attack (64) arriving over the wire still means a flying attack.
+  const group = resolveGroup(anim.body, action);
+  if (group === 64 || (group >= 9 && group <= 14)) return 66;
+  if (group === 18 || group === 19) return group + 49;
+  if (group === 16 || group === 17) return group + 53;
+  if (group === 77) return 69;
+  if (group === 20) return 71;
+  if ((group >= 66 && group <= 72) || group === 75 || group === 76
+      || group === 21 || group === 22 || group === 62 || group === 63) return group;
+  return null;
+}
+
+// The shard sends 9 for generic melee, including two-handed weapons.
+// The Weapon flag also appears on shields, bows and lights. Only select a
+// variant for a known two-handed animation track with the other hand free.
+const HEAVY_SWING = new Set([519, 583, 611, 612, 613, 634, 653, 660, 960, 1028, 1047]);
+const WIDE_SWING = new Set([526, 614, 617, 624, 628, 648, 659, 676, 677, 930, 933, 935, 1027, 1041, 1042]);
+const THRUST = new Set([636, 641, 663, 675, 934, 1040]);
+
+function meleeGroup(equipment, look, direction) {
+  const item = equipment?.get(LAYER_TWO_HANDED)?.itemId;
+  if (!item || equipment.has(LAYER_ONE_HANDED) || !look?.slots.get(LAYER_TWO_HANDED)?.has(item)) return 9;
+  const tile = assets.tiledata?.statics?.[item];
+  if (!(tile?.flags & FLAG_WEAPON)) return 9;
+  let group;
+  if (tile.layer === LAYER_TWO_HANDED) {
+    group = THRUST.has(tile.animId) ? 14 : WIDE_SWING.has(tile.animId) ? 13 : HEAVY_SWING.has(tile.animId) ? 12 : 9;
+  } else {
+    // weapons.js equips this pike and these hammers in the opposite bank.
+    group = item === 0x26bc ? 14 : item === 0x1439 || item === 0x143d ? 12 : 9;
+  }
+  return look.body.get(group)?.[direction] ? group : 9;
+}
+
+function characterGroup(anim, sitting, flight, equipment, look) {
+  const gargoyle = anim.body === BODY_GARGOYLE_FEMALE || anim.body === BODY_GARGOYLE_MALE;
+  if (anim.isFlying) return gargoyle ? gargoyleAirGroup(anim, flight) : null;
+  if (sitting) return SEATED_GROUP;
+  if (anim.isMounted) {
+    // A missing native riding bank may map to a pedestrian. Look up the
+    // intended rider group directly and let an incomplete set fall through.
+    const group = resolveGroup(anim.body, anim.action, anim);
+    // Thrown weapons and older shards send the ground combat numbers
+    // even while mounted. Preserve the server timing on the seated clip.
+    if (group >= 9 && group <= 14) return 26;
+    if (group === 18 || group === 19) return group + 9;
+    return group >= 23 && group <= 29 ? group : null;
+  }
+  // A missing native emote or death direction does not make the matching
+  // compact pose unavailable. Only the eventual fallback needs that bank.
+  if (anim.action === 9) return meleeGroup(equipment, look, anim.direction);
+  if (anim.action === Action.Run) return anim.armed ? 3 : 2;
+  const group = resolveGroup(anim.body, anim.action, anim);
+  if (gargoyle && (group === 72 || group === 75)) return group;
+  if (group === SEATED_GROUP || (group >= 23 && group <= 29) || group >= 62) return null;
+  return group;
+}
+
+const isStrideGroup = group => (group >= 0 && group <= 3) || group === 15 || group === 23 || group === 24
+  || group === 62 || group === 63;
 
 class MobileSprite {
   constructor(serial) {
@@ -73,6 +185,7 @@ class MobileSprite {
     this._equipSprites = new Map();
     /** @type {number} */
     this._spriteHue = -1;
+    this._spriteHueOptions = undefined;
     this._equipRevision = -1;
     this._readyLayers = 0;
     this._coveredLayers = 0;
@@ -86,6 +199,7 @@ class MobileSprite {
     this._mountAnim = new MobileAnimation();
     this._mountBody = 0;
     this._mountHueApplied = -1;
+    this._riderOffsetX = 0;
     this._riderOffsetY = 0;
     /** desaturate + alpha filter applied while mob is hidden / dead */
     this._dimFilter = null;
@@ -120,7 +234,7 @@ class MobileSprite {
     // so the visual length matches the gameplay timer (axe swing 3 s,
     // staff cast 4 s). Previously we ignored everything except the
     // action id, so every custom anim collapsed to default speed.
-    this._anim.setAction(action, {
+    const accepted = this._anim.setAction(action, {
       oneShot: opts.oneShot ?? true,
       frameCount: opts.frameCount,
       repeatCount: opts.repeatCount,
@@ -132,6 +246,17 @@ class MobileSprite {
       preserveOpening: this.serial === world.player?.serial && canRenderWearables(world.player.body) && assets.graphicsVersion === 'classic'
         && action >= 9 && action <= 19 && CLASSIC_COMBAT_BANK[action] != null,
     });
+    if (accepted && opts.reverse && opts.staticFrame == null && assets.graphicsVersion === 'originals'
+        && this._characterCache?.wearer === this._anim.body) {
+      const { body, isFlying, inWarMode, direction } = this._anim;
+      const group = characterGroup(this._anim, false, originalsGargoyleFlightAction(body, action, isFlying, inWarMode),
+        this._characterCache.equipment, this._characterCache.pose.fit);
+      const count = this._characterCache.pose.fit.body.get(group)?.[direction]?.length;
+      if (count) {
+        this._anim._frameCount = count;
+        this._anim.frame = (this._anim._frameCountOverride || count) - 1;
+      }
+    }
   }
 
   /** Build / refresh the drop-shadow mesh. Mirrors CUO Batcher2D
@@ -141,7 +266,7 @@ class MobileSprite {
    *    topY = -h - cy + 0.5h - 10 = -0.5h - cy - 10
    *    botY = topY + 0.5h
    *    skew = 0.5h to the right at top vertices */
-  _updateShadow(meta, mirror, mob) {
+  _updateShadow(meta, mirror, mob, anchorAtFeet = false) {
     if (!meta || meta.w <= 0 || meta.h <= 0) {
       if (this._shadow) this._shadow.visible = false;
       return;
@@ -154,11 +279,15 @@ class MobileSprite {
       ? shadowVector(world.sun, mob.x + (oy + ox) / 44, mob.y + (oy - ox) / 44,
         mob.z, mob.serial, lightPoints.visibleLights)
       : world.sun;
-    const skew = h * (sun?.skew ?? .5);
-    const botY = -cy - 10;
-    const topY = botY - h * (sun?.height ?? .5);
-    const left = -cx;
-    const right = -cx + w;
+    const slope = sun?.skew ?? .5, height = sun?.height ?? .5;
+    const skew = h * slope;
+    // Originals frames can have asymmetric crops and varying transparent
+    // margins. Project about the same foot pivot as the sprite, including
+    // when the UVs flip, so the shadow does not jump with the crop.
+    const botY = anchorAtFeet ? -cy * height : -cy - 10;
+    const topY = botY - h * height;
+    const left = anchorAtFeet ? (mirror ? cx - w : -cx) + cy * slope : -cx;
+    const right = left + w;
     // The projected quad and the facing change independently. Compare at
     // buffer precision: a fractional sun angle otherwise dirties the mesh
     // every frame even when its Float32 coordinates have not changed.
@@ -204,6 +333,9 @@ class MobileSprite {
       releaseTexture(old);
     }
     this._shadow.alpha = sun?.opacity ?? .45;
+    if (anchorAtFeet && this._riderOffsetY) {
+      this._shadow.position.set(this._riderOffsetX - this._riderOffsetY * slope, this._riderOffsetY * height);
+    }
     this._shadow.visible = true;
   }
 
@@ -288,6 +420,7 @@ class MobileSprite {
   _setVisualTint(tint) {
     if (this._sprite) this._sprite.tint = tint;
     if (this._mountSprite) this._mountSprite.tint = tint;
+    if (this._mountFront) this._mountFront.tint = tint;
     for (const sp of this._equipSprites.values()) sp.tint = tint;
   }
 
@@ -312,6 +445,20 @@ class MobileSprite {
     const startedQueuedStep = (mob.queuedStepCount ?? mob.steps?.length ?? 0) > 0
       ? mob.drainNextStep(now)
       : false;
+    // The compact corpse item owns the fall, even if a fresh ghost with
+    // the same serial replaces the owner in the very same network flush.
+    // Only yield once the item has a real, pickable body. A walking ghost
+    // or a resurrected character always regains control immediately.
+    const fall = this._corpseFall;
+    if (fall) {
+      if (!mob.isDead || stillLerping || startedQueuedStep || assets.graphicsVersion !== 'originals'
+          || performance.now() >= fall.fallAt + (mob.body === fall.body && !isPlayer ? 500 : CHARACTER_FALL_MS)) {
+        this._corpseFall = null;
+      } else if (fall.compactReady) {
+        this.container.visible = false;
+        return;
+      }
+    }
     // Select the body before its gait. setBody resets the animation, which
     // would otherwise turn a newly observed moving animal's first pose idle.
     const renderBody = (mob.isDead && (mob.body === 0x190 || mob.body === 0x191))
@@ -361,7 +508,8 @@ class MobileSprite {
     // At 3x a whole world-pixel step translates to a visible three-pixel
     // jump. Quantize once at the final render resolution, before gear offsets.
     const grid = camera.pixelMotion ? camera.zoom : 1;
-    const lift = 3 + mob.offsetZ + (mob.sitPoseOffsetY | 0);
+    const previousSeatLift = mob.sitPoseOffsetY | 0;
+    const lift = 3 + mob.offsetZ + previousSeatLift;
     this.container.position.set(
       Math.round((projX + mob.offsetX + shakeX) * grid) / grid,
       grid === 1 ? Math.round(projY + mob.offsetY - lift) : Math.round((projY + mob.offsetY) * grid) / grid - lift,
@@ -394,6 +542,19 @@ class MobileSprite {
       ? (assets.tiledata?.statics?.[twoHanded.itemId | 0]?.flags | 0)
       : 0;
     const armed2H = !!twoHanded && (tlFlags & 0x2) !== 0;
+    // Play a transition only for a change witnessed in an already loaded
+    // character set. Movement and combat can interrupt this cosmetic beat.
+    const previous = this._characterCache;
+    if (previous?.wearer === renderBody && assets.graphicsVersion === 'originals' && !riding
+        && (renderBody === BODY_GARGOYLE_MALE || renderBody === BODY_GARGOYLE_FEMALE)
+        && this._anim.isFlying !== !!mob.isFlying && !isMovingNow && !mob.frozen
+        && (this._anim.action === Action.Idle || this._anim._priority === ANIMATION_PRIORITY.Fidget)
+        && !profile.get('ui.reducedMotion')) {
+      const group = mob.isFlying ? 75 : 72;
+      if (previous.pose.fit.body.get(group)?.[this._anim.direction]) {
+        this._anim.setAction(group, { oneShot: true, priority: ANIMATION_PRIORITY.Fidget, delay: 84 });
+      }
+    }
     this._anim.setContext({
       isMounted: riding,
       // Mobile.warMode is the field name in world.js (set from
@@ -458,7 +619,11 @@ class MobileSprite {
     const canSit = this._anim.action === Action.Idle
       || this._anim.action === Action.Walk
       || this._anim.action === Action.Run;
-    const sitting = !isPlayer && !riding && canSit && !isMovingNow && detectChairUnder(mob);
+    const originals = assets.graphicsVersion === 'originals';
+    const compact = originals && wearsGear && assets._originalArt?.characterSets?.[renderBody]?.world
+      && !assets._customMobileBodies.has(renderBody);
+    const sitting = !isPlayer && !riding && canSit && !isMovingNow
+      && !(compact && this._anim.isFlying) && detectChairUnder(mob);
     if (sitting && this._anim.action !== Action.Idle) {
       this._anim.setAction(Action.Idle, { priority: ANIMATION_PRIORITY.Locomotion });
       this._anim._frameAt = 0;
@@ -500,20 +665,51 @@ class MobileSprite {
       else if (b < 200) dy = 2;
       mob.sitPoseOffsetY = dy;
     } else {
-      this._anim.tick(dt, now);
+      this._anim.tick(dt, now, compact && previous?.wearer === renderBody ? previous.pose.fit.body : null);
       if (mob.sitPoseOffsetY) mob.sitPoseOffsetY = 0;
     }
 
     // Resolve body and equipment synchronously. An unavailable overlay must
     // never hold the body on a running frame and make the mobile levitate.
-    const originals = assets.graphicsVersion === 'originals';
     const paintReference = originals ? originalTribalPaintReferenceBody(renderBody) : undefined;
     const tribalPaint = paintReference !== undefined && !assets._customMobileBodies.has(renderBody)
       && assets.mobileRenderBody(renderBody) === renderBody;
-    let resolved = this._anim.resolveTextureSync(frames);
-    if (entering) encounters?.entered(mob, this._anim, resolved);
     const supplemental = originals && !riding
       ? originalsGargoyleFlightAction(renderBody, this._anim.action, this._anim.isFlying, this._anim.inWarMode) : null;
+    // A compact character can run without decoding a legacy body frame.
+    // The animation state machine still owns direction, timers and one-shots.
+    const wasSeated = compact && this._characterCache?.group === SEATED_GROUP;
+    let character = compact && !tribalPaint
+      ? this._resolveCharacter(mob, renderBody, now, sitting, supplemental) : null;
+    // Apply the seat lift on the same tick as a compact pose transition.
+    if (wasSeated || (sitting && character)) {
+      this.container.y += previousSeatLift - (mob.sitPoseOffsetY | 0);
+    }
+    // Resolve both halves before publishing the rider. During a cold turn
+    // keep the previous complete pair. A missing mount must not make an
+    // actor invisible forever: draw its standing outfit until recovery.
+    const mountedPose = riding && character?.body?.points?.has('saddle') ? character : null;
+    let mountedFrame;
+    if (mountedPose) {
+      try {
+        mountedFrame = this._mountFrame(mob, dt, mountBody, frames, mountedPose, isMovingNow);
+      } catch (e) {
+        if (!this._mountWarned) { console.warn('[mobile] mount frame failed', e); this._mountWarned = true; }
+      }
+      if (!mountedFrame) {
+        this._mountMissingSince ??= now;
+        const standing = now - this._mountMissingSince >= 350
+          && characterPose(assets, renderBody, mob.equipment, 4, this._anim.direction, 0);
+        character = standing || PENDING_FIT;
+      }
+    }
+    if (!mountedPose || mountedFrame) this._mountMissingSince = null;
+    let resolved = null;
+    if (!character) resolved = this._anim.resolveTextureSync(frames);
+    else if (character !== PENDING_FIT) {
+      resolved = { texture: character.body.texture, meta: character.body, mirror: this._anim.mirror };
+    }
+    if (entering) encounters?.entered(mob, this._anim, resolved);
     // A dressed pedestrian with a known fit should not request a second
     // full wardrobe just because the next facing's PNGs haven't arrived.
     const sameOutfit = this._equipRevision === mob._equipmentRevision && this._drawnBody === renderBody;
@@ -522,22 +718,22 @@ class MobileSprite {
       && (this._anim.action === Action.Walk || this._anim.action === Action.Run);
     // Give up after three ordinary walk intervals if the fit stalls.
     const preferFit = gait && (this._waitStarted == null || now - this._waitStarted < 1200);
-    const choice = wearsGear && (resolved || supplemental !== null) && !sitting
-      ? this._resolveOriginalWearableFit(mob, renderBody, supplemental, tribalPaint ? paintReference : undefined, preferFit) : null;
+    const choice = character ?? (wearsGear && (resolved || supplemental !== null) && !sitting
+      ? this._resolveOriginalWearableFit(mob, renderBody, supplemental, tribalPaint ? paintReference : undefined, preferFit) : null);
     const pendingFit = choice === PENDING_FIT;
     const fitted = pendingFit ? null : choice;
-    if (!fitted) this._resolvedFit = null;
-    if (fitted && supplemental !== null) {
+    if (character || !fitted) this._resolvedFit = null;
+    if (!character && fitted && supplemental !== null) {
       this._anim._frameCount = GARGOYLE_FLIGHT_FRAME_COUNT;
       this._anim.frame %= GARGOYLE_FLIGHT_FRAME_COUNT;
     }
     // A fitted outfit is published atomically by originalMobileFit.
-    if (fitted && (!resolved || !tribalPaint)) {
+    if (!character && fitted && (!resolved || !tribalPaint)) {
       resolved = { texture: fitted.body.texture, meta: fitted.body, mirror: this._anim.mirror };
     }
     let awaitingPose = pendingFit;
     if (pendingFit) this._waitStarted ??= now;
-    else if (resolved && wearsGear && mob.equipment?.size && !mob.isDead) {
+    else if (!mountedPose && resolved && wearsGear && mob.equipment?.size && !mob.isDead) {
       const changedGroup = this._equipGroup !== this._anim._currentGroupId;
       // A resident body strip can beat the clothing PNGs. Keep the last
       // dressed pose briefly, without stopping the server animation clock.
@@ -558,7 +754,9 @@ class MobileSprite {
       if (!awaitingPose && this._anim._opening) this._anim.holdOpening(now);
       const waitingForBody = preferFit && !awaitingPose && (this._originalWearableFit
         || originalsFitDescriptor(assets, assets.mobileRenderBody(renderBody), mob.equipment));
-      if (!pendingFit && !waitingForBody) {
+      const staleForm = mountedPose && this._sprite?.visible
+        && (this._drawnBody !== renderBody || this._drawnPack !== assets.graphicsVersion);
+      if (staleForm || (!pendingFit && !waitingForBody)) {
         this._handleColdPose(mob, renderBody, wearsGear, riding ? mountBody : 0, frames);
       }
     } else {
@@ -567,7 +765,7 @@ class MobileSprite {
       this._waitStarted = null;
       this._drawnBody = renderBody;
       this._drawnPack = assets.graphicsVersion;
-      this._drawnRiding = riding;
+      this._drawnRiding = mountedPose ? !!mountedFrame : riding;
     }
     if (resolved) {
       this._originalWearableBodyMeta = fitted ? resolved.meta : null;
@@ -610,15 +808,29 @@ class MobileSprite {
       // visually disappear against the parchment / sand floor. The
       // canonical UO bitmap for body 0x190 already ships with skin
       // tone, so leaving mob.hue at 0 (no filter) renders correctly.
-      const effectiveHue = assets.mobileRenderHue?.(renderBody, mob.hue) ?? (mob.hue | 0);
-      const hueMode = effectiveHue === 0 ? 0 : 1;
-      if (effectiveHue !== this._spriteHue && assets.huesTexture && assets.huesMeta) {
-        applyHueTo(this._sprite, effectiveHue, hueMode, assets.huesTexture, assets.huesMeta.count);
+      const bodyDye = character?.body.dye;
+      const skinHue = assets.mobileRenderHue?.(renderBody, mob.hue) ?? (mob.hue | 0);
+      const effectiveHue = bodyDye === 'none' ? 0 : (skinHue || (bodyDye === 'skin' ? 0x841c : 0));
+      const hueMode = effectiveHue === 0 ? 0 : bodyDye === 'partial' || bodyDye === 'skin' ? 2 : 1;
+      // A low-resolution fallback can give way to a fitted body without
+      // any hue change. Sample skin edges in the same pass quality as cloth.
+      const originalPerson = originals && ORIGINALS_PEOPLE.has(renderBody)
+        && !assets._customMobileBodies.has(renderBody) && highResolutionMobile(resolved.texture);
+      const hueOptions = character || originalPerson ? ORIGINALS_MOBILE_HUE : undefined;
+      if ((effectiveHue !== this._spriteHue || hueOptions !== this._spriteHueOptions
+          || this._spriteHueMode !== hueMode || this._spriteDyeMix !== character?.body.mix)
+          && assets.huesTexture && assets.huesMeta) {
+        applyHueTo(this._sprite, effectiveHue, hueMode, assets.huesTexture, assets.huesMeta.count,
+          character ? { ...hueOptions, dyeMix: character.body.mix } : hueOptions);
         this._spriteHue = effectiveHue;
+        this._spriteHueOptions = hueOptions;
+        this._spriteHueMode = hueMode;
+        this._spriteDyeMix = character?.body.mix;
       }
       // Hidden riders and mounts share the container's translucency.
       try {
-        if (riding) this._refreshMount(mob, dt, mount, mountBody, mountInfo?.riderOffsetY ?? 0, frames);
+        if (this._drawnRiding) this._refreshMount(mob, dt, mount, mountBody, mountInfo?.riderOffsetY ?? 0, frames,
+          mountedPose, mountedFrame);
         else if (this._mountSprite || this._mountBody) this._clearMount();
       } catch (e) {
         this._clearMount();
@@ -628,12 +840,13 @@ class MobileSprite {
       // offset to the rider and every worn layer. Keeping that as one shared
       // offset prevents shirts/robes from hovering away from the body on
       // unicorns, skeletal steeds and newer tall mounts.
-      const riderY = this._riderOffsetY | 0;
-      this._sprite.position.set(0, riderY);
-      this._body.position.set(0, riderY);
-      this._dir.position.set(0, riderY);
-      if (this._shadow) this._shadow.position.set(0, riderY);
-      this._refreshEquipment(mob, renderBody, wearsGear, fitted, supplemental, resolved.mirror, riderY, frames);
+      const riderX = this._riderOffsetX, riderY = this._riderOffsetY;
+      this._sprite.position.set(riderX, riderY);
+      this._body.position.set(riderX, riderY);
+      this._dir.position.set(riderX, riderY);
+      if (this._shadow) this._shadow.position.set(riderX, riderY);
+      const equipmentGroup = mountedPose && !mountedFrame ? 4 : supplemental;
+      this._refreshEquipment(mob, renderBody, wearsGear, fitted, equipmentGroup, resolved.mirror, riderY, frames, riderX);
       this._published = true;
 
       // Hidden / dead — desaturate + alpha. CUO uses
@@ -717,7 +930,7 @@ class MobileSprite {
                      || (_b === 0x029A || _b === 0x029B);
         if (isAlive && (isHuman || atmosphere().shadows) && !sitting && !mob.hidden
             && profile.get('experimental.enableShadows') !== false) {
-          this._updateShadow(resolved.meta, resolved.mirror, mob);
+          this._updateShadow(resolved.meta, resolved.mirror, mob, !!character || (originalPerson && !riding));
         } else if (this._shadow) {
           this._shadow.visible = false;
         }
@@ -784,7 +997,7 @@ class MobileSprite {
     // sprite hasn't resolved yet (early tick / atlas miss).
     const meta = this._originalWearableBodyMeta ?? this._anim._currentMeta;
     const headY = (meta && meta.h > 0 ? -(meta.h + meta.cy + 6) : -78)
-      + (this._riderOffsetY | 0);
+      + this._riderOffsetY;
     if (this._label.y !== headY) this._label.y = headY;
     // Publish the head pixel offset on the Mobile so other overlays
     // (world-text speech bubbles, future damage popups) can sit above
@@ -809,17 +1022,26 @@ class MobileSprite {
     place(c._fieldContact);
     place(this._shadow);
     place(this._mountSprite);   // mount sits BELOW the rider human
-    place(this._sprite);
+    if (this._characterOrder) {
+      for (const layer of this._characterOrder) {
+        if (this._mountFront && layer === this._mountFrontBefore) place(this._mountFront);
+        place(layer === 0 ? this._sprite : this._equipSprites.get(layer));
+      }
+      if (this._mountFront && this._mountFrontBefore == null) place(this._mountFront);
+    } else place(this._sprite);
     place(this._body);  // legacy fallback Graphics — invisible once sprite is up
     place(this._dir);
-    if (this._equipSprites.size) {
-      const order = worldLayerOrder(direction, mob.body, mob.equipment, assets.tiledata?.statics);
+    if (!this._characterOrder && this._equipSprites.size) {
+      const fittedPerson = !!this._originalWearableFit && ORIGINALS_PEOPLE.has(mob.body);
+      const order = worldLayerOrder(direction, mob.body, mob.equipment, assets.tiledata?.statics,
+        fittedPerson, assets.graphicsVersion);
       for (const layer of order) place(this._equipSprites.get(layer));
     }
     place(this._label);
   }
 
   _clearMount() {
+    this._clearMountFront();
     if (this._mountSprite) {
       releaseSprite(this._mountSprite);
       this._mountSprite = null;
@@ -827,6 +1049,7 @@ class MobileSprite {
     }
     this._mountBody = 0;
     this._mountHueApplied = -1;
+    this._riderOffsetX = 0;
     this._riderOffsetY = 0;
   }
 
@@ -916,8 +1139,7 @@ class MobileSprite {
     }
   }
 
-  _refreshMount(mob, dt, eq, mountBody, riderOffsetY, frames) {
-    this._riderOffsetY = riderOffsetY;
+  _mountFrame(mob, dt, mountBody, frames, pose, moving) {
     // (Re)compute frame parameters whenever body or direction changes.
     if (this._mountBody !== mountBody) {
       this._mountAnim.setBody(mountBody);
@@ -926,9 +1148,14 @@ class MobileSprite {
     }
     // Mount is in lock-step with the human's facing + walk action.
     const wantDir = mob.direction & 7;
-    const wantAct = this._anim.action === Action.Run
-      ? Action.Run
-      : (this._anim.action === Action.Walk ? Action.Walk : Action.Idle);
+    const group = pose && this._anim._currentGroupId;
+    const ridingAction = group === 23 || group === 24;
+    // A mobile:anim packet may name a numeric ride group. Attack phases
+    // belong to the arms, so an ongoing step keeps its own horse clock.
+    const wantAct = ridingAction ? (group === 24 ? Action.Run : Action.Walk)
+      : pose && moving ? (mob.moveRunning ? Action.Run : Action.Walk)
+      : this._anim.action === Action.Run ? Action.Run
+      : this._anim.action === Action.Walk ? Action.Walk : Action.Idle;
     this._mountAnim.setDirection(wantDir);
     this._mountAnim.setAction(wantAct);
     this._mountAnim.setContext({
@@ -938,16 +1165,33 @@ class MobileSprite {
         : 0,
     });
     this._mountAnim.frozen = this._anim.frozen;
-    if (wantAct === Action.Idle) this._mountAnim.tick(dt);
-    else this._mountAnim.followStride(this._anim);
-    const coldStride = wantAct !== Action.Idle && !this._mountAnim._frameCount;
+    const follow = pose ? ridingAction : wantAct !== Action.Idle;
+    const clock = ridingAction && this._anim._frameCountOverride
+      ? { frame: pose.phase, frozen: this._anim.frozen, _frameAt: this._anim._frameAt,
+        _frameCount: this._anim._frameCountOverride } : this._anim;
+    if (follow) this._mountAnim.followStride(clock);
+    else {
+      // Grazing/fidgets have no registered saddle and can throw off a shot.
+      if (pose) this._mountAnim._idleFidgetIn = Math.max(1, this._mountAnim._idleFidgetIn);
+      this._mountAnim.tick(dt);
+    }
+    const coldStride = follow && !this._mountAnim._frameCount;
     let resolved = this._mountAnim.resolveTextureSync(frames);
-    if (resolved && coldStride && this._mountAnim._frameCount !== this._anim._frameCount) {
+    if (resolved && coldStride && this._mountAnim._frameCount !== clock._frameCount) {
       // Only the first lookup tells us this direction's actual frame count.
       // Remap now, before showing the horse one beat out of phase on a turn.
-      this._mountAnim.followStride(this._anim);
+      this._mountAnim.followStride(clock);
       resolved = this._mountAnim.resolveTextureSync(frames);
     }
+    return resolved;
+  }
+
+  _refreshMount(mob, dt, eq, mountBody, riderOffsetY, frames, pose, mountedFrame) {
+    this._riderOffsetX = 0;
+    this._riderOffsetY = riderOffsetY;
+    if (!pose) this._clearMountFront();
+    const resolved = mountedFrame ?? this._mountFrame(mob, dt, mountBody, frames);
+    const wantDir = mob.direction & 7;
     if (!resolved) {
       // Only a nearby frame from this mount and facing is safe to retain.
       if (this._mountSprite && (this._drawnMount !== mountBody || this._mountDir !== wantDir)) {
@@ -977,7 +1221,7 @@ class MobileSprite {
       };
       // A new actor arrives already mounted. A transparent horse under
       // an opaque rider makes the first stride look like levitation.
-      if (!this._published || profile.get('ui.reducedMotion')) sp.alpha = 1;
+      if (pose || !this._published || profile.get('ui.reducedMotion')) sp.alpha = 1;
       else try { fade(); } catch { sp.alpha = 1; }
     } else if (this._mountSprite.texture !== resolved.texture) {
       this._mountSprite.texture = resolved.texture;
@@ -997,6 +1241,154 @@ class MobileSprite {
       applyMountHueTo(this._mountSprite, mountHue, assets.huesTexture, assets.huesMeta.count);
       this._mountHueApplied = mountHue;
     }
+    if (pose) this._placeRider(pose, m, riderOffsetY);
+  }
+
+  _clearMountFront() {
+    const mesh = this._mountFront;
+    if (!mesh) return;
+    const texture = mesh.texture, geometry = mesh.geometry;
+    this._mountFront = null;
+    mesh.destroy();
+    geometry.destroy(true);
+    releaseTexture(texture);
+    this._stackDirty = true;
+  }
+
+  _placeRider(pose, meta, offset) {
+    const anim = this._mountAnim, dir = anim.direction;
+    const horse = HORSE_RIG.has(this._mountBody);
+    const sp = this._mountSprite;
+    if (!horse && sp.texture._uoGfxV2File?.startsWith('/custom/nodeuo-originals/art/mobs/')) {
+      offset = PAINTED_BACK_OFFSETS.get(this._mountBody) ?? offset;
+    }
+    const contact = horse && anim.action === Action.Run ? GALLOP[anim.frame]
+      : horse && anim.action === Action.Walk ? SADDLE[anim.frame] : null;
+    const [x, y] = (contact ?? AT_REST)[dir];
+    const saddle = pose.body.points.get('saddle'), sign = anim.mirror ? -1 : 1;
+    this._saddleX = x * sign;
+    this._saddleY = y + offset;
+    this._riderOffsetX = (x - saddle.x) * sign;
+    this._riderOffsetY = this._saddleY - saddle.y;
+    if (dir === 2 || !(meta?.w > 0 && meta.h > 0)) {
+      this._clearMountFront();
+      return;
+    }
+    const before = pose.order.find(layer => pose.layers.get(layer)?.z >= (dir === 0 ? 16 : 10));
+    if (this._mountFrontBefore !== before) this._stackDirty = true;
+    this._mountFrontBefore = before;
+    const knee = pose.body.points.get('knee');
+    const dx = knee ? knee.x - saddle.x : 12;
+    const mesh = this._mountFront;
+    if (mesh) {
+      mesh.scale.x = sign;
+      mesh.alpha = sp.alpha;
+      if (mesh.filters?.[0] !== sp.filters?.[0]) mesh.filters = sp.filters;
+      if (mesh.texture === sp.texture && mesh.seat === contact && mesh.direction === dir && mesh.knee === dx) return;
+    }
+    const positions = mesh?.geometry.getBuffer('aPosition'), uv = mesh?.geometry.getBuffer('aUV');
+    const vertices = positions?.data ?? new Float32Array(24);
+    const uvs = uv?.data ?? new Float32Array(24);
+    const { w, h, cx, cy } = meta;
+    // Clip to the actual mount crop. The front and rear pieces sample the
+    // same texels at the exact same screen position without a second atlas.
+    let i = 0;
+    for (const [dy, left, right] of foregroundSections(dir, dx)) {
+      const v = Math.max(0, Math.min(h, h + cy + this._saddleY + dy));
+      for (const side of [left, right]) {
+        const u = Math.max(0, Math.min(w, cx + x + side));
+        vertices[i] = u - cx;
+        uvs[i++] = u / w;
+        vertices[i] = v - h - cy;
+        uvs[i++] = v / h;
+      }
+    }
+    if (!mesh) {
+      const front = new MeshSimple({ texture: sp.texture, vertices, uvs, indices: FOREGROUND_INDICES });
+      this._mountFront = front;
+      front.autoUpdate = false;
+      front.onRender = null;
+      if (sp.filters?.length) front.filters = sp.filters;
+      front.alpha = sp.alpha;
+      front.scale.x = sign;
+      retainTexture(sp.texture);
+      this.container.addChild(front);
+      this._stackDirty = true;
+    } else {
+      positions.update();
+      uv.update();
+      if (mesh.texture !== sp.texture) {
+        const old = mesh.texture;
+        mesh.texture = sp.texture;
+        retainTexture(sp.texture);
+        releaseTexture(old);
+      }
+    }
+    this._mountFront.direction = dir;
+    this._mountFront.seat = contact;
+    this._mountFront.knee = dx;
+  }
+
+  _resolveCharacter(mob, wearer, now, sitting, flight) {
+    const anim = this._anim;
+    const prev = this._characterCache;
+    const look = prev?.wearer === wearer && prev.index === assets._originalArt ? prev.pose.fit : null;
+    const group = characterGroup(anim, sitting, flight, mob.equipment, look);
+    if (group === null) return null;
+    const mode = sitting ? 'seat' : anim.isMounted ? 'ride' : anim.isFlying ? 'fly' : 'ground';
+    // Keep the walk/run phase across cycles of different lengths. Only
+    // commit it when the whole outfit is ready; retries must not rescale it.
+    let frame = anim.frame;
+    if (prev?.wearer === wearer && prev.mode === mode && prev.group !== group
+        && isStrideGroup(group) && isStrideGroup(prev.group) && !anim._oneShot && !anim.frozen
+        && !prev.override && anim.frame > 0) {
+      const count = prev.pose.fit.body.get(group)?.[anim.direction]?.length;
+      if (count && count !== prev.pose.count) {
+        frame = Math.floor((anim.frame % prev.pose.count) * count / prev.pose.count);
+      }
+    }
+    // On release of a mounted one-shot the rider clock starts at zero.
+    // Resume the horse's actual footfall instead of snapping back to phase 0.
+    if ((group === 23 || group === 24) && !anim._oneShot && !anim.frozen && prev?.mode === 'ride'
+        && prev.wearer === wearer && prev.group >= 25 && prev.pose.body.points?.has('saddle')
+        && this._mountAnim.action === anim.action && this._mountAnim._frameCount > 0) {
+      const count = prev.pose.fit.body.get(group)?.[anim.direction]?.length;
+      if (count) {
+        frame = Math.round(this._mountAnim.frame * count / this._mountAnim._frameCount) % count;
+        anim._frameAt = this._mountAnim._frameAt;
+      }
+    }
+    const sampled = anim._frameCountOverride && prev?.wearer === wearer && !isStrideGroup(group)
+      ? anim.compactActionFrame(prev.pose.fit.body.get(group)?.[anim.direction]?.length) : null;
+    const displayed = sampled ?? frame;
+    let pose;
+    if (prev && prev.wearer === wearer && prev.index === assets._originalArt && prev.art === assets.mobileRevision
+        && prev.equipment === mob.equipment && prev.revision === mob._equipmentRevision
+        && prev.frame === displayed && prev.sampled === sampled && prev.override === anim._frameCountOverride
+        && prev.group === group && prev.direction === anim.direction
+        && !assets._customMobileBodies?.has(wearer) && reusableCharacterPose(prev.pose, mob.equipment)) {
+      pose = prev.pose;
+    }
+    if (!pose) {
+      // Avoid flashing the old face between two compatible costumes while a
+      // new sheet decodes. Unsupported actions and unknown gear skip the wait.
+      const retain = prev && prev.mode === mode && prev.wearer === wearer && prev.index === assets._originalArt
+        && prev.art === assets.mobileRevision && this._sprite?.visible && !this._sprite.texture.destroyed
+        && (this._waitStarted == null || now - this._waitStarted < 350);
+      pose = characterPose(assets, wearer, mob.equipment, group, anim.direction, displayed,
+        sampled == null ? anim._frameCountOverride : 0, retain ? PENDING_FIT : null);
+      if (pose === PENDING_FIT) return pose;
+      if (!pose) return null;
+      this._characterCache = { pose, wearer, group, mode, index: assets._originalArt, art: assets.mobileRevision,
+        equipment: mob.equipment, revision: mob._equipmentRevision, frame: displayed, sampled,
+        direction: anim.direction, override: anim._frameCountOverride };
+    }
+    anim.frame = frame;
+    anim._compactResolved = true;
+    anim._currentTex = null;
+    anim._currentGroupId = group;
+    anim._frameCount = pose.count;
+    return pose;
   }
 
   /** Mount one Pixi Sprite per equipped layer (idempotent). Each sprite
@@ -1036,7 +1428,9 @@ class MobileSprite {
       : originalMobileFit(assets, wearer, this._anim.currentGroupId(renderBody), this._anim.direction,
         this._anim.frame, this._anim._frameCount, equipment, false, file, this._anim.isMounted, moving);
     if (result === PENDING_FIT) return result;
-    this._resolvedFit = result ? {
+    // A previous complete pose may stand in while one garment decodes.
+    // Retry that phase on the next tick, even if the gait clock did not move.
+    this._resolvedFit = result && (!moving || result.phase === this._anim.frame) ? {
       result, index: assets._originalArt, wearer, renderBody, paint: paintReference, supplemental,
       group: this._anim._currentGroupId, action: this._anim.action,
       direction: this._anim.direction, frame: this._anim.frame, count: this._anim._frameCount,
@@ -1059,15 +1453,22 @@ class MobileSprite {
     return frames.read(body, group, direction, frame, context, count > 1 ? count : 0);
   }
 
-  _refreshEquipment(mob, renderBody, wearsGear, fitted, supplemental, mirror, riderY, frames) {
+  _refreshEquipment(mob, renderBody, wearsGear, fitted, supplemental, mirror, riderY, frames, riderX = 0) {
     const equipment = wearsGear ? mob.equipment : null;
+    const order = fitted?.order;
+    if (order !== this._characterOrder) {
+      if (!order || this._characterOrder?.length !== order.length
+          || order.some((layer, i) => layer !== this._characterOrder[i])) this._stackDirty = true;
+      this._characterOrder = order;
+    }
+    if (!order) this._characterCache = null;
     if (!equipment?.size && !this._equipSprites.size) return;
     const fit = fitted?.fit ?? null;
     const group = (fitted ? supplemental : null) ?? this._anim._currentGroupId;
     const displayedFrame = fitted?.phase ?? this._anim.frame;
     const direction = this._anim.direction;
     const outfitChanged = this._equipRevision !== mob._equipmentRevision || this._wearer !== renderBody
-      || this._originalWearableFit !== fit;
+      || this._originalWearableFit !== fit || this._equipGraphics !== assets.graphicsVersion;
     const poseChanged = this._wearer !== renderBody || this._originalWearableFit !== fit
       || this._equipArt !== assets.mobileRevision || this._equipAtlas !== assets.mobilesAtlas
       || this._equipGraphics !== assets.graphicsVersion
@@ -1079,7 +1480,7 @@ class MobileSprite {
         && this._equipArt === assets.mobileRevision && this._equipAtlas === assets.mobilesAtlas
         && this._equipHueTable === assets.huesTexture && this._equipTiles === assets.tiledata
         && this._equipFrame === displayedFrame && this._equipCount === this._anim._frameCount
-        && this._equipLift === riderY && this._equipSize === equipment.size) {
+        && this._equipLift === riderY && this._equipLateral === riderX && this._equipSize === equipment.size) {
       let valid = true;
       for (const [layer, sp] of this._equipSprites) {
         const item = equipment.get(layer);
@@ -1099,6 +1500,7 @@ class MobileSprite {
     this._equipCount = this._anim._frameCount;
     this._equipFrame = displayedFrame;
     this._equipLift = riderY;
+    this._equipLateral = riderX;
     this._equipSize = equipment?.size;
     this._equipRevision = mob._equipmentRevision;
     this._equipGraphics = assets.graphicsVersion;
@@ -1127,13 +1529,15 @@ class MobileSprite {
     for (const [layer, item] of equipment) {
       if (layer <= 0 || layer === LAYER_BACKPACK || layer >= LAYER_MOUNT) continue;
       let sp = this._equipSprites.get(layer);
-      const { animBody, hue } = assets.resolveEquipAnim(mob.body, item.itemId, item.hue);
+      const native = order ? null : assets.resolveEquipAnim(mob.body, item.itemId, item.hue);
+      const animBody = native?.animBody;
       const tex = fitted ? fitted.layers.get(layer) : animBody && this._equipmentFrame(mob, item, animBody, frames);
       const bit = 1 << layer;
       if (!tex?.texture || tex.texture.destroyed) {
         if (animBody && !fitted) complete = false;
         if (sp && !sp.texture?.destroyed && !poseChanged && !fitted && (this._readyLayers & bit)) {
           ready |= bit;
+          if (sp.x !== riderX) sp.x = riderX;
           if (sp.y !== riderY) sp.y = riderY;
         }
         continue;
@@ -1150,28 +1554,41 @@ class MobileSprite {
       }
       const previous = sp.texture;
       const options = equipmentHueOptions(tex.texture);
+      const hue = order ? (tex.dye === 'none' ? 0 : item.hue | 0) : native.hue;
+      const mode = order && (tex.dye === 'partial' || tex.dye === 'skin') ? 2 : 1;
+      const mix = order ? tex.mix : tex.texture._uoDyeMix;
       if (tex.texture !== previous) sp.texture = tex.texture;
       if ((sp._uoMobileEquipmentHue !== hue || options !== equipmentHueOptions(previous)
-          || previous._uoDyeMix !== tex.texture._uoDyeMix) && assets.huesTexture && assets.huesMeta) {
-        applyHueTo(sp, hue, 1, assets.huesTexture, assets.huesMeta.count,
-          { ...options, dyeMix: tex.texture._uoDyeMix });
+          || sp._uoMobileDyeMode !== mode || sp._uoMobileDyeMix !== mix) && assets.huesTexture && assets.huesMeta) {
+        applyHueTo(sp, hue, mode, assets.huesTexture, assets.huesMeta.count, { ...options, dyeMix: mix });
         sp._uoMobileEquipmentHue = hue;
+        sp._uoMobileDyeMode = mode;
+        sp._uoMobileDyeMix = mix;
       }
       if (tex.w > 0 && tex.h > 0) {
         const x = tex.cx / tex.w, y = (tex.h + tex.cy) / tex.h;
         if (sp.anchor.x !== x || sp.anchor.y !== y) sp.anchor.set(x, y);
       } else sp.anchor.set(0.5, 1);
-      const scale = mirror ? -1 : 1;
+      // Mirror the whole rig, including the direction of rotation. Reset
+      // transforms when a sprite is reused for a different item or pack.
+      const t = order && tex.transform;
+      const sign = mirror ? -1 : 1;
+      const scale = sign * (t?.sx ?? 1);
       if (sp.scale.x !== scale) sp.scale.x = scale;
+      if (sp.scale.y !== (t?.sy ?? 1)) sp.scale.y = t?.sy ?? 1;
+      const rotation = sign * (t?.angle ?? 0);
+      if (sp.rotation !== rotation) sp.rotation = rotation;
+      if (sp.x !== riderX) sp.x = riderX;
       if (sp.y !== riderY) sp.y = riderY;
     }
     if (outfitChanged || ready !== this._readyLayers) {
       this._readyLayers = ready;
       let covered = 0;
       const statics = assets.tiledata?.statics;
-      if (statics) {
+      if (statics && !order) {
+        const fittedPerson = !!fit && ORIGINALS_PEOPLE.has(mob.body);
         for (const layer of this._equipSprites.keys()) {
-          if (isLayerCovered(mob, layer, statics, ready)) covered |= 1 << layer;
+          if (isLayerCovered(mob, layer, statics, ready, fittedPerson)) covered |= 1 << layer;
         }
       }
       const robeId = equipment.get(LAYER_ROBE)?.itemId;
@@ -1199,10 +1616,7 @@ class MobileSprite {
       releaseSprite(this._sprite);
       this._sprite = null;
     }
-    if (this._mountSprite) {
-      releaseSprite(this._mountSprite);
-      this._mountSprite = null;
-    }
+    this._clearMount();
     this._disposeShadow();
     this.container._fieldContact?.removeFromParent();
     this.container.destroy({ children: true });
@@ -1295,6 +1709,7 @@ export class MobileRenderer {
       bus.on('mobile:death-anim', ({ serial, running }) => {
         const sp = this.sprites.get(serial >>> 0);
         if (!sp) return;
+        if (assets.graphicsVersion === 'originals') sp._corpseFall = corpseManager.getFallingAppearance(serial);
         sp.playAction(running ? 'die2' : 'die1', {
           repeatCount: 1,
           oneShot: true,

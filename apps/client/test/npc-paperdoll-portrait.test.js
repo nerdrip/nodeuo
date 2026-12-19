@@ -87,12 +87,12 @@ describe('dialogue portrait sources', () => {
     const file = '/custom/nodeuo-originals/fits/fit-400-aaaaaaaaaaaaaaaa.json';
     const descriptor = vi.spyOn(fittedArtwork, 'originalsPaperdollFitDescriptor').mockReturnValue(file);
     const fit = vi.spyOn(fittedArtwork, 'originalPaperdollFit').mockResolvedValue({
-      textures: new Map([[0x0c, texture], [fittedArtwork.originalPaperdollFitKey(0xc36f, 5399), texture]]),
+      textures: new Map([[0x0c, texture], [fittedArtwork.originalPaperdollFitKey(0xc36f, 5399, 5), texture]]),
     });
     const stillOpen = () => true;
     const canvas = await renderPaperdollPortrait(renderer, { body: 400, equipment: [...equipment, backpack, accessory] }, stillOpen);
     expect(descriptor).toHaveBeenCalledWith(assets, 400, new Map([[5, equipment[0]], [21, backpack], [8, accessory]]));
-    expect(fit).toHaveBeenCalledWith(assets, 400, [0x0c, { gumpId: 0xc36f, itemId: 5399 }], file, stillOpen,
+    expect(fit).toHaveBeenCalledWith(assets, 400, [0x0c, { gumpId: 0xc36f, itemId: 5399, layer: 5 }], file, stillOpen,
       new Map([[5, equipment[0]], [21, backpack], [8, accessory]]));
     expect(assets.gumpTexture).not.toHaveBeenCalled();
     expect(canvas).toBeInstanceOf(HTMLCanvasElement);
@@ -120,7 +120,7 @@ describe('dialogue portrait sources', () => {
     expect(doll._body.setTextureOverride).not.toHaveBeenCalled();
     expect(slot.setTextureOverride).not.toHaveBeenCalled();
     expect(slot.visible).toBe(registration !== 'front');
-    finish({ fit, textures: new Map([[0x0c, texture], [fittedArtwork.originalPaperdollFitKey(0xc36f, 5399), texture]]) });
+    finish({ fit, textures: new Map([[0x0c, texture], [fittedArtwork.originalPaperdollFitKey(0xc36f, 5399, 5), texture]]) });
     await vi.waitFor(() => expect(slot.setTextureOverride).toHaveBeenCalledExactlyOnceWith(texture));
     expect(doll._body.setTextureOverride).toHaveBeenCalledExactlyOnceWith(texture);
     expect(slot.visible).toBe(true);

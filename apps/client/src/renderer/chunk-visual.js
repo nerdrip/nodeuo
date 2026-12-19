@@ -2,6 +2,7 @@ import { Container, Sprite, Graphics, TextStyle } from 'pixi.js';
 import { ChunkTextureBatch } from './chunk-texture-batch.js';
 import { clientPerformanceGovernor } from '../shared/runtime-governor.js';
 import { surfaceBeds } from './surface-beds.js';
+import { mountRootShadows } from './originals-root-shadows.js';
 import { bus } from '../core/event-bus.js';
 import { camera } from './camera.js';
 import { CHUNK_SIZE } from '../world/map.js';
@@ -797,6 +798,9 @@ export class ChunkVisual {
       extent.measured = true;
       staticBounds.set(statics, extent);
     }
+    if (assets.graphicsVersion === 'originals') {
+      this._rootShadows = mountRootShadows(this, textures, assets.tiledata, mountedStatics);
+    }
     this._addChunkSprites(mountedStatics);
     assignTallStructureBounds(this._tallStatics, this._tallStructureScratch);
     this._rebuildTallStaticIndex();
@@ -1009,7 +1013,7 @@ export class ChunkVisual {
           const sample = groundAt(landAt, role, hasTexmap, wx + dx, wy + dy, z);
           if (sample) ground.push({ dx, dy, ...sample });
         }
-        if (ground.length || (!acid && !pool)) clip = shorelineMesh(tex.width, tex.height, ground, LAND_MESH_SUBDIVISIONS);
+        if (ground.length || (!acid && !pool)) clip = shorelineMesh(tex.width, tex.height, ground, LAND_MESH_SUBDIVISIONS, id);
       }
       if (clip && !clip.indices.length) return null;
     }
@@ -1121,6 +1125,7 @@ export class ChunkVisual {
     this._animated.length = 0;
     this._water.length = 0;
     this._surfaceBeds = null;
+    this._rootShadows = null;
     this._wind.length = 0;
     this._bridgeFaces.length = 0;
     if (this._caveHidden) restoreCaveLand(this);

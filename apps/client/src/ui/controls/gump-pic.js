@@ -106,7 +106,7 @@ export class GumpPic extends Control {
    *  Mirrors CUO's `Arts.PixelCheck`. Used by the paperdoll so the
    *  full-body backpack overlay (260×237 sprite, mostly empty) doesn't
    *  steal clicks targeted at the body silhouette below. */
-  enablePixelCheck() { this._pixelCheck = true; }
+  enablePixelCheck(enabled = true) { this._pixelCheck = enabled; }
 
   hitTest(lx, ly) {
     if (!super.hitTest(lx, ly)) return false;

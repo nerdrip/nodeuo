@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GfxV2TransportTimeoutError, loadGfxV2Texture } from '../src/assets/gfxv2.js';
 import { fittedPaperdollTexture, originalPaperdollFit, originalPaperdollFitKey, originalPaperdollWearer, originalsFitDescriptor,
-  originalsPaperdollFitDescriptor } from '../src/assets/originals-wearable-fit.js';
+  originalsPaperdollFitDescriptor, warmOriginalWearableFit } from '../src/assets/originals-wearable-fit.js';
 import { ORIGINALS_PAPERDOLL_FIT_FORMAT } from '../src/assets/original-art-index.js';
 
 vi.mock('../src/assets/gfxv2.js', async importOriginal => ({
@@ -46,6 +46,30 @@ afterEach(() => {
 });
 
 describe('Originals fitted paperdoll transport', () => {
+  it('shares in-flight and resolved outfit requests when a crowd cycles through 16 kits', async () => {
+    const kits = Array.from({ length: 16 }, (_, n) => 5000 + n);
+    const gear = kits.map(itemId => new Map([[7, { itemId }]]));
+    const descriptors = Object.fromEntries(kits.map(id => [id, {
+      file: outfit.replace('aaaaaaaaaaaaaaaa', id.toString(16).padStart(16, '0')),
+    }]));
+    const manager = { graphicsVersion: 'originals', _originalArt: { wearableOutfits: { [wearer]: descriptors } } };
+    const fetchManifest = vi.fn(async () => ({
+      ok: true, headers: { get: () => 'application/json' },
+      json: async () => ({
+        schemaVersion: 1, format: 'nodeuo.original-wearable-fit', complete: true, wearer,
+        frames: { [wearer]: { 4: { 0: [plate(skin)] } } }, paperdolls: { 15: plate(skin) },
+      }),
+    }));
+    vi.stubGlobal('fetch', fetchManifest);
+    const visit = () => gear.map(items => warmOriginalWearableFit(manager, wearer, items));
+    const first = visit();
+    visit().forEach((request, i) => expect(request).toBe(first[i]));
+    const ready = await Promise.all(first);
+    ready.forEach((fit, i) => expect(fit?.file).toBe(descriptors[kits[i]].file));
+    visit().forEach((request, i) => expect(request).toBe(first[i]));
+    expect(fetchManifest).toHaveBeenCalledTimes(kits.length);
+  });
+
   it('installs the full outfit after a temporary plate timeout with no gear change', async () => {
     const { manager, requests, skinTexture, shirtTexture } = setupFit(new GfxV2TransportTimeoutError(shirt));
     const settled = vi.fn();

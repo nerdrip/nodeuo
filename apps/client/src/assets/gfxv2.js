@@ -6,6 +6,7 @@ import { ORIGINALS_ROOT, ORIGINALS_FORMAT, ORIGINALS_SHARD_FORMAT, ORIGINALS_FIL
 import { originalCreatureDefinitionKey, parseOriginalEquipmentAnimation } from './originals-creature-animations.js';
 import { originalCreatureMap, validCreatureCatalog } from './originals-creature-stream.js';
 import { rememberOriginalPng } from './originals-texture-cache.js';
+import { overlapTentBitmap, tentOverlap } from './originals-tent-edges.js';
 export { disposeGfxV2Texture, trackGfxV2Texture, trimOriginalTextures } from './originals-texture-cache.js';
 
 const STORAGE_KEY = 'uo.graphicsVersion';
@@ -272,10 +273,10 @@ async function decodeGfxV2Bitmap(manager, file, scale, width, height, foreground
 // so a cache eviction cannot close a source about to be used.
 const WORLD_PNG = /^\/custom\/nodeuo-originals\/art\/(?:lands|texmaps|statics)\/[a-f0-9]{2,6}\/[a-f0-9]{64}\.png$/;
 const ANIMATION_PNG = /^\/custom\/nodeuo-originals\/art\/(?:mobs|mobiles)\/(?:[a-z0-9_-]+\/)+[a-f0-9]{64}\.png$/;
-function acquireImage(manager, file, scale, width, height, foreground) {
+function acquireImage(manager, file, scale, width, height, foreground, tentBand) {
   const shared = foreground ? ANIMATION_PNG.test(file) : WORLD_PNG.test(file);
   const images = shared ? (manager._originalWorldImages ??= new Map()) : null;
-  const key = shared ? `${scale}:${width}:${height}:${file}` : null;
+  const key = shared ? `${tentBand ? 'tent-' + tentBand.join('-') + ':' : ''}${scale}:${width}:${height}:${file}` : null;
   const previous = images?.get(key);
   if (previous) {
     previous.refs++;
@@ -285,6 +286,7 @@ function acquireImage(manager, file, scale, width, height, foreground) {
   const image = { refs: 1, key };
   image.ready = decodeGfxV2Bitmap(manager, file, scale, width, height, foreground, key).then(bitmap => {
     try {
+      if (tentBand) bitmap = overlapTentBitmap(bitmap, tentBand);
       image.source = new ImageSource({ resource: bitmap, resolution: scale, scaleMode: 'linear',
         alphaMode: 'premultiplied-alpha', autoGenerateMipmaps: false });
     } catch (error) {
@@ -321,7 +323,8 @@ export async function loadGfxV2Texture(manager, file, { scale = 4, width, height
       && Number.isSafeInteger(original.w) && original.w > 0 && Number.isSafeInteger(original.h) && original.h > 0;
     if (original?.scale === scale && ORIGINALS_FILE.test(original.file)
       && (hasMobileGeometry || (original.w === width && original.h === height))) {
-      image = await acquireImage(manager, original.file, scale, original.w, original.h, foreground).catch(error => {
+      const tentBand = !mobile && tentOverlap(file, scale, width, height);
+      image = await acquireImage(manager, original.file, scale, original.w, original.h, foreground, tentBand).catch(error => {
         // Keep timeout recovery on the caller's retry path.
         if ((!nativeFallback && !atlasFallback) || error instanceof GfxV2TransportTimeoutError) throw error;
         return null;

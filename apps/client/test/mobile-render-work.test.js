@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Container, Graphics, Texture } from 'pixi.js';
+import { Container, Graphics, ImageSource, Texture } from 'pixi.js';
 import { assets } from '../src/assets/asset-manager.js';
 import { detectChairUnder, MobileRenderer } from '../src/renderer/mobile-renderer.js';
 import { world } from '../src/world/world.js';
@@ -9,6 +9,7 @@ const frame = { w: 24, h: 60, cx: 12, cy: -4, frameCount: 1 };
 const serial = 0x7ffc;
 const previous = { player: world.player, sun: world.sun, graphics: assets.graphicsVersion };
 let renderer;
+let original;
 
 function actor() {
   assets.graphicsVersion = 'classic';
@@ -27,6 +28,8 @@ function actor() {
 afterEach(() => {
   renderer?.destroy();
   renderer = null;
+  original?.destroy(true);
+  original = null;
   world.removeEntity(serial);
   world.player = previous.player;
   world.sun = previous.sun;
@@ -35,6 +38,28 @@ afterEach(() => {
 });
 
 describe('2D mobile rendering work', () => {
+  it('projects cropped Originals people around the foot pivot through turns and changes of frame margins', () => {
+    const sprite = actor();
+    world.player.body = 606;
+    assets.graphicsVersion = 'originals';
+    original = new Texture({ source: new ImageSource({ resource: document.createElement('canvas'), resolution: 4 }) });
+    original._uoGfxV2 = true;
+    const positions = sprite._shadow.geometry.getBuffer('aPosition');
+    for (const [direction, w, h, cx, cy] of [[6, 24, 61, 13, -5], [0, 24, 61, 13, -5], [1, 26, 60, 10, -2]]) {
+      world.player.direction = direction;
+      assets.mobileFrameTextureSync.mockReturnValue({ texture: original, frameCount: 1, w, h, cx, cy });
+      renderer.update(0, 1016);
+      const [x0, y0, x1, , x2, y2] = positions.data;
+      const u = (direction < 3 ? w - cx : cx) / w;
+      const v = (h + cy) / h;
+      expect(x0 + u * (x1 - x0) + v * (x2 - x0)).toBeCloseTo(0);
+      expect(y0 + v * (y2 - y0)).toBeCloseTo(0);
+    }
+    world.player.body = 200;
+    renderer.update(0, 1032);
+    expect([...positions.data].slice(4)).toEqual([-10, -8, 16, -8]);
+  });
+
   it('pulses existing rings without rebuilding geometry or uploading unchanged shadows', () => {
     const sprite = actor();
     world.sun.skew = 1 / 7;

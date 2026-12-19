@@ -94,7 +94,7 @@ export function shorelinePixelIsBlocked(blocked, width, height, x, y) {
     || (y > 0 && blocked[p - width]) || (y + 1 < height && blocked[p + width]);
 }
 
-function openWaterMesh(w, h) {
+function openWaterMesh(w, h, restoreTip = false) {
   const center = w / 2, middleY = h - TILE_HALF_H;
   const spread = Math.min(h, 2 * TILE_HALF_H - h) / TILE_HALF_H * center;
   const points = [[center - spread, 0]];
@@ -102,20 +102,46 @@ function openWaterMesh(w, h) {
   if (middleY > 0) points.push([w, middleY]);
   points.push([center, h]);
   if (middleY > 0) points.push([0, middleY]);
+  const count = points.length;
+  // Mirror just the missing cap into the source. Keep all existing UVs
+  // and the bottom anchor fixed, including during wave animation.
+  if (restoreTip) points.push([center, h - 2 * TILE_HALF_H]);
   const vertices = new Float32Array(points.flat());
-  const uvs = new Float32Array(points.flatMap(([x, y]) => [x / w, y / h]));
+  const uvs = new Float32Array(points.flatMap(([x, y]) => [x / w, Math.abs(y) / h]));
   const indices = new Uint32Array((points.length - 2) * 3);
-  for (let i = 1; i < points.length - 1; i++) indices.set([0, i, i + 1], (i - 1) * 3);
+  for (let i = 1; i < count - 1; i++) indices.set([0, i, i + 1], (i - 1) * 3);
+  if (restoreTip) indices.set([0, count, 1], indices.length - 3);
   return { vertices, uvs, indices };
+}
+
+// On a continuous west bank these two 44x35 strips end nine pixels
+// short of the adjoining diamond. Only extend over a submerged edge,
+// never a corner, open water, a different crop or a dry tile.
+function croppedWestBank(id, w, h, ground) {
+  if ((id !== 0x17a3 && id !== 0x17a4) || w !== 44 || h !== 35 || ground.length !== 1) return false;
+  const { dx, dy, heights: [top, right, left, bottom], stretched } = ground[0];
+  return dx === -1 && dy === 0 && stretched && top > 0 && left > 0 && right < 0 && bottom < 0;
+}
+
+function clearTip(mask, width, height, rows) {
+  for (let y = 0; y < rows; y++) {
+    for (let x = width / 2 - y - 1; x <= width / 2 + y; x++) {
+      if (shorelinePixelIsBlocked(mask, width, height, x, y)) return false;
+    }
+  }
+  return true;
 }
 
 // Build exact UV strips over the surviving pixels. Joining equal consecutive
 // strips keeps the geometry compact and avoids per-tile stencil passes.
-export function shorelineMesh(w, h, ground, divisions) {
+export function shorelineMesh(w, h, ground, divisions, id) {
   if (!ground.length) return openWaterMesh(w, h);
   const scale = 4, width = w * scale, height = h * scale;
-  const blocked = shorelineBlockedPixels(width, height, scale, ground, divisions);
-  if (!blocked.some(Boolean)) return openWaterMesh(w, h);
+  const restoreTip = croppedWestBank(id, w, h, ground);
+  const fullHeight = restoreTip ? 2 * TILE_HALF_H * scale : height;
+  const mask = shorelineBlockedPixels(width, fullHeight, scale, ground, divisions);
+  const blocked = restoreTip ? mask.subarray((fullHeight - height) * width) : mask;
+  if (!blocked.some(Boolean)) return openWaterMesh(w, h, restoreTip && clearTip(mask, width, fullHeight, fullHeight - height));
   const rectangles = [];
   let previous = new Map();
   for (let y = 0; y < height; y++) {

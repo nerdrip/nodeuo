@@ -30,11 +30,11 @@ import { displayItemIdForAmount } from '../shared/stack-graphics.js';
 import { clientPerformanceGovernor, clientRuntimeProfile, FrameTaskScheduler } from '../shared/runtime-governor.js';
 import { MobileAnimation, Action } from './mobile-animation.js';
 import { atmosphere } from './atmosphere-settings.js';
+import { rootShadowLight, syncRootShadows } from './originals-root-shadows.js';
 import { RoofTransitions, fieldOcclusion } from './roof-transitions.js';
 import { updateStaticAnimation } from './static-animation.js';
-import { pickLayerOrder } from './mobile-layer-order.js';
 import { corpseManager } from '../managers/corpse-manager.js';
-import { loadOriginalMobileFitCycles, originalsFitDescriptor } from '../assets/originals-wearable-fit.js';
+import { loadOriginalCorpseFit, mountOriginalCorpseFit } from './originals-corpse.js';
 import {
   boundsContains as _boundsContains, createTallStructureScratch,
   shouldHideTallEntry, tallTileKey as _tallTileKey,
@@ -911,20 +911,26 @@ export class TileRenderer {
       // server sends the corpse's "amount" field as the live body id
       // (ServUO convention); fall back to looking up via Corpse.def.
       const liveBody = it.amount || it.itemId;
-      const appearance = corpseManager.getCorpseAppearance(it.serial);
+      // On arrival in an area the server may send only the corpse item.
+      // In that case the unclothed final pose is all the client knows.
+      const character = assets.graphicsVersion === 'originals' && !!assets._originalArt?.characterSets?.[liveBody]?.world
+        && !assets._customMobileBodies?.has(liveBody);
+      const appearance = corpseManager.getCorpseAppearance(it.serial)
+        ?? (character ? { body: liveBody, equipment: new Map(), played: true } : null);
       const artBody = assets.mobileDefinitionArtBody(liveBody, appearance?.definitionId ?? it.sourceDefinitionId);
       const corpseInfo = artBody === liveBody ? assets.resolveCorpseBody(liveBody) : null;
       const animBody = corpseInfo?.corpseBody ?? artBody;
       const facing = corpseManager.getCorpseFacing(it.serial);
       const baseHue = it.hue || corpseInfo?.corpseHue || 0;
       const hue = artBody !== liveBody || corpseInfo?.authored ? assets.mobileRenderHue(animBody, baseHue) : baseHue;
-      const loading = appearance?.equipment && this._loadOriginalCorpseFit(animBody, facing, appearance).catch(() => null);
+      const loading = appearance?.equipment && loadOriginalCorpseFit(animBody, facing, appearance).catch(() => null);
       let timer;
       const original = loading && await Promise.race([loading, new Promise(done => {
-        timer = setTimeout(() => done(null), Math.max(0, (it._deathRevealAt ?? 0) - performance.now()));
+        const delay = Math.max(0, (it._deathRevealAt ?? 0) - performance.now());
+        timer = setTimeout(() => done(null), character ? Math.min(64, delay) : delay);
       })]).finally(() => clearTimeout(timer));
       if (stale()) return;
-      if (!original || !this._mountOriginalCorpseFit(it, vis, hue, appearance, original)) {
+      if (!original || !mountOriginalCorpseFit(this, it, vis, hue, appearance, original)) {
         const sp = await this._mountCorpseSprite(animBody, it.x, it.y, it.z, hue, facing);
         if (sp) {
           if (stale()) { releaseSprite(sp); return; }
@@ -944,7 +950,7 @@ export class TileRenderer {
         }
         if (loading) void loading.then(fit => {
           if (!fit || stale()) return;
-          if (this._mountOriginalCorpseFit(it, vis, hue, appearance, fit, false)) {
+          if (mountOriginalCorpseFit(this, it, vis, hue, appearance, fit, false)) {
             this._itemRangeColorRevision = ((this._itemRangeColorRevision | 0) + 1) >>> 0;
           }
         });
@@ -1010,84 +1016,6 @@ export class TileRenderer {
       }
     }
     if (!stale()) this._itemRangeColorRevision = ((this._itemRangeColorRevision | 0) + 1) >>> 0;
-  }
-
-  async _loadOriginalCorpseFit(animBody, facing, appearance) {
-    const wearer = assets.mobileRenderBody(appearance.body);
-    if (assets.mobileRenderBody(animBody) !== wearer || !originalsFitDescriptor(assets, wearer)
-      || appearance.equipment.has(25)) return null;
-    const anim = new MobileAnimation();
-    anim.setBody(appearance.body);
-    anim.setDirection(facing.dir);
-    anim.setAction(facing.run ? Action.DieBack : Action.DieFwd, { oneShot: true, holdLastFrame: true });
-    const hues = new Map();
-    const layers = [];
-    for (const layer of pickLayerOrder(anim.direction)) {
-      const item = appearance.equipment.get(layer);
-      if (!item) continue;
-      const { animBody: id, hue } = assets.resolveEquipAnim(appearance.body, item.itemId, item.hue);
-      layers.push({ layer, id, hue, itemId: item.itemId });
-    }
-    await Promise.all(layers.filter(({ id }) => !assets.isMobileBodyMetadataReady(id, appearance.body))
-      .map(({ id }) => assets.ensureMobileBody(id, appearance.body)));
-    const equipment = [];
-    for (const { layer, id, hue, itemId } of layers) {
-      equipment.push({ layer, itemId, animBody: id, body: assets.mobileRenderBody(id, appearance.body),
-        nonVisual: assets.isNonVisualEquipment(id, appearance.body),
-        action: anim.currentGroupId(id, appearance.body) });
-      hues.set(layer, hue);
-    }
-    const tracks = await loadOriginalMobileFitCycles(assets, wearer, anim.currentGroupId(), anim.direction, equipment);
-    return tracks ? { anim, tracks, hues } : null;
-  }
-
-  _mountOriginalCorpseFit(it, vis, hue, appearance, { anim, tracks, hues }, playOnArrival = true) {
-    if ([...tracks.values()].some(rows => rows.some(({ texture }) => texture.destroyed))) return false;
-    const previousSprite = vis.sprite;
-    const last = tracks.get(null).length - 1;
-    const fresh = playOnArrival && !appearance.played;
-    appearance.played = true;
-    const first = fresh ? 0 : last;
-    const sprites = [];
-    const fitSprite = (sprite, { texture, w, h, cx, cy }) => {
-      sprite.texture = texture;
-      sprite.anchor.set(cx / w, (h + cy) / h);
-    };
-    for (const [layer, rows] of tracks) {
-      const sp = acquireSprite(rows[first].texture);
-      fitSprite(sp, rows[first]);
-      sp.scale.x = anim.mirror ? -1 : 1;
-      sp.position.set(worldToScreenX(it.x, it.y), worldToScreenY(it.x, it.y, it.z) + TILE_HALF_H);
-      sp.zIndex = depthKey(it.x, it.y, it.z, LAYER_ITEM);
-      sp._worldX = it.x | 0;
-      sp._worldY = it.y | 0;
-      const tint = layer === null ? (assets.mobileRenderHue?.(appearance.body, hue) ?? hue) : hues.get(layer);
-      if (tint && assets.huesTexture && assets.huesMeta) applyHueTo(sp, tint, 1, assets.huesTexture, assets.huesMeta.count);
-      this.parent.addChild(sp);
-      if (layer === null) vis.sprite = sp;
-      else vis.children.push(sp);
-      sprites.push({ sp, rows });
-    }
-    if (previousSprite) releaseSprite(previousSprite);
-    if (it._deathRevealAt > performance.now()) this._revealCorpseSprite(vis.sprite, it._deathRevealAt, vis.children);
-    if (!fresh || last === 0) return true;
-    anim._frameCount = last + 1;
-    const generation = vis.sprite._uoPoolGeneration;
-    const body = vis.sprite;
-    let previous = performance.now();
-    let frame = first;
-    const tick = (now) => {
-      if (!spriteLeaseValid(body, generation)) return;
-      anim.tick((now - previous) / 1000);
-      previous = now;
-      if (anim.frame !== frame) {
-        frame = anim.frame;
-        for (const { sp, rows } of sprites) fitSprite(sp, rows[frame]);
-      }
-      if (frame < last) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-    return true;
   }
 
   async _mountCorpseSprite(animBody, wx, wy, wz, hue, facing = { dir: 0, run: false }) {
@@ -1883,6 +1811,7 @@ export class TileRenderer {
     this._visibleChunkStamp = visibleStamp;
     const visibleChunkKeys = this._visibleChunkKeys ?? (this._visibleChunkKeys = new Set());
     visibleChunkKeys.clear();
+    const rootLight = assets.graphicsVersion === 'originals' ? rootShadowLight(profileManager, world) : 0;
     const lead = this._streamLead?.until > now ? this._streamLead : null;
     // At most two extra chunks per update and only with spare frame time.
     // Keep the entire existing viewport. Extend only the leading edge and
@@ -1915,6 +1844,7 @@ export class TileRenderer {
         vis._visibleStamp = visibleStamp;
         vis._leadStamp = entering ? visibleStamp : 0;
         vis.setActive(true);
+        if (vis._rootShadows) syncRootShadows(vis._rootShadows, rootLight);
         visibleChunkKeys.add(key);
       }
     }

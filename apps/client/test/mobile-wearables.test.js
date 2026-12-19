@@ -4,7 +4,7 @@ import { Container, Texture } from 'pixi.js';
 import { assets } from '../src/assets/asset-manager.js';
 import { equipmentPaperdollGump } from '../src/assets/equipment-art.js';
 import { MobileRenderer } from '../src/renderer/mobile-renderer.js';
-import { worldLayerOrder } from '../src/renderer/mobile-layer-order.js';
+import { isLayerCovered, worldLayerOrder } from '../src/renderer/mobile-layer-order.js';
 import { world } from '../src/world/world.js';
 
 describe('wearable art lookup', () => {
@@ -94,6 +94,95 @@ describe('wearable art lookup', () => {
     expect(order(401)).toHaveLength(23);
     expect(order(401)).not.toContain(21);
   });
+
+  it('occludes the fitted spellbook behind a cape on both sides of the rear three-quarter view', () => {
+    const gear = new Map([[1, { itemId: 0x0efa }], [20, { itemId: 0x1515 }]]);
+    const behind = (direction, fitted) => {
+      const order = worldLayerOrder(direction, 605, gear, {}, fitted, 'originals');
+      expect(new Set(order).size).toBe(23);
+      return order.indexOf(1) < order.indexOf(20);
+    };
+    expect(behind(0, true)).toBe(true);
+    expect(behind(6, true)).toBe(true);
+    expect(behind(6, false)).toBe(false);
+    expect(behind(7, false)).toBe(false);
+    expect(behind(3, true)).toBe(false);
+    expect(behind(5, true)).toBe(false);
+    gear.get(1).itemId = 0x0f61;
+    expect(behind(6, true)).toBe(false);
+  });
+
+  it('draws the Watch handle under the fingers and the far blade behind the shield in profile', () => {
+    const kit = new Map([[1, 0x0f61], [2, 0x1b76], [7, 0x1414], [19, 0x1410]]
+      .map(([layer, itemId]) => [layer, { itemId }]));
+    for (let d = 0; d < 8; d++) {
+      const order = worldLayerOrder(d, 400, kit, { 0x1410: { animId: 528 } }, true);
+      expect(new Set(order).size).toBe(23);
+      const held = order.filter(layer => [1, 2, 7, 19].includes(layer));
+      if (d === 1 || d === 5) expect(held).toEqual([1, 2, 19, 7]);
+      else if (d >= 2 && d <= 4) expect(held).toEqual([19, 1, 7, 2]);
+      else expect(held).toEqual([2, 19, 1, 7]);
+      const classic = worldLayerOrder(d, 400, kit, {}, false);
+      expect(classic.indexOf(1)).toBeGreaterThan(classic.indexOf(7));
+    }
+    kit.get(1).itemId = 0x0efa;
+    const unrelated = worldLayerOrder(5, 400, kit, {}, true);
+    expect(unrelated.indexOf(1)).toBeGreaterThan(unrelated.indexOf(7));
+  });
+
+  it.each([0x2d1e, 0x26c3, 0x1b7a])('hides the forward grip of elf kit %i behind the vest only from the rear', offhand => {
+    const gear = new Map([[2, { itemId: offhand }], [7, { itemId: 0x2fc6 }],
+      [19, { itemId: 0x2fc8 }], [13, { itemId: 0x2fc5 }]]);
+    const sword = offhand === 0x1b7a;
+    if (sword) gear.set(1, { itemId: 0x2d22 });
+    const statics = { 0x2fc8: { animId: 989 }, 0x2fc5: { animId: 978 } };
+    for (let d = 0; d < 8; d++) {
+      const order = worldLayerOrder(d, 605, gear, statics, true);
+      expect(new Set(order).size).toBe(23);
+      expect(order.indexOf(19)).toBeLessThan(order.indexOf(7));
+      expect(order.indexOf(7) < order.indexOf(13)).toBe([0, 6, 7].includes(d));
+      if (sword) {
+        expect(order.indexOf(1)).toBeLessThan(order.indexOf(7));
+        if ([1, 5].includes(d)) expect(order.indexOf(1)).toBeLessThan(order.indexOf(2));
+      }
+      const classic = worldLayerOrder(d, 605, gear, statics, false);
+      expect(classic.indexOf(7)).toBeGreaterThan(classic.indexOf(13));
+    }
+  });
+
+  it('shows the watch boots below fitted greaves without bypassing other covers', () => {
+    const equipment = new Map([[3, { itemId: 0x170b }], [4, { itemId: 0x1411 }]]);
+    const covered = fitted => isLayerCovered({ body: 400, equipment }, 3, {}, -1, fitted);
+    expect(covered(false)).toBe(true);
+    expect(covered(true)).toBe(false);
+    equipment.set(24, { itemId: 0x1234 });
+    expect(covered(true)).toBe(true);
+    equipment.delete(24);
+    equipment.get(3).itemId = 0x170f;
+    expect(covered(true)).toBe(true);
+  });
+
+  it.each([[400, 0x1b76, 0x1410, 528], [606, 0x1b7a, 0x2fc8, 989]])(
+    'keeps the forearm connected to the fist inside a fitted shield on body %i',
+    (body, shield, arms, animId) => {
+      const equipment = new Map([[2, { itemId: shield }], [19, { itemId: arms }]]);
+      const rank = (direction, fitted) => {
+        const order = worldLayerOrder(direction, body, equipment, { [arms]: { animId } }, fitted);
+        expect(new Set(order).size).toBe(23);
+        return [2, 19, 7].map(layer => order.indexOf(layer));
+      };
+      for (let direction = 0; direction < 8; direction++) {
+        const [plate, arm, fist] = rank(direction, true);
+        const inner = [0, 1, 5, 6, 7].includes(direction);
+        expect(plate < arm).toBe(inner);
+        expect(plate < fist).toBe(inner);
+        const [classicPlate, classicArm, classicFist] = rank(direction, false);
+        expect(classicPlate).toBeGreaterThan(Math.max(classicArm, classicFist));
+      }
+      equipment.get(2).itemId = 0x2d1e;
+      expect(rank(7, true)).toEqual(rank(7, false));
+    },
+  );
 });
 
 describe('2D equipment streaming', () => {
@@ -200,6 +289,34 @@ describe('2D equipment streaming', () => {
         expect(z(20)).toBeLessThan(z(6));
       }
     }
+  });
+
+  it('paints Classic spellbooks beneath the cloak in every rear view, preserving weapons and uncovered books', () => {
+    wear(20, 0x1515);
+    wear(1, 0x0efa);
+    const sprite = tick();
+    const z = layer => sprite.container.getChildIndex(sprite._equipSprites.get(layer));
+    for (const direction of [0, 6, 7, 1, 2, 3, 4, 5]) {
+      mob.direction = direction;
+      tick();
+      expect(z(1) < z(20)).toBe([0, 6, 7].includes(direction));
+    }
+    mob.direction = 7;
+    wear(1, 0x0f61);
+    tick();
+    expect(z(1)).toBeGreaterThan(z(20));
+    wear(1, 0x2253);
+    tick();
+    expect(z(1)).toBeLessThan(z(20));
+    assets.graphicsVersion = 'originals';
+    tick();
+    expect(z(1)).toBeGreaterThan(z(20));
+    assets.graphicsVersion = 'classic';
+    tick();
+    expect(z(1)).toBeLessThan(z(20));
+    world.unequipFromMobile(mob, 20);
+    tick();
+    expect(sprite._equipSprites.get(1).visible).toBe(true);
   });
 
   it('keeps the boat pilot marker out of mounted groups and supports custom mount art', () => {

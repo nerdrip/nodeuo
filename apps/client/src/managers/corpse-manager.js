@@ -24,10 +24,12 @@ import { bus } from '../core/event-bus.js';
 import { profile } from './profile-manager.js';
 import { net } from '../net/net-client.js';
 import { buildUseReq } from '../net/outgoing.js';
-import { BODY_GARGOYLE_FEMALE, BODY_GARGOYLE_MALE, BODY_HUMAN_FEMALE, BODY_HUMAN_MALE } from '../shared/bodies.js';
+import { BODY_GARGOYLE_FEMALE, BODY_GARGOYLE_MALE, BODY_HUMAN_FEMALE, BODY_HUMAN_MALE, HUMANOID_BODIES } from '../shared/bodies.js';
 import { assets } from '../assets/asset-manager.js';
 
 const FITTED_CORPSE_BODIES = new Set([BODY_HUMAN_MALE, BODY_HUMAN_FEMALE, BODY_GARGOYLE_MALE, BODY_GARGOYLE_FEMALE]);
+// Finish before the 480 ms delayed mobile removal in the packet handler.
+export const CHARACTER_FALL_MS = 420;
 
 class CorpseManager {
   constructor() {
@@ -56,9 +58,13 @@ class CorpseManager {
     this._entries.push({ corpse: cs, obj: os, ...facing });
     this._pendingFacing.set(cs, facing);
     const mobile = world.mobiles.get(os);
-    if (FITTED_CORPSE_BODIES.has(mobile?.body)) {
+    const compact = assets.graphicsVersion === 'originals' && HUMANOID_BODIES.has(mobile?.body)
+      && !assets._customMobileBodies?.has(mobile.body) && assets._originalArt?.characterSets?.[mobile.body]?.world;
+    if (compact || FITTED_CORPSE_BODIES.has(mobile?.body)) {
       const equipment = new Map(Array.from(mobile.equipment ?? [], ([layer, { itemId, hue }]) => [layer, { itemId, hue }]));
-      this._appearances.set(cs, { body: mobile.body, equipment, played: false });
+      const appearance = { body: mobile.body, equipment, played: false };
+      if (compact) appearance.fallAt = performance.now();
+      this._appearances.set(cs, appearance);
     } else if (mobile && assets.mobileDefinitionArtBody(mobile.body, mobile.definitionId) !== mobile.body) {
       this._appearances.set(cs, { body: mobile.body, definitionId: mobile.definitionId });
     }
@@ -145,6 +151,12 @@ class CorpseManager {
   }
 
   getCorpseAppearance(serial) { return this._appearances.get(serial >>> 0) ?? null; }
+
+  getFallingAppearance(owner) {
+    const entry = this._entries.find(row => row.obj === (owner >>> 0));
+    const appearance = entry && this._appearances.get(entry.corpse);
+    return appearance?.fallAt != null ? appearance : null;
+  }
 
   /** Renderer query. Returns { dir, run } or stamped layer info if the
    *  manager has already cleaned up. */

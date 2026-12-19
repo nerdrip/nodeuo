@@ -3,6 +3,7 @@
 import { assets } from '../assets/asset-manager.js';
 import { predictedCreatureBounds } from '../assets/creature-visibility.js';
 import { warmOriginalWearableFit } from '../assets/originals-wearable-fit.js';
+import { characterPose, warmCharacterSet } from '../assets/originals-character-set.js';
 import { world } from '../world/world.js';
 import { mountInfoForItem } from '../shared/mount-data.js';
 import { LAYER_MOUNT, LAYER_BACKPACK } from '../shared/layers.js';
@@ -38,6 +39,19 @@ export function mobileAppearance(mob) {
 function prepareRestPose(mob, direction, poses, outfits) {
   const { body, equipment, mount, context } = mobileAppearance(mob);
   const group = resolveRenderableGroup(body, Action.Idle, context, direction);
+  if (!mount && !context.isFlying && assets.graphicsVersion === 'originals'
+    && assets._originalArt?.characterSets?.[body]?.world) {
+    const catalog = assets._originalArt;
+    const load = warmCharacterSet(assets, body);
+    // A resident character atlas already covers the entire outfit, even
+    // on a new facing. Keep the ordinary warmup for unsupported equipment.
+    if (load && characterPose(assets, body, equipment, group, direction, 0)) return true;
+    load?.then(looks => {
+      if (looks && catalog === assets._originalArt && world.mobiles.get(mob.serial) === mob) {
+        characterPose(assets, body, mob.equipment, group, direction, 0);
+      }
+    });
+  }
   const key = `${body}:${group}:${direction}`;
   let rest;
   if (!poses.has(key)) {

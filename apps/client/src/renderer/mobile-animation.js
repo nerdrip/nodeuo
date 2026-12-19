@@ -606,11 +606,12 @@ export class MobileAnimation {
   // A body, direction and mounted/war context usually change together in
   // one packet. Warm the final pose once, without fetching transient banks.
   _queueWarm() {
+    this._compactResolved = false;
     if (this._warmingPose || this.deferred) return;
     this._warmingPose = true;
     queueMicrotask(() => {
       this._warmingPose = false;
-      if (!this.deferred) this.prefetch();
+      if (!this.deferred && !this._compactResolved) this.prefetch();
     });
   }
 
@@ -640,8 +641,27 @@ export class MobileAnimation {
     this._opening = null;
   }
 
+  _frameSeconds() {
+    if (this._customDelayMs > 0) return this._customDelayMs / 1000;
+    // Tile travel and the 80 ms stride clock are independent.
+    if ((this.action === Action.Walk || this.action === Action.Run) && this.moveDurationMs > 0)
+      return CLASSIC_CHARACTER_FRAME_SECONDS;
+    return 1 / (ACTION_FPS[this.action] ?? DEFAULT_FPS);
+  }
+
+  /** Space authored poses evenly over the server duration, including when
+   *  a short command needs two samples in a tick. Static poses stay exact. */
+  compactActionFrame(count) {
+    const ticks = this._frameCountOverride;
+    if (!this._oneShot || this._staticFrame != null || this.frozen || ticks < 2 || !(count > 1) || count === ticks)
+      return null;
+    const elapsed = this._playReverse ? ticks - 1 - this.frame : this.frame;
+    const phase = Math.min(count - 1, Math.floor((elapsed + this._frameAt / this._frameSeconds()) * count / ticks));
+    return this._playReverse ? count - 1 - phase : phase;
+  }
+
   /** Advance the frame timer. */
-  tick(dt, now) {
+  tick(dt, now, characterClips = null) {
     if (this._staticFrame != null) {
       this.frame = this._staticFrame;
       this._frameAt = 0;
@@ -678,16 +698,7 @@ export class MobileAnimation {
     } else this._frameAt += safeDt;
     // Custom-anim delay override (0x6E / 0xE2 per-frame ms). Falls back
     // to the per-action FPS table when none was supplied.
-    const isLocomotion = this.action === Action.Walk || this.action === Action.Run;
-    const interval = this._customDelayMs > 0
-      ? (this._customDelayMs / 1000)
-      : (isLocomotion && this.moveDurationMs > 0
-        // CUO Mobile.ProcessAnimation uses a fixed 80 ms frame timer while
-        // MovementSpeed independently controls 100/200/400 ms tile travel.
-        // Dividing one tile by all frames produced 16-33 ms frames on mounts
-        // and runs — visibly frantic legs with unchanged world throughput.
-        ? CLASSIC_CHARACTER_FRAME_SECONDS
-        : (1 / (ACTION_FPS[this.action] ?? DEFAULT_FPS)));
+    const interval = this._frameSeconds();
     let advances = 0;
     while (this._frameAt >= interval && advances++ < MAX_FRAME_ADVANCES_PER_TICK) {
       this._frameAt -= interval;
@@ -770,11 +781,15 @@ export class MobileAnimation {
     // Random idle fidget cycle (CUO Mobile.CalculateRandomIdleTime).
     // Static idle bodies otherwise stand frozen — every 5..30 s play
     // a one-shot fidget and return to idle.
-    if (this.action === Action.Idle && !this._oneShot && !this.isMounted) {
+    if (this.action === Action.Idle && !this._oneShot && !this.isMounted
+        && !(characterClips && (this.inWarMode || this.isFlying))) {
       this._idleFidgetIn -= safeDt;
       if (this._idleFidgetIn <= 0) {
         this._idleFidgetIn = 8 + Math.random() * 25;
-        this.setAction(Action.Fidget, { oneShot: true, priority: ANIMATION_PRIORITY.Fidget });
+        const second = characterClips?.get(6)?.[this.direction];
+        const alternate = second && (this._alternateFidget || !characterClips.get(5)?.[this.direction]);
+        if (characterClips) this._alternateFidget = !alternate;
+        this.setAction(alternate ? 'fidget2' : Action.Fidget, { oneShot: true, priority: ANIMATION_PRIORITY.Fidget });
       }
     }
   }

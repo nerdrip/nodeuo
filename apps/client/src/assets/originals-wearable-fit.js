@@ -1,8 +1,9 @@
 import { deferGfxRetry, GfxV2TransportTimeoutError, loadGfxV2Texture, trackGfxV2Texture } from './gfxv2.js';
 import { ORIGINALS_FILE, ORIGINALS_PAPERDOLL_FIT_FORMAT, ORIGINALS_PAPERDOLL_FIT_PATH,
   isCanonicalPaperdollRegistration, originalsOutfitKey, validOriginalsDyeMix } from './original-art-index.js';
-import { livingPaperdollBody, paperdollBodyGump } from '../shared/bodies.js';
-import { LAYER_MOUNT } from '../shared/layers.js';
+import { HUMANOID_BODIES, livingPaperdollBody, paperdollBodyGump } from '../shared/bodies.js';
+import { LAYER_BACKPACK, LAYER_BEARD, LAYER_CLOAK, LAYER_FACE, LAYER_HAIR, LAYER_HELM, LAYER_MOUNT,
+  LAYER_ROBE, LAYER_SHIRT, LAYER_TORSO, LAYER_TUNIC, WORN_LAYERS } from '../shared/layers.js';
 import { matchesOriginalsFitActionEquipment, validOriginalsDirectEquipmentActions, validOriginalsFitActionEquipment,
   validOriginalsFitEquipmentActionOverrides, validOriginalsMountedRider } from './originals-fit-action-equipment.js';
 import { GARGOYLE_FLIGHT_FRAME_COUNT, validOriginalsFitSupplementalActions } from './originals-fit-supplemental-actions.js';
@@ -43,7 +44,48 @@ export function warmOriginalWearableFit(manager, wearer, equipment) {
 }
 
 export function originalsPaperdollFitDescriptor(manager, wearer, equipment) {
+  return selectCharacterPaperdoll(manager, wearer, equipment)?.file ?? standardPaperdollFitDescriptor(manager, wearer, equipment);
+}
+
+export function hasCharacterPaperdoll(manager, wearer, equipment) {
+  return selectCharacterPaperdoll(manager, wearer, equipment) !== null;
+}
+
+// Keep the previous selection available for aliases and as an all-or-nothing
+// fallback when the new figure cannot supply every visible plate.
+export function standardPaperdollFitDescriptor(manager, wearer, equipment) {
   return canonicalPaperdollFitDescriptor(manager, wearer) ?? legacyPaperdollFitDescriptor(manager, wearer, equipment);
+}
+
+function selectCharacterPaperdoll(manager, wearer, equipment) {
+  if (manager.graphicsVersion !== 'originals' || !HUMANOID_BODIES.has(wearer)
+    || manager._customMobileBodies?.has(wearer)) return null;
+  const set = manager._originalArt?.characterSets?.[wearer];
+  if (!set) return null;
+  const valid = file => typeof file === 'string' && Number(ORIGINALS_PAPERDOLL_FIT_PATH.exec(file)?.[1]) === wearer;
+  const base = valid(set.paperdoll) ? set.paperdoll : null;
+  if (isRecord(set.paperdollOutfits) && equipment?.size) {
+    // Both UI surfaces use the raw equipment map. The backpack has a
+    // separate inventory control and mounts never enter the frontal pose.
+    const items = [];
+    let face = -1;
+    for (const [layer, item] of equipment) {
+      if (Number(layer) === LAYER_FACE) face = items.length;
+      if (Number(layer) !== LAYER_MOUNT && Number(layer) !== LAYER_BACKPACK) items.push(item?.itemId);
+    }
+    const key = originalsOutfitKey(items);
+    if (key && valid(set.paperdollOutfits[key])) return { file: set.paperdollOutfits[key], key, base };
+    if (face !== -1) {
+      // Only accept the shorter key after the manifest opts into ignoring
+      // facial markers. A regular equipped face retains its original behavior.
+      items.splice(face, 1);
+      const noFace = originalsOutfitKey(items);
+      if (noFace && valid(set.paperdollOutfits[noFace])) {
+        return { file: set.paperdollOutfits[noFace], key: noFace, base, skipFace: true };
+      }
+    }
+  }
+  return base ? { file: base, key: null, base } : null;
 }
 
 export function canonicalPaperdollFitDescriptor(manager, wearer) {
@@ -53,8 +95,9 @@ export function canonicalPaperdollFitDescriptor(manager, wearer) {
   return typeof file === 'string' && Number(ORIGINALS_PAPERDOLL_FIT_PATH.exec(file)?.[1]) === wearer ? file : null;
 }
 
-export function originalPaperdollWearer(manager, body) {
+export function originalPaperdollWearer(manager, body, equipment) {
   if (manager._customMobileBodies?.has(body | 0)) return body | 0;
+  if (selectCharacterPaperdoll(manager, body, equipment)) return body;
   const liveBody = livingPaperdollBody(body);
   return canonicalPaperdollFitDescriptor(manager, liveBody) ? liveBody : manager.mobileRenderBody(body);
 }
@@ -65,6 +108,12 @@ function legacyPaperdollFitDescriptor(manager, wearer, equipment) {
   if (typeof file === 'string' && Number(ORIGINALS_PAPERDOLL_FIT_PATH.exec(file)?.[1]) === wearer) return file;
   return descriptor?.file ?? null;
 }
+
+// A manifest is shared by every wearer of a kit. A smaller FIFO than
+// the visible wardrobe evicted pending loads before the next render tick,
+// so an entire crowd could get stuck on unrelated fallback equipment.
+// The current catalog contains 32 scoped fits and six base fits.
+const FIT_MANIFEST_LIMIT = 48;
 
 function requestFitManifest(manager, wearer, file) {
   const cache = manager._originalWearableManifests ??= new Map();
@@ -91,7 +140,7 @@ function requestFitManifest(manager, wearer, file) {
       return entry.fit;
     }).catch(() => null);
     cache.set(file, entry);
-    while (cache.size > 12) cache.delete(cache.keys().next().value);
+    while (cache.size > FIT_MANIFEST_LIMIT) cache.delete(cache.keys().next().value);
   }
   return cache.get(file);
 }
@@ -109,12 +158,13 @@ function requestPaperdollManifest(manager, wearer, file) {
   if (!cache.has(file)) {
     const request = fetch(file, { cache: 'force-cache' }).then(async response => {
       if (!response.ok || !response.headers.get('content-type')?.includes('json')) return null;
-      const { schemaVersion, format, wearer: publishedWearer, paperdolls, itemOverrides, dyeMix, registration } = await response.json();
+      const { schemaVersion, format, wearer: publishedWearer, paperdolls, itemOverrides, dyeMix, registration,
+        outfitKey, complete, layerOverrides, ignoreFace } = await response.json();
       if (schemaVersion !== 1 || format !== ORIGINALS_PAPERDOLL_FIT_FORMAT || publishedWearer !== wearer
         || !isRecord(paperdolls) || !Object.keys(paperdolls).length
         || !validOriginalsFitItemOverrides(itemOverrides, {}, paperdolls, wearer)
         || !validOriginalsDyeMix(dyeMix)) return null;
-      return { file, wearer, paperdolls, itemOverrides, dyeMix, registration };
+      return { file, wearer, paperdolls, itemOverrides, dyeMix, registration, outfitKey, complete, layerOverrides, ignoreFace };
     }).catch(() => null);
     cache.set(file, request);
     while (cache.size > 12) cache.delete(cache.keys().next().value);
@@ -132,9 +182,11 @@ function loadFitTexture(manager, fit, identity, row, mobile, priority = 0) {
   if (failures.has(key) || manager._gfxV2RetryAt?.get(key) > Date.now()) return Promise.resolve(null);
   if (!pending.has(key)) {
     const load = manager._decodePool.run(key, async () => {
-      // Canonical plates use the server's skin hue, including zero. The
-      // legacy skin marker also supplies a default hue for older art packs.
-      const dyeMode = isCanonicalPaperdollRegistration(fit.registration) && row.dyeMode === 'skin' ? 'partial' : row.dyeMode;
+      // Old canonical plates stay neutral at zero. Character-set skin
+      // retains the marker used by both portraits to choose a default hue.
+      const useNeutral = isCanonicalPaperdollRegistration(fit.registration) && row.dyeMode === 'skin'
+        && !fit.characterPaperdoll;
+      const dyeMode = useNeutral ? 'partial' : row.dyeMode;
       const texture = await loadGfxV2Texture(manager, row.file, {
         scale: row.scale, width: row.w, height: row.h, mobile, dyeMode,
       });
@@ -308,19 +360,115 @@ export async function loadOriginalMobileFitCycles(manager, wearer, action, direc
   return new Map(loaded);
 }
 
-export function originalPaperdollFitKey(gumpId, itemId) {
-  return itemId === undefined ? gumpId : `${gumpId}:${itemId}`;
+export function originalPaperdollFitKey(gumpId, itemId, layer) {
+  if (itemId === undefined) return gumpId;
+  return layer === undefined ? `${gumpId}:${itemId}` : `${gumpId}:${itemId}:${layer}`;
+}
+
+function layerBinding(fit, layer, itemId) {
+  return fit.layerOverrides?.[layer]?.[itemId]?.gumpId ?? fit.itemOverrides?.[itemId]?.gumpId;
+}
+
+function validLayerOverrides(fit) {
+  if (fit.layerOverrides === undefined) return true;
+  return isRecord(fit.layerOverrides) && Object.entries(fit.layerOverrides).every(([layer, items]) =>
+    String(Number(layer)) === layer && WORN_LAYERS.includes(Number(layer))
+    && validOriginalsFitItemOverrides(items, {}, fit.paperdolls, fit.wearer));
+}
+
+// A cloak in characterSets is an entire back plate. Older paperdolls use
+// a pre-cut overlay, so preserve the native order on every fallback.
+export function paperdollStack(fit, rows) {
+  if (!fit?.characterPaperdoll) return rows;
+  const visible = rows.filter(row => !fit.coveredLayers?.has(row.layer));
+  const cloak = visible.find(row => row.layer === LAYER_CLOAK);
+  return cloak ? [cloak, ...visible.filter(row => row !== cloak)] : visible;
+}
+
+function characterPaperdollParts(manager, wearer, parts, fit, equipment) {
+  const bodyId = paperdollBodyGump(wearer);
+  if (fit?.registration !== 'front' || (fit.complete !== undefined && fit.complete !== true) || !parts.has(bodyId)) return null;
+  if (!validLayerOverrides(fit) || (fit.ignoreFace !== undefined && typeof fit.ignoreFace !== 'boolean')) return null;
+  const layers = new Map();
+  for (const [layer, eq] of equipment ?? []) {
+    if (eq?.itemId) layers.set(eq.itemId, Number(layer));
+  }
+  const coveredLayers = new Set();
+  for (const { gumpId, itemId, layer = layers.get(itemId) } of parts.values()) {
+    if (layer === LAYER_FACE && fit.ignoreFace) coveredLayers.add(LAYER_FACE);
+    const plate = fit.paperdolls[layerBinding(fit, layer, itemId) ?? gumpId];
+    if (layer === LAYER_HELM) {
+      if (plate?.coversHair === true) coveredLayers.add(LAYER_HAIR);
+      if (plate?.coversBeard === true) coveredLayers.add(LAYER_BEARD);
+    }
+    if (plate?.coversShirt === true && [LAYER_TORSO, LAYER_TUNIC, LAYER_ROBE].includes(layer)) {
+      coveredLayers.add(LAYER_SHIRT);
+    }
+  }
+  const visible = new Map();
+  const items = [];
+  const bindings = new Set([bodyId]);
+  for (const [key, part] of parts) {
+    const { gumpId, itemId, layer = layers.get(itemId) } = part;
+    if (layer === LAYER_FACE && fit.ignoreFace) continue;
+    // A helmet can mask a worn item without changing the exact outfit key.
+    if (key !== bodyId) items.push(itemId);
+    if (coveredLayers.has(layer)) continue;
+    if (canonicalPaperdollOverride(manager, gumpId)) return null;
+    const mapped = layerBinding(fit, layer, itemId);
+    visible.set(key, { ...part, plateId: mapped ?? gumpId });
+    const dye = fit.paperdolls[mapped ?? gumpId]?.dyeMode;
+    if (dye !== undefined && dye !== 'skin' && dye !== 'partial' && dye !== 'full') return null;
+    if (key === bodyId) continue;
+    if ((mapped ?? gumpId) === bodyId || (mapped !== undefined && canonicalPaperdollOverride(manager, mapped))) return null;
+    // A tailored outfit binds each visible item to its own clickable plate.
+    if (fit.outfitKey !== undefined) {
+      if (mapped === undefined || bindings.has(mapped)) return null;
+      bindings.add(mapped);
+    }
+  }
+  if (fit.outfitKey !== undefined && (typeof fit.outfitKey !== 'string' || originalsOutfitKey(items) !== fit.outfitKey)) return null;
+  return { visible, coveredLayers };
 }
 
 /** Load the visible layers together when using a pose-specific fit. */
-export async function originalPaperdollFit(manager, wearer, requests,
-  file = originalsPaperdollFitDescriptor(manager, wearer), isCurrent = null, equipment = null) {
+export async function originalPaperdollFit(manager, wearer, requests, file, isCurrent = null, equipment = null) {
+  const selection = selectCharacterPaperdoll(manager, wearer, equipment);
+  if (file === undefined) file = selection?.file ?? standardPaperdollFitDescriptor(manager, wearer, equipment);
+  if (!file || (isCurrent && !isCurrent())) return null;
   const parts = new Map();
+  let count = 0;
   for (const request of requests) {
-    const { gumpId, itemId } = typeof request === 'number' ? { gumpId: request } : request;
-    parts.set(originalPaperdollFitKey(gumpId, itemId), { gumpId, itemId });
+    count++;
+    const { gumpId, itemId, layer } = typeof request === 'number' ? { gumpId: request } : request;
+    parts.set(originalPaperdollFitKey(gumpId, itemId, layer), { gumpId, itemId, layer });
   }
-  if (!file) return null;
+  if (file === selection?.file) {
+    const active = isCurrent;
+    isCurrent = () => {
+      if (active && !active()) return false;
+      const current = selectCharacterPaperdoll(manager, wearer, equipment);
+      return current?.file === selection.file && current.key === selection.key && current.base === selection.base
+        && current.skipFace === selection.skipFace;
+    };
+    const candidates = new Set([file, selection.base].filter(Boolean));
+    for (const candidate of candidates) {
+      const manifest = await requestPaperdollManifest(manager, wearer, candidate);
+      if (!isCurrent()) return null;
+      if (candidate === file && selection.key && manifest?.outfitKey !== selection.key) continue;
+      if (candidate === file && selection.skipFace && manifest?.ignoreFace !== true) continue;
+      const plates = characterPaperdollParts(manager, wearer, parts, manifest, equipment);
+      if (count !== parts.size || !plates) continue;
+      // Keep origin-specific dye and preview policy out of the shared manifest cache.
+      const fit = { ...manifest, characterPaperdoll: true, coveredLayers: plates.coveredLayers };
+      const fitted = await loadPaperdollPlates(manager, wearer, plates.visible, fit, isCurrent);
+      if (fitted) return fitted;
+      if (!isCurrent()) return null;
+    }
+    const previous = standardPaperdollFitDescriptor(manager, wearer, equipment);
+    if (!previous || candidates.has(previous)) return null;
+    file = previous;
+  }
   const canonical = canonicalPaperdollFitDescriptor(manager, wearer);
   if (file === canonical) {
     const fit = await requestPaperdollManifest(manager, wearer, file);
@@ -361,7 +509,7 @@ export async function originalPaperdollFit(manager, wearer, requests,
 }
 
 async function loadPaperdollPlates(manager, wearer, parts, fit, isCurrent) {
-  const ids = [...parts.values()].map(({ gumpId, itemId }) => fit.itemOverrides?.[itemId]?.gumpId ?? gumpId);
+  const ids = [...parts.values()].map(({ gumpId, itemId, plateId }) => plateId ?? fit.itemOverrides?.[itemId]?.gumpId ?? gumpId);
   const plates = ids.map(id => fit.paperdolls[id]);
   if (plates.some(row => !validArt(row, false))) return null;
   while (!isCurrent || isCurrent()) {
@@ -382,8 +530,11 @@ async function loadPaperdollPlates(manager, wearer, parts, fit, isCurrent) {
   return null;
 }
 
-export async function fittedPaperdollTexture(manager, fit, gumpId, itemId) {
-  const selectedGump = fit?.itemOverrides?.[itemId]?.gumpId ?? gumpId;
+export async function fittedPaperdollTexture(manager, fit, gumpId, itemId, layer) {
+  const mapped = fit?.characterPaperdoll ? layerBinding(fit, layer, itemId) : fit?.itemOverrides?.[itemId]?.gumpId;
+  if (fit?.characterPaperdoll && ((fit.outfitKey !== undefined && mapped === undefined)
+    || (layer === LAYER_FACE && fit.ignoreFace))) return null;
+  const selectedGump = mapped ?? gumpId;
   const row = fit?.paperdolls?.[selectedGump];
   const overridden = isCanonicalPaperdollRegistration(fit?.registration)
     ? canonicalPaperdollOverride(manager, gumpId) : hasShardGump(manager, gumpId);

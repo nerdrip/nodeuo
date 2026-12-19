@@ -5,7 +5,7 @@ import { assets } from '../src/assets/asset-manager.js';
 import { ChunkVisual } from '../src/renderer/chunk-visual.js';
 import { releaseLandMesh, releaseSprite } from '../src/renderer/sprite-pool.js';
 import { TileRenderer } from '../src/renderer/tile-renderer.js';
-import { isOriginalsAcidPlane, isOriginalsPoolPaver, isOriginalsPoolPlane,
+import { isOriginalsAcidPlane, isOriginalsPoolPaver, isOriginalsPoolPlane, isShorelineStatic,
   shorelineBlockedPixels, shorelineGround, shorelineMesh, shorelinePixelIsBlocked }
   from '../src/renderer/water-shoreline.js';
 import { FLAG_ANIMATION, FLAG_WET } from '../src/shared/tiledata-flags.js';
@@ -15,6 +15,32 @@ const divisions = 4;
 const at = (mask, x, y) => Boolean(shorelinePixelIsBlocked(mask, side, side, x * 4, y * 4));
 
 describe('Originals shoreline clipping', () => {
+  it.each([0x17a3, 0x17a4])('fills only the clear west-bank cap on a cropped strip %i', id => {
+    // West of the Britain bridge the bank drops from 8 to -15 at water Z -5.
+    const bank = { dx: -1, dy: 0, heights: [13, -10, 13, -10], threshold: .01, stretched: true };
+    const before = shorelineMesh(44, 35, [bank], divisions);
+    const mesh = shorelineMesh(44, 35, [bank], divisions, id);
+    expect(mesh.vertices.slice(0, -2)).toEqual(before.vertices);
+    expect(mesh.uvs.slice(0, -2)).toEqual(before.uvs);
+    expect([...mesh.vertices.slice(-2)]).toEqual([22, -9]);
+    expect(mesh.uvs.at(-1)).toBeCloseTo(9 / 35);
+    expect([...mesh.indices.slice(-3)]).toEqual([0, 5, 1]);
+    expect(shorelineMesh(44, 35, [], divisions, id)).toEqual(before);
+    expect(shorelineMesh(44, 35, [bank], divisions, 0x179f)).toEqual(before);
+    expect(shorelineMesh(44, 44, [bank], divisions, id)).toEqual(shorelineMesh(44, 44, [bank], divisions));
+    for (const ground of [
+      [{ ...bank, heights: [13, -10, 13, 0] }],
+      [{ ...bank, dx: 0, dy: -1 }],
+      [bank, { ...bank, dx: 0, heights: [2, -10, 2, -10] }],
+    ]) {
+      expect(shorelineMesh(44, 35, ground, divisions, id)).toEqual(shorelineMesh(44, 35, ground, divisions));
+    }
+  });
+
+  it('keeps full 44x44 water tiles available to the reflection pass', () => {
+    for (let id = 0x1796; id <= 0x179e; id++) expect(isShorelineStatic(id)).toBe(false);
+  });
+
   it('projects the part of raised ground that can obscure a water plane and keeps water below the lip', () => {
     const ground = [{ dx: 0, dy: 0, heights: [5, 5, 5, 5], threshold: 0.01, stretched: false }];
     const mask = shorelineBlockedPixels(side, side, 4, ground, divisions);

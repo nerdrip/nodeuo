@@ -258,6 +258,27 @@ test('merges concurrent imports and republishes an anchor edit without duplicati
   assert.equal(diamond[(16 * 32 + 16) * 4 + 3], 255);
 });
 
+for (const [schema, dyeMode] of [[1, 'full'], [2, 'partial']]) {
+  test(`keeps ${dyeMode} dye on a guarded repaint in schema ${schema}`, async t => {
+    const { folder, runtime, workspace, recipe, row } = await fixture(t);
+    const key = 'gfxv2/ai4x/hd/static/43ff.png';
+    const previous = { file: '/custom/nodeuo-originals/art/canvas.png', source: 'canvas', w: 8, h: 8, scale: 4, dyeMode };
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'index.json'), JSON.stringify({
+      schemaVersion: 1, format: 'nodeuo.original-art', replacements: { [key]: previous },
+    }));
+    if (schema === 2) await migrateOriginalsIndex({ runtime, workspace });
+    await sharp({ create: { width: 32, height: 32, channels: 4, background: '#999999' } })
+      .png().toFile(join(folder, 'repaint.png'));
+    await recipe('swap.json', [{
+      image: 'repaint.png', exactPng: true, expectedFile: previous.file, targets: [{ key, w: 8, h: 8 }],
+    }]);
+    const updated = await row(key);
+    assert.notEqual(updated.file, previous.file);
+    assert.equal(updated.dyeMode, dyeMode);
+  });
+}
+
 test('keeps verified registered PNG bytes and rejects changes to their geometry', async t => {
   const { folder, recipe, row, runtime } = await fixture(t);
   const pixels = Buffer.alloc(28 * 36 * 4);

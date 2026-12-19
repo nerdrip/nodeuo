@@ -671,6 +671,7 @@ async function importOriginalsRecipe(path, { assets, runtime, workspace, state }
   for (const tile of tiles) {
     if (!Array.isArray(tile?.targets) || !tile.targets.length) throw new Error('Each tile needs at least one target');
     const targets = await Promise.all(tile.targets.map(findTarget));
+    let dyeMode;
     if (tile.expectedFile !== undefined) {
       if (!tile.exactPng || targets.length !== 1 || typeof tile.expectedFile !== 'string'
         || !ORIGINALS_FILE.test(tile.expectedFile)) throw new Error('Expected file guard requires one exact target');
@@ -683,6 +684,8 @@ async function importOriginalsRecipe(path, { assets, runtime, workspace, state }
         active = activeShards.get(bucket)?.[key];
       }
       if (active?.file !== tile.expectedFile) throw new Error(`Unexpected current Originals file for ${key}`);
+      // A guarded repaint keeps the registered target's runtime colour treatment.
+      dyeMode = active.dyeMode;
     }
     for (const { key, flip, originalFile } of targets) {
       if (planned.has(key)) throw new Error(`Duplicate recipe target ${key}`);
@@ -695,7 +698,7 @@ async function importOriginalsRecipe(path, { assets, runtime, workspace, state }
       }
       planned.add(key);
     }
-    jobs.push({ tile, targets });
+    jobs.push({ tile, targets, dyeMode });
   }
 
   const indexPath = resolve(runtime, 'index.json');
@@ -703,7 +706,7 @@ async function importOriginalsRecipe(path, { assets, runtime, workspace, state }
   const updates = {};
   const writes = new Map();
   const directories = new Map();
-  const importTile = async ({ tile, targets }) => {
+  const importTile = async ({ tile, targets, dyeMode }) => {
     const { source, bitmap, exact } = await loadCell(tile, dirname(path), images);
     const rendered = new Map();
     const rows = {};
@@ -734,6 +737,7 @@ async function importOriginalsRecipe(path, { assets, runtime, workspace, state }
         await writes.get(file);
       }
       rows[key] = { file, w, h, scale, source };
+      if (dyeMode !== undefined) rows[key].dyeMode = dyeMode;
       if (cx !== undefined) Object.assign(rows[key], { cx, cy });
     }
     return rows;
