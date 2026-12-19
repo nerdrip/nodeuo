@@ -1,7 +1,7 @@
 {
   "name": "ultima-online",
   "private": true,
-  "version": "1.3.2",
+  "version": "1.4.0",
   "description": "Ultima Online shard (ServUO port) + browser client (ClassicUO port), Node.js + WebSocket",
   "license": "AGPL-3.0-or-later",
   "type": "module",

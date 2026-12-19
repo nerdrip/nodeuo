@@ -27,6 +27,8 @@ const test = (where, workers, ...files) =>
 
 add('Whitespace', 'git', ['diff', '--check', 'HEAD']);
 script('Architecture limits', 'architecture-budget');
+script('Script Studio reference', 'scripting-reference', '--check');
+script('World population and NPC outfits', 'xml-live-catalog', '--require-full', '--probe-kinds');
 add('Production and workspace dependencies', node, [pkg, 'run', 'audit:security']);
 if (process.argv.includes('--github')) script('Dependabot alerts', 'dependency-alerts', '--github');
 add('Launcher isolation and lifecycle', node, [pkg, '--dir', 'apps/control-panel', 'test']);
@@ -47,6 +49,14 @@ test(
   'architect.test.js',
   'spell-composer.test.js',
   'world-boot-recovery.test.js',
+  'createworld-spawners.test.js',
+  'world-population-audit.test.js',
+  'spawner.test.js',
+  'civic-speech.test.js',
+  'npc-outfits.test.js',
+  'xml-servuo-items.test.js',
+  'ml-fieldwork.test.js',
+  'quest-landmark-upgrade.test.js',
   'admin-server.test.js',
   'admin-workbench-rendering.test.js',
   'admin-assets-workbench.test.js',

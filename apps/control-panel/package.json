@@ -1,6 +1,6 @@
 {
   "name": "@uo/control-panel",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "private": true,
   "description": "Electron desktop launcher for the UO-Node stack — start/stop server, client, admin, bridge from one window with tabbed logs.",
   "main": "./src/main.cjs",

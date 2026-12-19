@@ -5,6 +5,10 @@ a web client, a Node.js shard and an admin panel for building quests, placing
 NPCs and running events. You can also connect a compatible desktop client
 or press **F8** in the browser to try the optional 3D view.
 
+**New in [1.4.0](CHANGELOG.md)** · [The Fall of Minoc](#the-fall-of-minoc) ·
+[Spell and building workshops](docs/game-systems/arcane-workshop.md) ·
+[Upgrading an existing world](#upgrading-an-existing-world)
+
 [Run locally](#run-locally) · [Screenshots](#screenshots) · [Game files](#artwork-and-extraction) · [Connect](#connections-and-compatibility) · [GM Land](#try-gm-land) · [Script API](docs/server-scripting.md) · [All guides](docs/README.md)
 
 ## Screenshots
@@ -128,6 +132,24 @@ panel manages the running shard.
    **main world**, sign in there as an administrator and enter `[createworld`
    in game chat. This changes persistent world data. Extracting maps by itself
    supplies terrain and fixed scenery.
+4. To check a populated world, walk up to a banker and say `bank` in
+   ordinary chat. Say `balance` to check your gold. GMs can use
+   `[go britain-bank` to reach the bank entrance in Trammel.
+
+### Upgrading an existing world
+
+Back up the full save directory, then restart the server and reload the
+client. On a populated shard the server restores registered XML groups,
+repairs missing NPC clothes and reconnects shops and other services. It
+also corrects obsolete spawn locations and replaces recognizable XML
+placeholders with their intended items.
+
+Use `[createworld gump` to review the stages. An Admin can run
+`[createworld force` to fill missing content and record world content
+version 6 without wiping the shard. To limit a repair to Trammel, use
+`[createworld force 1`. A partial run leaves the full-world version alone.
+See [save rehearsals](docs/operations/shard-readiness.md) and
+[production settings](docs/operations/production-security.md).
 
 ## Try GM Land
 
@@ -309,11 +331,17 @@ before migration and review the [account lifecycle](docs/character-accounts.md).
 Classic works with the standard extraction. For **NodeUO Originals · 4×**,
 unpack the private folder once so that `index.json` sits directly inside
 `apps/client/public/custom/nodeuo-originals/`. Run `pnpm originals:check`
-to inspect the installation. Refresh the login screen or rebuild the production
+to inspect the base installation. For layered characters, use the separate
+[character checks](docs/architecture/originals-characters.md). Refresh the login screen or rebuild the production
 client. The graphics selector appears only with a compatible installation.
 Removing the folder restores Classic. Shared UI and NPC illustrations still
 load. The browser can use standard atlases for sprite geometry and missing
 frames when legacy `assets/nodeuo-originals-support/` metadata is absent.
+
+Compatible packs can supply [layered character sets](docs/architecture/originals-characters.md)
+for human, elf and gargoyle players and NPCs. Clothing follows movement
+and falls. If a pose is missing, the client uses the standard renderer for
+that pose. The character artwork and source sheets stay in the private pack.
 
 The extractor reads MUL/UOP files and writes PNG, JSON and binary data.
 For selective updates, use `tools\bats\extract-assets.bat "multi,music"` or
@@ -328,6 +356,11 @@ The default output is `apps/client/public/assets`. The animation step writes
 the native PNGs, hashed metadata and compact Classic sheets for idle poses,
 movement, combat, casting and hit reactions in the same pass. No previous
 extraction or KTX2 tool is required.
+Run `node packages/extractor/classic-ready.mjs` to check the core files.
+If extraction was interrupted, repeat the full command above. With
+`UO_SRC` set, `run-all` can do this automatically before starting services.
+See the [extractor guide](packages/extractor/README.md) for source requirements.
+
 Use `--only anim` for animation updates. If the native PNGs and shards are
 already present, `pnpm extract:classic-poses` rebuilds just the compact sheets.
 Run `node tools/audit/enhanced-2d-browser.mjs --strides` to check a real
@@ -384,7 +417,9 @@ and support data. Set `GFXV2_DIST_COPY=1` to produce a portable copy.
 
 Under the private folder, `art/` holds `lands/`, `texmaps/`, `statics/` and
 `gumps/`. `mobs/` groups creatures by body, animation and direction.
-`mobiles/` holds player, outfit and equipment animation data.
+Wardrobe v2 keeps character sheets in `art/characters/`, world manifests
+in `characters/` and portrait fits in `fits/`. Older packs use per-frame
+player and equipment animation data in `art/mobiles/`.
 
 Run `node packages/extractor/nodeuo-originals.mjs` with the appropriate
 arguments from the repository root. Some import and audit modes read
@@ -407,8 +442,9 @@ the entire figure fall back to the compatible Classic layout.
 | --- | --- |
 | Importer fixtures without the private library | `node --test "packages/extractor/test/nodeuo-originals*.test.mjs"` |
 | Install and removal without the private library | `node apps/client/scripts/smoke-originals-folder.mjs` |
-| Local library coverage | `node tools/content/audit-nodeuo-originals-coverage.mjs --require-complete` |
-| Paperdoll alignment | `node tools/audit/originals-paperdolls.mjs --strict --json artifacts/originals-paperdolls.json` |
+| Wardrobe v2 with private source sheets | `node tools/content/originals-wardrobe.mjs --verify` |
+| Legacy per-frame library coverage | `node tools/content/audit-nodeuo-originals-coverage.mjs --require-complete` |
+| Legacy paperdoll alignment | `node tools/audit/originals-paperdolls.mjs --strict --json artifacts/originals-paperdolls.json` |
 | In-game equipment previews | `node tools/audit/live-paperdoll-contacts.mjs --out artifacts/contacts --presets` |
 
 </details>
@@ -424,9 +460,9 @@ the entire figure fall back to the compatible Classic layout.
 | [apps/control-panel](apps/control-panel) | Electron service manager and local tooling |
 | [packages/protocol](packages/protocol) | UO packets, binary codecs and Huffman compression |
 | [packages/nodeuo-protocol](packages/nodeuo-protocol) | Independently versioned NodeUO JSON schemas |
-| [packages/extractor](packages/extractor) | Offline conversion and atlas generation using Node.js and sharp |
+| [packages/extractor](packages/extractor/README.md) | Offline conversion and atlas generation using Node.js and sharp |
 
-Application version `1.3.2` follows [package.json](package.json). The private
+Application version `1.4.0` follows [package.json](package.json). The private
 [JSON protocol package](packages/nodeuo-protocol/package.json) is at `2.1.0`.
 See the [changelog](CHANGELOG.md) for release history.
 
@@ -502,6 +538,7 @@ Browser audits need local game data and the browser specified by the audit.
 | [The Northern Lights over native TCP](docs/game-systems/northern-lights.md) | `node tools/audit/gm-land.mjs --aurora` |
 | [First arrival and movement](docs/architecture/arrival-streaming.md) | `pnpm --dir apps/client exec vitest run arrival-streaming` |
 | [Local release checks and recovery](docs/operations/field-release.md) | `pnpm release:check` |
+| [XML spawns, NPC outfits and item sources](apps/scripts/src/data/README.md) | `pnpm audit:xml-live` with all six maps extracted |
 | [Production security and deployment](docs/operations/production-security.md) | `pnpm audit:security`, `pnpm release:check --github` |
 | [Mixed client pressure test](docs/architecture/server-pressure.md) | `node tools/audit/mixed-shard.mjs --groups 2 --save` |
 | [Regional weather and events](docs/regional-scenes.md) | `node tools/audit/diorama-browser.mjs --edition` and repeat with `--originals` |

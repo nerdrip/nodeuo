@@ -30,7 +30,8 @@ Generate local assets from your own UO Classic install:
 
 ```bash
 # Linux/macOS/Git Bash
-UO_SRC="/path/to/Ultima Online Classic" tools/sh/extract-assets.sh
+export UO_SRC="/path/to/Ultima Online Classic"
+sh tools/sh/extract-assets.sh
 ```
 
 ```powershell
@@ -45,20 +46,23 @@ Output goes to:
 apps/client/public/assets/
 ```
 
-That directory is ignored by Git.
+That directory is ignored by Git. Run `node packages/extractor/classic-ready.mjs`
+to check the core Classic files. If extraction was interrupted, repeat the
+full command or use `run-all` with `UO_SRC` set. See the
+[extractor guide](packages/extractor/README.md#verify-classic-data).
 
 ## Run
 
 ### Linux/macOS
 
 ```bash
-tools/sh/run-server.sh
+sh tools/sh/run-server.sh
 ```
 
 In another terminal:
 
 ```bash
-tools/sh/run-client.sh
+sh tools/sh/run-client.sh
 ```
 
 ### Windows
@@ -90,7 +94,7 @@ ws://127.0.0.1:2593/game
 Linux/macOS:
 
 ```bash
-tools/sh/run-all.sh
+sh tools/sh/run-all.sh
 ```
 
 Windows:
@@ -130,13 +134,27 @@ The server allows five characters per account by default. Set
 settings before starting it. See [character accounts](docs/character-accounts.md)
 for migration and deletion behavior.
 
+## Populate a new world
+
+After `run-all`, open [the browser client](http://localhost:5173) and sign
+in with your game Admin account. On a fresh local installation the launcher
+defaults use the panel credentials for the first game Admin.
+
+1. Create a character and enter the main shard. Run `[createworld` once
+   in game chat to add shops, NPCs, decorations and travel routes.
+2. Wait for the completion and save messages. Enter `[go britain-bank`
+   and approach the counter. Say `bank` in ordinary chat to open your box.
+
+For a saved world, follow the [upgrade instructions](README.md#upgrading-an-existing-world).
+For a separate test world, try [GM Land](README.md#try-gm-land).
+
 ## Optional: Native UO Clients
 
 To connect ClassicUO/Razor/OSI-style clients directly to this server, start the
 raw TCP listener:
 
 ```bash
-tools/sh/run-server-tcp.sh
+sh tools/sh/run-server-tcp.sh
 ```
 
 or:

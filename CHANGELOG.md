@@ -4,6 +4,62 @@ All notable NodeUO changes are documented here. Application releases use
 [Semantic Versioning](https://semver.org/). The independently negotiated
 `@uo/nodeuo-protocol` package keeps its own schema-package version.
 
+## [1.4.0] - 2026-12-19
+
+### Upgrading a shard
+
+Back up the entire save directory before starting the new server. On a
+populated shard, restart the server and reload the browser client. The
+server restores registered spawners, reconnects NPC services and repairs
+missing outfits. It also moves generated characters from obsolete spawn
+locations and retires identifiable XML placeholders once their replacement
+items exist. No world wipe is required.
+
+Use `[createworld` on an empty shard. For an existing shard, preview the
+stages with `[createworld gump` or run `[createworld force` as Admin to
+fill missing content and record world content version 6. See the
+[upgrade rehearsal](https://github.com/nerdrip/nodeuo/blob/v1.4.0/docs/operations/shard-readiness.md).
+
+### Adventures and workshops
+
+- Rescue the mine in **The Fall of Minoc** with `[gmland minoc`. Read the
+  outcome in `[herald` and follow trade, wildlife and dungeon activity in
+  `[frontier`. Hunting and supply disruptions influence later encounters
+  and local prices.
+- Trace a spell and check its cost in the Arcane Codex. Preview a house in
+  3D, copy and rotate rooms, and trade signed plans through the Architect’s
+  exchange.
+- Follow NPCs and inspect recent activity in **World inspector**. Compare
+  GM Land checkpoints before restoring a test world.
+
+### World generation and NPCs
+
+- Populate shops and banks before the first save. Respect XML profession
+  limits and floor heights. Keep wilderness respawns on their own schedule.
+- Restore banker, healer, trainer and shop services after a restart.
+  A single request opens one bank box even when several tellers hear it.
+  ClassicUO encoded speech and browser chat use the same service handlers.
+- Correct quest, settlement and camp locations. Create nine XML item types,
+  including pumpkins, nests and generators, as items. Special encounters,
+  trap activation and Exodus chest rewards still have gaps.
+
+### Client and performance
+
+- Keep visible equipment during crowded scene updates and draw held books
+  behind the cloak in rear-facing Classic views. Optional Originals packs
+  can share character atlases across players, NPCs and portraits.
+- Stream compact Classic animation sheets and prioritize visible actors
+  and player spell effects. Existing extractions with native animation
+  PNGs and metadata can use `pnpm extract:classic-poses`.
+- Check Classic source files before a full extraction and verify the
+  generated map, statics and atlas files before starting services with
+  `run-all`. After an interruption, rerun the full extraction. Custom
+  output directories now keep housing data inside the selected directory.
+- Batch login, movement and combat traffic. Reuse visibility and equipment
+  lookups and schedule NPC work according to load. See the
+  [measurements and limitations](https://github.com/nerdrip/nodeuo/blob/v1.4.0/docs/operations/optimization-scope.md).
+  The negotiated schema package remains at 2.1.0.
+
 ## [1.3.2] - 2026-12-17
 
 This patch includes the shard and bridge safeguards from 1.3.0 and 1.3.1.
@@ -245,6 +301,7 @@ First tagged end-to-end release.
 - The standard game-system performance audit processes over 300,000 actions per
   second on the release verification host.
 
+[1.4.0]: https://github.com/nerdrip/nodeuo/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/nerdrip/nodeuo/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/nerdrip/nodeuo/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/nerdrip/nodeuo/compare/v1.2.0...v1.3.0

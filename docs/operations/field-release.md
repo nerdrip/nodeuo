@@ -30,9 +30,11 @@ In **Performance lab**, use the live timeline and the incident selector. Each co
 
 ## Check a candidate locally
 
-Run `pnpm release:check` from the repository root with installed dependencies, the local data required by the server, and a browser available to the Playwright audits. The dependency audit requires registry access. This command runs Git whitespace and architecture checks, the dependency audit, a selected server regression suite, crash recovery, mixed sockets, two admin browser checks, the client test suite, the production client build and eight smoke tests. Failure stops the run. It does not publish, push, change a running shard or create CI workflows.
+Run `pnpm release:check` from the repository root with installed dependencies, all six maps extracted and a browser available to the Playwright audits. The dependency audit requires registry access. The command checks Git whitespace, architecture limits and the Script Studio reference. It loads the XML catalogue twice and checks the NPC factories and outfits. Run `pnpm audit:xml-live` to repeat just the catalogue checks.
 
-The release check also tests launcher settings, the bridge, production listener defaults and both production and development dependencies. Use `pnpm release:check --github` to match open alerts with the candidate using the authenticated GitHub CLI. See the [production upgrade guide](production-security.md) for network settings and rollout steps.
+The remaining steps cover dependencies, launcher and bridge tests, both protocol packages, the extractor, selected server regressions, save and recovery drills, mixed sockets, two admin browser checks, the client test suite, the production client build and nine smoke tests. Failure stops the run. Publication and deployment are separate steps.
+
+Use `pnpm release:check --github` to match open alerts with the candidate using the authenticated GitHub CLI. See the [production upgrade guide](production-security.md) for network settings and rollout steps.
 
 The recovery drill terminates a disposable writer inside a transaction. It checks the recovered WAL, rolled-back edits, a detached backup, integrity and the recovered item's ownership. Admin backup rehearsals use an isolated worker and a temporary copy. Neither test replaces scheduled backups or a full restore rehearsal on the deployment hardware.
 

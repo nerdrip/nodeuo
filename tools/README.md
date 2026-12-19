@@ -1,7 +1,7 @@
 # Tools And Launchers
 
 This directory contains the local development launchers and utility scripts for
-the UO-Node workspace.
+the NodeUO workspace.
 
 ## Directory Layout
 
@@ -12,6 +12,7 @@ tools/
   bats/                   Windows cmd launchers
   sh/                     Linux/macOS POSIX shell launchers
   audit/                  ServUO parity and coverage audit tools
+  content/                optional Originals artwork and character pack tools
   extractors/             ServUO data extraction helpers
 ```
 
@@ -106,10 +107,26 @@ tools/sh/extract-assets.sh multi,music
 Supported steps include:
 
 ```text
-hues,tiledata,art,texmaps,gumps,cursors,radarcol,map,statics,cliloc,
+hues,tiledata,art,texmaps,gumps,cursors,fonts,radarcol,map,statics,cliloc,
 sounds,anim,music,multi,animdata,housedata,lights,verdata,professions,
 speeches,multimap,unifont
 ```
+
+Both `run-all` launchers [verify the core Classic files](../packages/extractor/README.md#verify-classic-data)
+and retry a full extraction from `UO_SRC` after an interrupted run.
+
+The `anim` step also builds compact Classic sheets for idle poses, travel,
+combat and casting. With native PNGs and animation metadata already in
+place, run `pnpm extract:classic-poses` to rebuild only the sheets. See
+[Originals character sets](../docs/architecture/originals-characters.md)
+for the separate optional pack.
+
+## Verify a release
+
+From the repository root, run `pnpm audit:xml-live` to check the world
+catalogue and NPC outfits against all six extracted maps. Run
+`pnpm release:check` for the [full release checks](../docs/operations/field-release.md#check-a-candidate-locally).
+Add `--github` to include open Dependabot alerts when signed in with GitHub CLI.
 
 ## Runtime Ports
 

@@ -1,6 +1,6 @@
 # NodeUO guides
 
-[Run locally](../QUICKSTART.md) · [See the 2D client](../README.md#screenshots) · [Upgrade a shard](operations/production-security.md) · [Script API](server-scripting.md)
+[Run locally](../QUICKSTART.md) · [See the 2D client](../README.md#screenshots) · [Upgrade a shard](../README.md#upgrading-an-existing-world) · [Changelog](../CHANGELOG.md) · [Script API](server-scripting.md)
 
 ## Play in the browser
 
@@ -16,7 +16,6 @@
 
 - **Minoc** · [The Fall of Minoc and the Herald](game-systems/fall-of-minoc.md) · [Wildlife, tactics and commerce](living-frontier.md)
 - **Player workshops** · [Arcane Codex and Architect’s table](game-systems/arcane-workshop.md)
-
 - **Town life** · [Living towns](game-systems/living-towns.md) · [Caravans and settlements](game-systems/frontier.md) · [Seven Ports](game-systems/seven-ports.md)
 - **At sea** · [Living coast](game-systems/living-coast.md) · [The Lantern Watch](game-systems/lantern-watch.md) · [The Haunted Tide](game-systems/haunted-tide.md)
 - **Encounters** · [Creature Hunt](creature-hunt.md) · [The Unlit Lantern](game-systems/bridge-watch.md) · [The Northern Lights](game-systems/northern-lights.md)
@@ -31,7 +30,7 @@
 | Try a change in isolation | [First GM Land session](admin/gm-land.md) · [Playground](nodeuo-playground.md) · [Ember Vault](admin/green-acres-vault.md) · [Compare images](admin/gm-land-images.md) |
 | Inspect and recover | [World inspector and time machine](admin/inspector.md) · [Load, interoperability and save rehearsal](operations/shard-readiness.md) |
 | Build and rehearse | [Atelier](atelier.md) · [Isometric world editor](admin/iso-world-editor.md) · [Director](admin/director.md) · [Moderation and approvals](architecture/platform-operations.md) |
-| Manage assets | [Artwork and extraction](../README.md#artwork-and-extraction) · [Assets workbench](assets-workbench.md) · [KTX2 conversion](../packages/extractor/ktx2-readme.md) |
+| Manage assets | [Artwork and extraction](../README.md#artwork-and-extraction) · [Originals character sets](architecture/originals-characters.md) · [Assets workbench](assets-workbench.md) · [KTX2 conversion](../packages/extractor/ktx2-readme.md) |
 
 ## Scripts and game systems
 
@@ -43,6 +42,7 @@
 
 ## Performance and verification
 
+- [Performance measurements and limitations](operations/optimization-scope.md) · [2D animation](operations/perf-2d-results.md) · [3D and UI](operations/perf-3d-ui-results.md) · [Extraction](operations/perf-extractor-results.md) · [Server](operations/perf-server-results.md)
 - [Performance lab](architecture/performance-lab.md) · [Adaptive quality](architecture/performance-slo.md) · [Mixed clients](architecture/server-pressure.md)
 - [Login waves](../tools/audit/mixed-entry.md) · [Outbound queues](../tools/audit/outbound-pressure.md) · [Crowd visibility](movement-visibility.md) · [NPC decisions](ai-pressure.md)
 - [Reference setup](reference-sources.md) · [Field rehearsal](field-rehearsal.md) · [Visual comparisons](visual-tour.md)
