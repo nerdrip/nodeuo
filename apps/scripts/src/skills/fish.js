@@ -7,7 +7,7 @@
 // 0x136..0x137) and any static FLAG_WET (we approximate by item-id range
 // 0x1796..0x17B2 = water statics from the static atlas).
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { findInPack } from '../_inventory.js';
 import { attachCaddellite } from '../items/scripts/functional/servuo-p1-items.js';
 
@@ -78,8 +78,7 @@ export default function register(api) {
           return;
         }
         cooldown.set(mob, now);
-        const rawSkill = mob.skills?.[SKILL_FISHING] ?? mob.skills?.[String(SKILL_FISHING)] ?? 0;
-        const skill = normalizeSkillValue(rawSkill);
+        const skill = effectiveSkill(mob, SKILL_FISHING);
         const chance = Math.min(0.95, Math.max(0.10, skill / 90));
         if (Math.random() >= chance) {
           ctx.state.sendSystemMessage('The fish slip away.');

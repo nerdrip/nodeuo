@@ -554,7 +554,7 @@ export class NetState {
       console.log(`[net#${this.id}] >> 0x${packet[0].toString(16).padStart(2, '0')} (${packet.length} bytes) stage=${this.stage}`);
     }
     if (this._entry) entrySent(this, packet[0]);
-    if (packet[0] === 0x78 && this.nodeUOJsonTransport) queueAppearance(this, packet);
+    if ((packet[0] === 0x78 || packet[0] === 0x2e) && this.nodeUOJsonTransport) queueAppearance(this, packet);
     diagnostics.recordPacketReplay('tx', packet, this);
     diagnostics.packet('tx', packet[0], bytes, 0, false, this);
   }

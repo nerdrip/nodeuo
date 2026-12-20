@@ -5,7 +5,7 @@
 // canonical sigil tile) and expose `[bazaar` for player bidding /
 // status / staff settle.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 import { destroyItemBySerial } from '../_items.js';
@@ -15,7 +15,7 @@ const HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const DATA = path.resolve(HERE, '../data/world/spawns/magincia-bazaar.json');
 
 let CFG = { centerX: 3713, centerY: 2113, map: 1, gridStride: 4, gridRange: 6 };
-try { CFG = { ...CFG, ...JSON.parse(fs.readFileSync(DATA, 'utf8')) }; }
+try { CFG = { ...CFG, ...readContentJSON(DATA) }; }
 catch (e) { console.warn('[magincia-bazaar] load failed:', e.message); }
 
 function seedStalls(bazaar) {

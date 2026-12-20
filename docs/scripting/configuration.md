@@ -4,6 +4,11 @@ JSON files in `apps/scripts/src/data` are divided into type configuration and
 facts placed in the world. This distinction determines whether a reload is
 enough or world content must be regenerated.
 
+The installed files define the defaults. Use [Content Studio or Data Editor](../admin/content-layers.md)
+for changes specific to a shard. The panel stores replacements and removals in
+`data/local/overrides/` and additions in `data/local/custom/`. A direct edit
+to an installed file changes what **Restore default** will return.
+
 ## Config versus world
 
 | Kind | Directory | Meaning |

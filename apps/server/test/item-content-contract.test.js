@@ -12,6 +12,7 @@ import {
 } from '../src/world/items.js';
 import { snapshotWorld, restoreWorld } from '../src/world/persistence.js';
 import { World } from '../src/world/world.js';
+import { registerTemplate, spawn, unregisterTemplate } from '../src/world/templates.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const scriptsRoot = path.resolve(here, '..', '..', 'scripts', 'src');
@@ -57,6 +58,31 @@ async function collectDefinitions() {
 }
 
 describe('global item content contract', () => {
+  it('spawns, persists and refreshes the independent equipped models by definition', () => {
+    const definition = { definitionId: 'contract-models', artId: 0x7a01, equipLayer: 1, studioDefinition: true };
+    const models = { classicAnimationId: 623, originalsAnimationItemId: 0xf5e, originalsPaperdollItemId: 0xf52,
+      paperdollGumpId: 50123, paperdollFemaleGumpId: 60123 };
+    const world = new World();
+    registerTemplate({ ...definition, ...models });
+    try {
+      const spawned = spawn(world, definition.definitionId, { x: 1, y: 1, z: 0 });
+      expect(spawned).toMatchObject({ ...models, itemId: definition.artId });
+      registerItem({ ...definition, ...models });
+      const direct = createItem(world, { definitionId: definition.definitionId, x: 2, y: 1, z: 0 });
+      expect(direct).toMatchObject(models);
+      const restored = new World();
+      restoreWorld(restored, JSON.parse(JSON.stringify(snapshotWorld(world))));
+      const item = restored.items.get(spawned.serial);
+      expect(item).toMatchObject({ ...models, itemId: definition.artId });
+      registerItem({ ...definition, originalsPaperdollItemId: 0xf5e, paperdollGumpId: 50124 });
+      rehydrateWorldItemDefinitions(restored);
+      expect(item).toMatchObject({ classicAnimationId: 0, originalsAnimationItemId: 0,
+        originalsPaperdollItemId: 0xf5e, itemId: definition.artId, paperdollGumpId: 50124, paperdollFemaleGumpId: 0 });
+    } finally {
+      unregisterTemplate(definition.definitionId);
+    }
+  });
+
   it('imports every item script file through the canonical manifest', () => {
     // XML encounters compose several builders. Follow actual imports instead
     // of matching text (a commented-out import must never satisfy this test).

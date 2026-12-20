@@ -6,7 +6,8 @@
 // by this script and ticked off `setInterval`. Admin commands let a GM
 // start/stop/status each altar by name.
 
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { allItems, allMobiles, nearbyItems, nearbyClients } from '../_spatial.js';
@@ -24,7 +25,7 @@ function loadArtifacts() {
   const p = resolve(__dirname_, '..', 'data', 'world', 'artifacts.json');
   if (!existsSync(p)) { _artifactPool = { lesser: [], greater: [] }; return _artifactPool; }
   try {
-    const all = JSON.parse(readFileSync(p, 'utf8'));
+    const all = readContentJSON(p);
     _artifactPool = {
       lesser:  all.filter((a) => a.tier === 'lesser'),
       greater: all.filter((a) => a.tier === 'greater'),
@@ -41,7 +42,7 @@ function loadArtifacts() {
 const ALTARS_PATH = resolve(__dirname_, '..', 'data', 'world', 'spawns', 'champions.json');
 let ALTARS = [];
 try {
-  ALTARS = JSON.parse(readFileSync(ALTARS_PATH, 'utf8'));
+  ALTARS = readContentJSON(ALTARS_PATH);
 } catch (e) {
   console.warn('[champions] failed to load altars JSON:', e.message);
 }

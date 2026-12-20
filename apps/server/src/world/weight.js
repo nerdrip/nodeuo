@@ -12,6 +12,7 @@
 
 import { childrenOf, containerChildrenRecursive } from './items.js';
 import { staticWeightFor } from './movement.js';
+import { equippedStat } from './item-studio.js';
 
 export const BODY_WEIGHT = 14;
 export const OVERLOAD_ALLOWANCE = 4;
@@ -66,7 +67,7 @@ export function mobileTotalWeight(world, mob) {
  *  when unset so the existing player base doesn't suddenly lose
  *  capacity on the next save round-trip. */
 export function maxWeight(mob) {
-  const str = Number(mob?.str) || 0;
+  const str = equippedStat(mob, 'str');
   const isHuman = !mob?.race || mob.race === 'human' || mob.race === 0 || mob.race === 1;
   const base = isHuman ? 100 : 40;
   return base + Math.floor(3.5 * str);

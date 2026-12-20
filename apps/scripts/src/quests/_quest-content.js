@@ -116,7 +116,9 @@ export default function register(api) {
     return { name, label, itemId: ref.artId ?? itemId, hue,
       clothing: true, equipLayer: ref.equipLayer, slot: ref.slot, weight: ref.weight ?? 1,
       paperdollGumpId: ref.paperdollGumpId, paperdollMaleGumpId: ref.paperdollMaleGumpId,
-      paperdollFemaleGumpId: ref.paperdollFemaleGumpId, ...extras };
+      paperdollFemaleGumpId: ref.paperdollFemaleGumpId, classicAnimationId: ref.classicAnimationId,
+      originalsAnimationItemId: ref.originalsAnimationItemId, originalsPaperdollItemId: ref.originalsPaperdollItemId,
+      ...extras };
   };
   const items = [
     ...Object.values(FIELD_ROUTES).flatMap(r => (r.finds ?? []).map(drop => ({

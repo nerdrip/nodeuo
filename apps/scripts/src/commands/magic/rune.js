@@ -9,7 +9,7 @@
 // Mark: needs an Empty Rune (item id 0x1F14) in pack. Recall: needs
 // a Marked Rune in pack and uses the player's adjacent target ring.
 
-import { normalizeSkillValue } from '../../_rules.js';
+import { effectiveSkill } from '../../_rules.js';
 import {
   findBlankRune,
   findMarkedRune,
@@ -30,9 +30,7 @@ export default function register(api) {
     access: 'Player',
     run(ctx) {
       const sender = ctx.sender;
-      const skill = normalizeSkillValue(
-        sender.skills?.[SKILL_MAGERY] ?? sender.skills?.[String(SKILL_MAGERY)] ?? 0,
-      );
+      const skill = effectiveSkill(sender, SKILL_MAGERY);
       if (skill < 60) {
         ctx.state.sendSystemMessage('Mark requires Magery 60+.');
         return;
@@ -65,9 +63,7 @@ export default function register(api) {
     access: 'Player',
     run(ctx) {
       const sender = ctx.sender;
-      const skill = normalizeSkillValue(
-        sender.skills?.[SKILL_MAGERY] ?? sender.skills?.[String(SKILL_MAGERY)] ?? 0,
-      );
+      const skill = effectiveSkill(sender, SKILL_MAGERY);
       if (skill < RECALL_MIN_SKILL) {
         ctx.state.sendSystemMessage('Recall requires Magery 20+.');
         return;

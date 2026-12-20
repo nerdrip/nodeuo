@@ -2,7 +2,7 @@
 // (Uzeraan / Mardoth / Sandra / Emino / etc.), the matching chain from
 // data/world/quest-chains.json is offered or its current stage status shown.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 import { offerExchange } from '../../quests/_chain-handins.js';
@@ -11,7 +11,7 @@ const HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const CHAINS_DATA = path.resolve(HERE, '../../data/world/quest-chains.json');
 
 let CHAINS = {};
-try { CHAINS = JSON.parse(fs.readFileSync(CHAINS_DATA, 'utf8')); } catch { /* optional */ }
+try { CHAINS = readContentJSON(CHAINS_DATA); } catch { /* optional */ }
 
 // Map NPC name → chain ID. Built from the chain.giver field.
 const NPC_TO_CHAIN = {};

@@ -385,6 +385,9 @@ function applyWorldEntity(entity, { interpolate = false } = {}) {
       definitionId: 'definitionId', artId: 'itemId', hue: 'hue', flags: 'flags', amount: 'amount',
       paperdollGumpId: 'paperdollGumpId', paperdollMaleGumpId: 'paperdollMaleGumpId',
       paperdollFemaleGumpId: 'paperdollFemaleGumpId',
+        equipLayer: 'equipLayer',
+      classicAnimationId: 'classicAnimationId', originalsAnimationItemId: 'originalsAnimationItemId',
+      originalsPaperdollItemId: 'originalsPaperdollItemId',
       sourceDefinitionId: 'sourceDefinitionId',
     });
     if (entity.artId !== undefined) {

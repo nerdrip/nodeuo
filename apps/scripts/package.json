@@ -1,6 +1,6 @@
 {
   "name": "@uo/scripts",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "description": "Gameplay content scripts (items, commands, spells). Loaded by @uo/server at startup.",

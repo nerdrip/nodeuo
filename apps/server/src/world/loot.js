@@ -18,9 +18,7 @@
 import { createItem } from './items.js';
 import { getTemplate } from './templates.js';
 import { resolveItemType } from './item-types.js';
-import fs from 'node:fs';
-import path from 'node:path';
-import url from 'node:url';
+import { lazyCatalog } from './content-catalog.js';
 
 // ---- Wave 10: magic-item base type pools --------------------------
 //
@@ -187,38 +185,8 @@ function describeMagicItem(props, cfg, baseTypeName) {
 // They're loaded lazily on first use so unit tests that don't hit the
 // generator pay nothing.
 
-const HERE = path.dirname(url.fileURLToPath(import.meta.url));
-// data/ was split into config/ and world/ on 2026-05-16. We load from
-// each respective bucket; see apps/scripts/src/data/README.md.
-const CONFIG_DIR = path.resolve(HERE, '..', '..', '..', 'scripts', 'src', 'data', 'config');
-const WORLD_DIR  = path.resolve(HERE, '..', '..', '..', 'scripts', 'src', 'data', 'world');
-
-let _artifactsCache = null;
-let _magicPropsCache = null;
-
-function loadArtifacts() {
-  if (_artifactsCache !== null) return _artifactsCache;
-  const file = path.join(WORLD_DIR, 'artifacts.json');
-  if (!fs.existsSync(file)) { _artifactsCache = []; return _artifactsCache; }
-  try { _artifactsCache = JSON.parse(fs.readFileSync(file, 'utf8')) ?? []; }
-  catch (e) {
-    console.warn(`[loot] artifacts.json load failed: ${e.message}`);
-    _artifactsCache = [];
-  }
-  return _artifactsCache;
-}
-
-function loadMagicProperties() {
-  if (_magicPropsCache !== null) return _magicPropsCache;
-  const file = path.join(CONFIG_DIR, 'magic-properties.json');
-  if (!fs.existsSync(file)) { _magicPropsCache = []; return _magicPropsCache; }
-  try { _magicPropsCache = JSON.parse(fs.readFileSync(file, 'utf8')) ?? []; }
-  catch (e) {
-    console.warn(`[loot] magic-properties.json load failed: ${e.message}`);
-    _magicPropsCache = [];
-  }
-  return _magicPropsCache;
-}
+const loadArtifacts = lazyCatalog('world/artifacts.json', () => []);
+const loadMagicProperties = lazyCatalog('config/magic-properties.json', () => []);
 
 export function allArtifacts() { return loadArtifacts(); }
 export function allMagicProperties() { return loadMagicProperties(); }

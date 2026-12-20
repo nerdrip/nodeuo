@@ -11,10 +11,13 @@
 // NPCs and item directives. Resolve against the live registries and only
 // send recognized mobile types to the spawn factory.
 
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { readContentJSON } from '../../_content-layers.js';
+import { worldCatalog } from '../../_world-catalog.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { allItems, allMobiles } from '../../_spatial.js';
+import { readDefinitionRows } from '../../_definition-layers.js';
 import { cageFits, fillCage, removeCage } from '../../items/scripts/world/kurak.js';
 import { findStandingZ } from '../../_movement.js';
 import { itemBySerial, mobileBySerial } from '../../_entities.js';
@@ -28,17 +31,14 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // these at `commands/data/...` which never existed → applyXmlSpawners
 // returned +0 every time.
 const DATA_PATH    = resolve(__dirname, '..', '..', 'data', 'world', 'xmlspawners.json');
-const MONSTERS     = resolve(__dirname, '..', '..', 'data', 'config', 'monsters.json');
+const CONFIG_DIR   = resolve(__dirname, '..', '..', 'data', 'config');
 
-let _cache = null;
 let _fallbackKinds = null;
 
-function loadCatalog() {
-  if (_cache) return _cache;
+export function loadCatalog() {
   if (!existsSync(DATA_PATH)) return [];
-  try { _cache = JSON.parse(readFileSync(DATA_PATH, 'utf8')); }
-  catch (e) { console.warn('[xmlload] read failed', e.message); _cache = []; }
-  return _cache;
+  try { return worldCatalog(DATA_PATH); }
+  catch (e) { console.warn('[xmlload] read failed', e.message); return []; }
 }
 
 function loadKnownKinds(monsters) {
@@ -47,9 +47,8 @@ function loadKnownKinds(monsters) {
   if (monsters?.kinds) return new Set(monsters.kinds());
   if (_fallbackKinds) return _fallbackKinds;
   _fallbackKinds = new Set();
-  if (!existsSync(MONSTERS)) return _fallbackKinds;
   try {
-    const arr = JSON.parse(readFileSync(MONSTERS, 'utf8'));
+    const arr = readDefinitionRows(CONFIG_DIR, 'monsters');
     for (const m of arr) {
       const id = m?.definitionId ?? m?.kind;
       if (id) _fallbackKinds.add(id);
@@ -809,7 +808,7 @@ function unchangedItemPlaceholder(api, mob, sp) {
   if (!oldWandererNames) {
     oldWandererNames = new Set(['a wanderer']);
     try {
-      const names = JSON.parse(readFileSync(resolve(dirname(MONSTERS), 'npc-names.json'), 'utf8'));
+      const names = readContentJSON(resolve(CONFIG_DIR, 'npc-names.json'));
       for (const name of names.human.male) oldWandererNames.add(name);
     } catch { /* Without the original pool keep every named NPC. */ }
   }

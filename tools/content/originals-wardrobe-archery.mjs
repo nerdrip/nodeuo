@@ -18,19 +18,31 @@ function line(image, x0, y0, x1, y1, thickness, color) {
 }
 
 const iron = [49,38,34], gold = [201,151,82], walnut = [114,66,34], flax = [231,211,169];
-async function draw(pack, distance, crossbow, loose) {
+async function draw(pack, distance, crossbow, loose, style) {
   const w = crossbow ? 16 : 22, h = crossbow ? 62 : 102;
   const x = 26, y = 55, end = x+distance;
   const image = canvas(end+12,110);
-  const wood = await resize(await piece('bow'), w,h);
-  const string = loose ? x + Math.round(w * 0.61) : end-3;
-  for (const sign of [-1,1]) {
-    const tip = y + sign * (h/2-4);
-    line(image,x+w*0.57,tip,string,y,2,iron);
-    line(image,x+w*0.57,tip,string,y,1,flax);
+  const grip = style ? Math.round(w * style.grip[2]) : Math.round(w*0.287);
+  const tipX = style ? x - grip + w - 2 : x + w*0.57;
+  const string = loose ? Math.round(tipX) : end-3;
+  if (style && crossbow) {
+    // Turn the actual stock into the line between the two hands.
+    const bolt = await resize(await style.sprite(0),62,distance+23);
+    for (let j=0; j<bolt.height; j++) for (let i=0; i<bolt.width; i++) {
+      const px = 4*(bolt.width*j+i);
+      bolt.data.copy(image.data,4*((y+30-i)*image.width+x-16+j),px,px+4);
+    }
+  } else {
+    const wood = await resize(await (style?.sprite(0) ?? piece('bow')), w,h);
+    // Trim only the straight carrying string between the limb tips.
+    stamp(image,wood,x-grip,y-h/2, (X,Y) => !style || X < tipX-2 || Math.abs(Y-y) > h*0.43);
+    for (const sign of [-1,1]) {
+      const tip = y + sign * (h/2-4);
+      line(image,tipX,tip,string,y,2,iron);
+      line(image,tipX,tip,string,y,1,flax);
+    }
   }
-  stamp(image,wood,x-Math.round(w*0.287),y-h/2);
-  if (crossbow) {
+  if (!style && crossbow) {
     line(image,x-10,y,end+5,y,9,iron);
     line(image,x-10,y,end+5,y,7,walnut);
     line(image,x-10,y-2,end+3,y-2,1.5,gold);
@@ -54,7 +66,7 @@ async function draw(pack, distance, crossbow, loose) {
   return pack.place(image,x,y);
 }
 
-export async function archeryFrames(pack, drawings) {
+export async function archeryFrames(pack, drawings, style) {
   const samples = new Map(), frames = new Map();
   for (const pose of [14,18]) for (let d=0; d<5; d++) {
     const { points } = drawings[pose === 14 && d === 1 ? 2 : d][pose].rect;
@@ -62,11 +74,11 @@ export async function archeryFrames(pack, drawings) {
     const [u,v] = pose === 14 ? points.right : points.left;
     const length = Math.round(Math.hypot(u-x,v-y));
     const turn = Math.round(Math.atan2(v-y,u-x)*180/Math.PI);
-    for (const cross of [false,true]) for (const loose of [false,true]) {
+    for (const cross of style ? [style.base === 'crossbow'] : [false,true]) for (const loose of [false,true]) {
       const key = [length,cross,loose].join('/');
-      if (!samples.has(key)) samples.set(key, await draw(pack,length,cross,loose));
+      if (!samples.has(key)) samples.set(key, await draw(pack,length,cross,loose,style));
       frames.set([pose,d,cross,loose].join('/'), { ...samples.get(key), turn });
     }
   }
-  return (pose,d,cross,loose) => frames.get([pose,d,cross,loose].join('/'));
+  return (pose,d,cross,loose) => frames.get([pose,d,style ? style.base === 'crossbow' : cross,loose].join('/'));
 }

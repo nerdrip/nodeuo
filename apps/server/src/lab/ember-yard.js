@@ -1,5 +1,6 @@
 import { childrenOf } from '../world/items.js';
 import { ground, point } from '../systems/frontier-common.js';
+import { residentOutfit } from './resident-outfit.js';
 
 const outfits = [
   [
@@ -29,9 +30,9 @@ const outfits = [
 export function dressResident(world, m, index) {
   // Vendor templates can include an outfit of their own. Supply missing
   // layers only and keep them tied to the same merchant through saves.
-  const worn = new Set([...childrenOf(world, m.serial)].map((i) => i.layer));
+  const missing = residentOutfit(childrenOf(world, m.serial));
   for (const [layer, itemId, hue] of outfits[index])
-    if (!worn.has(layer)) {
+    if (missing(layer, itemId)) {
       world.createItem({
         parent: m.serial,
         map: m.map,

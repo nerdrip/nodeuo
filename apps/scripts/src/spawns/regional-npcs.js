@@ -18,7 +18,7 @@
 // Idempotency: each NPC carries `_regionalId = entry.id` so re-runs
 // skip slots that already have the right NPC.
 
-import fs from 'node:fs';
+import { worldCatalog } from '../_world-catalog.js';
 import path from 'node:path';
 import url from 'node:url';
 import { resolveStandingZ } from '../_movement.js';
@@ -104,16 +104,32 @@ function mulberry32(seed) {
   };
 }
 
-function pickPos(entry) {
+export function regionalNpcPosition(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  if (entry.locations != null && !Array.isArray(entry.locations)) return null;
   if (Array.isArray(entry.locations) && entry.locations.length) {
-    return entry.locations[0];
+    const pos = entry.locations[0];
+    const map = pos?.map ?? TRAMMEL;
+    if (!Number.isSafeInteger(pos?.x) || pos.x < 0 || !Number.isSafeInteger(pos.y) || pos.y < 0 ||
+        !Number.isSafeInteger(map) || map < 0 || map > 5 || (pos.z != null && !Number.isSafeInteger(pos.z))) return null;
+    return { ...pos, map };
   }
+  if (!Object.hasOwn(REGION_ANCHOR, entry.region)) return null;
   const anchor = REGION_ANCHOR[entry.region];
-  if (!anchor) return null;
-  const rng = mulberry32(djb2(entry.id || entry.name));
+  const rng = mulberry32(djb2(String(entry.id || entry.name)));
   const dx = Math.floor(rng() * 11) - 5;     // ±5 tile spread
   const dy = Math.floor(rng() * 11) - 5;
   return { x: anchor.x + dx, y: anchor.y + dy, map: anchor.map };
+}
+
+// Count the same single target per actor as placement, including the first
+// explicit location when it overrides the character's regional anchor.
+export function regionalNpcSources() {
+  try { return worldCatalog(DATA).map(regionalNpcPosition).filter(Boolean); }
+  catch (error) {
+    console.warn('[regional-npcs] catalogue unavailable:', error.message);
+    return [];
+  }
 }
 
 function alreadyPlaced(api, entry, pos) {
@@ -146,15 +162,15 @@ export function placeRegionalNpcs(api, entries = null, { facets } = {}) {
   }
   let list = entries;
   if (!Array.isArray(list)) {
-    try { list = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+    try { list = worldCatalog(DATA); }
     catch (e) { return { placed: 0, skipped: 0, errors: [e.message] }; }
   }
 
   const out = { placed: 0, skipped: 0, errors: [] };
   for (const entry of list) {
-    const pos = pickPos(entry);
+    const pos = regionalNpcPosition(entry);
     if (!pos) {
-      out.errors.push(`${entry.id}: unknown region ${entry.region}`);
+      out.errors.push(`${entry?.id}: invalid location or unknown region ${entry?.region}`);
       continue;
     }
     if (facets && !facets.includes(pos.map ?? TRAMMEL)) continue;
@@ -237,7 +253,7 @@ export default function register(api) {
   // budget. Populate in small event-loop slices: the listener becomes ready
   // immediately and no first client sees a half-second main-thread stall.
   let list;
-  try { list = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+  try { list = worldCatalog(DATA); }
   catch (e) {
     api.log?.(`spawn/regional-npcs: ${e.message}`);
     return () => {};

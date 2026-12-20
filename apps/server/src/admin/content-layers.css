@@ -1,0 +1,44 @@
+.content-badge {
+  display:inline-block; flex:none; padding:2px 6px; border-radius:4px;
+  color:#b9c9de; background:#1e2b3a; font:600 11px/1.35 system-ui,sans-serif;
+}
+.content-badge[data-origin=override] { background:#43321c; color:#ffd48a }
+.content-badge[data-origin=custom] { background:#163531; color:#8ee4d8 }
+.content-badge[data-origin=removed] { background:#41282b; color:#ffa49e }
+.content-review {
+  color:#dce7f3; background:#111821; border:1px solid #384659; width:min(820px,96vw);
+  border-radius:12px; max-height:90dvh; padding:18px; font:14px/1.5 system-ui,sans-serif;
+  box-shadow:0 12px 56px #0009; overflow-wrap:anywhere; margin:auto;
+}
+.content-review::backdrop { background:#03070bba }
+.content-review :is(header,footer,h3) { display:flex; align-items:center; flex-wrap:wrap; gap:10px; justify-content:space-between }
+.content-review h2 { font-size:18px; margin:0; color:#ffe0a6 }
+.content-review h3 { font-size:14px; justify-content:start }
+.content-review p { font-size:13px; color:#b5c3d4; margin:10px 0 }
+.content-review .content-error { color:#ffa49e }
+.content-conflict {
+  margin:8px; padding:10px; font-size:13px; overflow-wrap:anywhere; color:#ffe7c0;
+  background:#392619; border:1px solid #6f4831; border-radius:7px; max-height:40dvh; overflow:auto;
+}
+.content-conflict p { margin:6px 0 }
+.content-conflict button {
+  background:#241813; border:1px solid #ab7254; border-radius:6px; color:#ffb5a7;
+  padding:6px 10px; cursor:pointer;
+}
+.content-review footer { margin-top:14px; padding-top:12px; border-top:1px solid #2f3d4d }
+.content-review :is(button,input,a) {
+  display:flex; gap:8px; align-items:center; border-radius:6px; padding:8px 11px;
+  background:#1f2935; color:#edf3fa; border:1px solid #344458; font:inherit;
+}
+.content-review button { cursor:pointer; font-size:13px; text-align:left }
+.content-review button[data-restore-entry] { background:#ebbf7c; color:#17110c; font-weight:600 }
+.content-review button[data-restore-file] { color:#ffb5a7; margin-left:auto }
+.content-review button:hover { border-color:#ddba81 }
+.content-review input { width:100%; background:#0b1118 }
+.content-entries { display:grid; gap:5px; max-height:45dvh; margin-top:8px; overflow:auto }
+.content-compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); gap:10px }
+.content-compare pre {
+  background:#090e15; padding:12px; color:#bcd2ef; font:12px/1.55 monospace; max-height:43dvh;
+  overflow:auto; white-space:pre-wrap; margin:6px 0; border-radius:8px;
+}
+.content-compare > div:last-child pre { color:#a0e3d4 }

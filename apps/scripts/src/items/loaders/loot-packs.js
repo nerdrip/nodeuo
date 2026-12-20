@@ -3,7 +3,7 @@
 // with the server's LootRegistry. Mob templates reference packs by name
 // via `mob.lootTable = 'pack.average'`.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -17,7 +17,7 @@ export default function register(api) {
     return () => {};
   }
   let packs = {};
-  try { packs = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+  try { packs = readContentJSON(DATA); }
   catch (e) { api.log?.(`loot-packs: ${e.message}`); return () => {}; }
   let count = 0;
   for (const pack of Object.values(packs)) {

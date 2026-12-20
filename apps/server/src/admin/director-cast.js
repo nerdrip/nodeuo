@@ -66,7 +66,7 @@ export async function castEditor({host,esc,call,download,handle,notify,engine,se
       <label>NPC<select data-person>${roster.map((n,i)=>n.definitionId?`<option value="${i}">${esc(n.definitionId)}</option>`:'').join('')}</select></label>
       <div data-template></div>
       <div class="dir-row"><button data-clear>Reset</button><button data-save class="primary">Save template</button></div>
-      <p>Writes config/npcs.json with backup and version checks. Reload scripts separately to activate the template for future spawns.</p>
+      <p>Saves local changes with a backup. Reload scripts to activate future spawns. <a href="/npc-studio">Compare or restore in NPC Studio</a></p>
     </section>
     <section class="dir-box"><div class="dir-label">Quest dialogue · independent of NPC templates</div>
       <label>Scripted conversation<select data-quest>${quests.map((q,i)=>`<option value="${i}">${esc(q.giver)} · ${esc(q.name??q.id)}</option>`).join('')}</select></label>
@@ -135,9 +135,9 @@ export async function castEditor({host,esc,call,download,handle,notify,engine,se
     const data=roster.slice();data[index]=npc;
     host.inert=true;
     try {
-      const result=await call('PUT',catalogUrl,{data,expectedMtime:catalog.mtime,reload:false});
+      const result=await call('PUT',catalogUrl,{data,expectedMtime:catalog.mtime,expectedRevision:catalog.revision,reload:false});
       if(!result.ok)throw Error('Save rejected.');
-      catalog.mtime=result.mtime;
+      catalog.mtime=result.mtime;catalog.revision=result.revision;
       roster[index]=structuredClone(npc);npcDirty=false;updateDirty();
       notify('Template saved. Activate it with a script reload when ready.');
     } finally {host.inert=false;}

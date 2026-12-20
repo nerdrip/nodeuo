@@ -5,7 +5,7 @@
 // (e.g. spawning Krampus on krampus open, despawning on close). Add
 // registerEventHooks calls here as needed.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -19,7 +19,7 @@ export default function register(api) {
     return () => {};
   }
   let list = [];
-  try { list = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+  try { list = readContentJSON(DATA); }
   catch (e) { api.log?.(`seasonal-events: ${e.message}`); return () => {}; }
   sys.setEvents(list);
   api.log?.(`seasonal-events: loaded ${list.length} events`);

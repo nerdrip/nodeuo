@@ -1,0 +1,43 @@
+# World setup
+
+Open **World setup** (`/#world`) as an Admin to populate existing terrain. For terrain, statics and tile changes use the [ISO world editor](iso-world-editor.md) at `/editor`. For content definitions open **Content Studio** at `/studio`.
+
+## Check placement sources
+
+**Placement catalogues** links to the [local change editor](content-layers.md) for decorations and doors, signs, teleporters, regional NPCs and XML spawners. Each link shows how many local replacements, additions and hidden records are saved. The stage totals above use the active scripts. Reload scripts if needed, then refresh the plan after publishing. A plan opened before a content publication or reload must be reviewed again.
+
+Regional NPC totals use the first explicit location or the character's regional anchor. Restoring a source leaves existing world objects and characters in place. Use the World Editor to change the saved world itself.
+
+## Populate a new shard
+
+1. Check the current item, mobile and spawn group counts. **Awaiting full setup** means the normal spawn tick is paused. The world may already contain manually placed objects or the results of a partial run.
+2. Select all six facets and all stages for a first full run. To inspect a smaller area, clear the facet list, tick one facet and choose a preset below. You can change individual stages after choosing a preset.
+3. Review the source counts and plan. Counts come from the active command’s catalogues. A single row can place several objects or match an existing one. **Runtime** stages depend on the loaded scripts. A zero count on one facet can be normal, for example shrines are on Trammel. **Missing** indicates no source rows anywhere for that stage.
+4. Choose **Review plan**. Verify the facets and stage list in the confirmation before applying the changes. Cancelling leaves the live world alone. A session may require a fresh password confirmation.
+5. Check **Last command**, the save result and the command log. Only a full pass with all stages successful enables the normal spawn tick and records the new content version. Selecting XML spawners may place vendors immediately even during a partial run.
+
+| Preset | Stages |
+| --- | --- |
+| Towns | Decorations, signs, doors, regional NPCs |
+| Travel | Teleporters, moongates, shrines |
+| Population | XML spawners, regional NPCs, quest NPCs |
+
+**Save selection** keeps the chosen facets and stages in this browser. **Load selection** recalls a compatible selection without executing it. Review the plan again after a catalogue or shard state change.
+
+## Repair and recovery
+
+On an already populated shard, **Review repair** uses the command’s existing placement and repair logic. It can correct generated records or fill missing ones. A partial repair keeps the previous full content version. Use all facets and all stages to upgrade a populated shard.
+
+Each run requests a save. A failed stage can leave partial changes. If saving fails, check the server log and disk space, then use **Save world now** after resolving the cause. The browser waits up to three minutes for a response. After a lost connection or timeout, refresh and check server activity and the log before retrying. The server may still be saving.
+
+**Destructive actions on all facets** ignore the current selection. Review backups in Operations first. **Recreate world** removes generated content, despawns groups and repopulates every facet. **Wipe world** removes all NPCs, houses, spawners and world items. Accounts, player characters and carried or equipped items survive.
+
+## Verification
+
+Run the following from the repository root. The browser check starts an isolated loopback admin server with a temporary save directory, populates travel sites on Tokuno, reloads the save, checks for duplicates on a second pass and cancels both destructive operations.
+
+```sh
+pnpm --filter @uo/server exec vitest run admin-world-setup createworld-spawners quest-landmark-upgrade
+node tools/audit/createworld-integrity.mjs
+node tools/audit/world-setup-browser.mjs
+```

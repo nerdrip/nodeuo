@@ -11,7 +11,7 @@
 // in macro setups.
 
 // Encounter pool + cadence + chance — `data/world/spawns/random-encounters.json`.
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 import { allMobiles, nearbyMobiles } from '../_spatial.js';
@@ -23,7 +23,7 @@ let __CFG = {
   pollMs: 60_000, encounterChance: 0.01, cooldownMs: 2_700_000,
   regionTags: ['wilderness', 'forest', 'graveyard'], encounters: [],
 };
-try { __CFG = { ...__CFG, ...JSON.parse(fs.readFileSync(__DATA, 'utf8')) }; }
+try { __CFG = { ...__CFG, ...readContentJSON(__DATA) }; }
 catch (e) { console.warn('[random-encounters] load failed:', e.message); }
 
 const POLL_MS = __CFG.pollMs;

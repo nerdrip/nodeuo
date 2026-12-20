@@ -7,7 +7,7 @@ import { ORIGINALS_PAPERDOLL_FIT_FORMAT } from '../src/assets/original-art-index
 import { fittedPaperdollTexture, originalPaperdollFit, originalPaperdollFitKey, originalsFitDescriptor,
   originalsPaperdollFitDescriptor, originalPaperdollWearer } from '../src/assets/originals-wearable-fit.js';
 import { paperdollBodyGump } from '../src/shared/bodies.js';
-import { paperdollSkinHue } from '../src/renderer/hue-filter.js';
+import { artworkHueMode, paperdollSkinHue } from '../src/renderer/hue-filter.js';
 import { dragDrop } from '../src/managers/drag-drop.js';
 import { world } from '../src/world/world.js';
 import { Gump } from '../src/ui/gump.js';
@@ -182,6 +182,32 @@ afterEach(() => {
 });
 
 describe('character set paperdolls', () => {
+  it.each([400, 401, 605, 606, 666, 667])('uses full dye over Classic flags only on authored equipment for %i', async wearer => {
+    const { manager, body, manifest } = setup(wearer);
+    manifest.paperdolls[51001].dyeMode = 'full';
+    const result = await originalPaperdollFit(manager, wearer, [body, shirt]);
+    const texture = result.textures.get(key);
+    texture._uoGfxV2 = true;
+    expect(artworkHueMode(38, texture, true)).toBe(1);
+    expect(artworkHueMode(0x4000 | 38, texture)).toBe(1);
+    expect(artworkHueMode(0x4000, texture, true)).toBe(0);
+    expect(artworkHueMode(38, result.textures.get(body))).toBe(2);
+    expect(artworkHueMode(38, { _uoDyeMode: 'full', _uoGfxV2: true }, true)).toBe(2);
+    expect(artworkHueMode(0x4000 | 38, { _uoDyeMode: 'full', _uoGfxV2: true })).toBe(2);
+    expect(artworkHueMode(38, {}, true)).toBe(2);
+  });
+
+  it('keeps canonical fallback dye flags independent when sharing a front manifest', async () => {
+    const { manager, body, manifest } = setup();
+    manifest.paperdolls[51001].dyeMode = 'full';
+    const character = await originalPaperdollFit(manager, 400, [body, shirt]);
+    delete manager._originalArt.characterSets;
+    manager._originalArt.paperdollFits[400].file = path(400);
+    const fallback = await originalPaperdollFit(manager, 400, [body, shirt]);
+    expect(artworkHueMode(38, fallback.textures.get(key), true)).toBe(2);
+    expect(artworkHueMode(38, character.textures.get(key), true)).toBe(1);
+  });
+
   it.each([400, 401, 605, 606, 666, 667])('uses independent body and item plates for %i', async wearer => {
     const { manager, body } = setup(wearer);
     expect(originalPaperdollWearer(manager, wearer)).toBe(wearer);
@@ -191,6 +217,7 @@ describe('character set paperdolls', () => {
     expect(result.textures.get(body)).toBe(textures.get(plate('body').file));
     expect(result.textures.get(key)).toBe(textures.get(plate('shirt').file));
     expect(result.textures.get(key)._uoDyeMix).toBe(.65);
+    expect(artworkHueMode(38, result.textures.get(key))).toBe(2);
     expect(result.textures.get(body)._uoDyeMix).toBeUndefined();
     expect(loadGfxV2Texture).toHaveBeenCalledWith(manager, plate('body').file,
       expect.objectContaining({ dyeMode: 'skin', width: 260, height: 237, scale: 4 }));
@@ -276,6 +303,19 @@ describe('character set paperdolls', () => {
 });
 
 describe('character set paperdoll outfits', () => {
+  it('matches a substitute shirt in the exact outfit while retaining its actual interaction key', async () => {
+    const { manager, file, parts, equipment } = setupOutfit();
+    const itemId = 0x7a01;
+    equipment.set(5, { ...wearable, itemId, originalsAnimationItemId: 0x1efd, originalsPaperdollItemId: shirt.itemId });
+    parts[1] = { ...shirt, itemId, layer: 5 };
+    const fit = await originalPaperdollFit(manager, 400, parts, undefined, null, equipment);
+    expect(fit.fit.file).toBe(file);
+    const texture = textures.get(plate('outfit-shirt').file);
+    expect(texture).toBeDefined();
+    expect(fit.textures.get(originalPaperdollFitKey(shirt.gumpId, itemId, 5))).toBe(texture);
+    expect(equipment.get(5)).toMatchObject({ serial: 876, itemId });
+  });
+
   it.each([
     [0x1539, 4, 12], [0x1f00, 22, 4], [0x42b0, 11, 16], [0x26bc, 1, 2],
   ])('uses the layer-specific plate for raw item %i in slot %i or %i', async (itemId, first, second) => {
@@ -448,6 +488,29 @@ describe('character set UI', () => {
     }) } };
     return { renderer, layers };
   }
+
+  it('shares the chosen model with dialogue and reloads a changed plate without replacing the item', async () => {
+    const { manager, gear } = setupLayers();
+    install(manager);
+    const model = { ...gear.helm, itemId: 0x7a01, originalsAnimationItemId: gear.band.itemId,
+      originalsPaperdollItemId: gear.helm.itemId };
+    const equipment = [model, gear.hair, gear.beard];
+    await withPanel(equipment, async (doll, mob) => {
+      const { renderer, layers } = portraitRenderer();
+      await renderPaperdollPortrait(renderer, { body: 400, equipment }, () => true, { crop: false });
+      const helm = textures.get(plate('helm').file);
+      expect(helm).toBeDefined();
+      expect(layers).toEqual([textures.get(plate('body').file), helm]);
+      expect(doll._slots.get(6)._tex).toBe(helm);
+      expect(doll._slots.get(6).equipment).toBe(model);
+      model.originalsPaperdollItemId = gear.cap.itemId;
+      doll._refreshOriginalPaperdollFit(mob, paperdollEquipment(mob));
+      await vi.waitFor(() => expect(doll._slots.get(6)._tex).toBe(textures.get(plate('cap').file)));
+      expect(doll._slots.get(11).node.visible).toBe(false);
+      expect(doll._slots.get(16).node.visible).toBe(true);
+      expect(mob.equipment.get(6)).toMatchObject({ serial: gear.helm.serial, itemId: 0x7a01 });
+    });
+  });
 
   it('keeps the apron and trousers clickable separately even when both share one item and gump', async () => {
     const { manager, pants, apron } = setupSlotPair();
@@ -637,9 +700,11 @@ describe('character set UI', () => {
     install(manager);
     const slots = new Map([3, 4, 5].map(layer => [layer, { setTextureOverride: vi.fn() }]));
     const doll = Object.assign(Object.create(PaperdollGump.prototype), {
-      _body: { gumpId: 12, setTextureOverride: vi.fn() }, _slots: slots,
+      _body: { gumpId: 12, setTextureOverride: vi.fn(), enablePixelCheck: vi.fn() }, _slots: slots,
+      _invalidateUiPickCache: vi.fn(), node: {},
       captureAsyncGeneration: () => 1, asyncGenerationValid: () => true,
     });
+    doll.children = [doll._body, ...slots.values()];
     const refresh = () => doll._refreshOriginalPaperdollFit({ body: 400, equipment },
       [5, 4, 3].map((layer, i) => ({ layer, eq: equipment.get(layer), gumpId: parts[i + 1].gumpId })));
     refresh();
@@ -650,6 +715,7 @@ describe('character set UI', () => {
     expect(doll._body.setTextureOverride).toHaveBeenCalledTimes(1);
     await vi.waitFor(() => expect(doll._originalPaperdollFit?.file).toBe(path(400)));
     expect(slots.get(4).setTextureOverride).toHaveBeenLastCalledWith(textures.get(plate('generic-trousers').file));
+    expect(doll.children).toEqual([doll._body, slots.get(4), slots.get(5), slots.get(3)]);
     expect(doll._body.setTextureOverride).toHaveBeenLastCalledWith(textures.get(plate('body').file));
     expect(doll._body.setTextureOverride).not.toHaveBeenCalledWith(null);
   });

@@ -2,7 +2,7 @@
 // (Travesty / Lady Melisande / Shimmering Effusion) from
 // scripts/data/world/peerless-arenas.json into the engine's peerless registry.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -16,7 +16,7 @@ export default async function register(api) {
     return () => {};
   }
   let list = [];
-  try { list = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+  try { list = readContentJSON(DATA); }
   catch (e) { api.log?.(`peerless-arenas: ${e.message}`); return () => {}; }
   let count = 0;
   const owned = [];

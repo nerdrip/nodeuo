@@ -3,6 +3,7 @@
 // matching kill objective.
 
 import fs from 'node:fs';
+import { readContentJSON } from './_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 import { questsSystem } from './_quests.js';
@@ -15,7 +16,7 @@ const HERE = path.dirname(url.fileURLToPath(import.meta.url));
 function readJsonFallback() {
   const file = path.join(HERE, 'data', 'world', 'quests-extracted.json');
   if (!fs.existsSync(file)) return null;
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
+  try { return readContentJSON(file); }
   catch { return null; }
 }
 

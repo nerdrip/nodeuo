@@ -16,46 +16,55 @@
 // Returns `null` when nothing matches; callers decide whether to skip
 // the entry or substitute a sentinel graphic.
 
-import fs from 'node:fs';
-import path from 'node:path';
-import url from 'node:url';
+import { lazyCatalog } from './content-catalog.js';
 
-const HERE = path.dirname(url.fileURLToPath(import.meta.url));
-const FILE = path.resolve(HERE, '..', '..', '..', 'scripts', 'src', 'data', 'config', 'item-types.json');
+// The native template remains addressable while a local edit is active.
+// Restoring the default can then refresh saved copies by stable identity.
+const authored = new Map();
+const nativeTemplates = new Map();
+export function setAuthoredType(key, row, native) {
+  if (native) nativeTemplates.set(key, native);
+  else nativeTemplates.delete(key);
+  if (row?.studioDefinition) authored.set(key, { ...row, name:row.label ?? row.definitionId });
+  else authored.delete(key);
+}
+export function clearAuthoredTypes() { authored.clear(); nativeTemplates.clear(); }
 
-let _cache = null;
+export function defaultItemType(id, script) {
+  const key = String(id).toLowerCase();
+  const template = nativeTemplates.get(key);
+  if (template) return template;
+  if (script) return script;
+  const types = load();
+  return types[id] ?? types[_ciIndex[key]];
+}
+
+export { studioEquipLayer } from '../../../scripts/src/_item-types.js';
+
 let _ciIndex = null;        // case-insensitive lookup
 
-function load() {
-  if (_cache !== null) return _cache;
-  if (!fs.existsSync(FILE)) { _cache = {}; _ciIndex = {}; return _cache; }
-  try {
-    const raw = JSON.parse(fs.readFileSync(FILE, 'utf8')) ?? {};
-    _cache = Object.create(null);
-    for (const [key, value] of Object.entries(raw)) {
-      if (!value || typeof value !== 'object') continue;
-      const definitionId = String(value.definitionId ?? value.id ?? key);
-      const artId = Number(value.artId ?? value.itemId);
-      if (!Number.isInteger(artId) || artId < 0 || artId > 0xFFFF) continue;
-      _cache[key] = {
-        ...value,
-        definitionId,
-        id: definitionId,
-        artId,
-        // Runtime-only backwards-compatible wire graphic alias.
-        itemId: artId,
-        name: value.name ?? definitionId,
-        hue: Number(value.hue ?? 0) | 0,
-      };
-    }
-  } catch (e) {
-    console.warn(`[item-types] load failed: ${e.message}`);
-    _cache = {};
-  }
+const load = lazyCatalog('config/item-types.json', () => ({}), raw => {
+  const types = Object.create(null);
   _ciIndex = Object.create(null);
-  for (const k of Object.keys(_cache)) _ciIndex[k.toLowerCase()] = k;
-  return _cache;
-}
+  for (const [key, value] of Object.entries(raw)) {
+    if (!value || typeof value !== 'object') continue;
+    const definitionId = String(value.definitionId ?? value.id ?? key);
+    const artId = Number(value.artId ?? value.itemId);
+    if (!Number.isInteger(artId) || artId < 0 || artId > 0xFFFF) continue;
+    types[key] = {
+      ...value,
+      definitionId,
+      id: definitionId,
+      artId,
+      // Runtime-only backwards-compatible wire graphic alias.
+      itemId: artId,
+      name: value.name ?? definitionId,
+      hue: Number(value.hue ?? 0) | 0,
+    };
+    _ciIndex[key.toLowerCase()] = key;
+  }
+  return types;
+});
 
 // Last-ditch fallback graphics for common base types — when neither the
 // JSON nor the template registry recovers an itemId, the suffix of the
@@ -95,6 +104,8 @@ const SUFFIX_FALLBACK = [
  */
 export function resolveItemType(typeName, opts = {}) {
   if (!typeName) return null;
+  const override = authored.get(String(typeName).toLowerCase());
+  if (override) return override;
   const map = load();
   if (map[typeName]) return map[typeName];
   const ci = _ciIndex[String(typeName).toLowerCase()];

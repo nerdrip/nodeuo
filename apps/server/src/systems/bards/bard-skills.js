@@ -13,7 +13,7 @@
 //   30 = Musicianship, 16 = Discordance, 23 = Provocation, 10 = Peacemaking.
 // Snooping bards passed music checks trivially; high-stealth reds
 // provoked perfectly.
-import { normalizeSkillValue } from '../../combat-formulas.js';
+import { effectiveSkill as skillValue } from '../../combat-formulas.js';
 
 const MUSICIANSHIP = 30;
 const DISCORDANCE  = 16;
@@ -22,11 +22,6 @@ const PEACEMAKING  = 10;
 
 // Standard Bard cooldown (ServUO = ~5s + skill bonus).
 const BARD_COOLDOWN_MS = 8_000;
-
-function skillValue(mob, id) {
-  const raw = mob?.skills?.[id] ?? mob?.skills?.[String(id)] ?? 0;
-  return normalizeSkillValue(raw);
-}
 
 /** Roll a Musicianship check against the instrument quality + targeting
  *  range. Returns true on success. */

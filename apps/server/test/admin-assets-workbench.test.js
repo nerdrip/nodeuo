@@ -14,6 +14,8 @@ it('ignores asset catalogue and detail responses from an earlier selection', asy
   window.document.body.replaceChildren(template.content);
   let finishCatalogue;
   let finishDetail;
+  let finishAnimation;
+  let finishPatches;
   const requests = [];
   const response = (data) => ({ status: 200, ok: true, json: async () => data });
   window.fetch = async (url) => {
@@ -21,9 +23,11 @@ it('ignores asset catalogue and detail responses from an earlier selection', asy
     if (url.includes('/entries/multi')) return new Promise((resolve) => { finishCatalogue = resolve; });
     if (url.includes('/entry/multi/1')) return new Promise((resolve) => { finishDetail = resolve; });
     if (url.includes('/entry/multi/2')) return response({ id: '2', value: [] });
+    if (url.includes('/animations/body/')) return new Promise((resolve) => { finishAnimation = resolve; });
+    if (url.endsWith('/patches')) return new Promise((resolve) => { finishPatches = resolve; });
     return response({ entries: [], total: 0, filtered: 0, mtime: 0 });
   };
-  window.eval(`${script}\nwindow.__workbenchTest = { state, selectKind, selectEntry, openExactId };`);
+  window.eval(`${script}\nwindow.__workbenchTest = { state, selectKind, selectEntry, openExactId, loadAnimationPreview, renderPatches };`);
   const workbench = window.__workbenchTest;
   workbench.state.catalog = { modules: [{ kind: 'multi' }, { kind: 'animation' }, { kind: 'static' }] };
   try {
@@ -57,5 +61,22 @@ it('ignores asset catalogue and detail responses from an earlier selection', asy
     expect(requests.at(-1)).toBe('/api/assets/editor/entry/multi/2');
     expect(workbench.state.entries.map((entry) => entry.id)).toEqual(['1', '2']);
     expect(workbench.state.selected.id).toBe('2');
+
+    // Neither a late animation nor a late document may supersede the
+    // operator's newer selection or restart background frame downloads.
+    const main = window.document.getElementById('main');
+    main.innerHTML = '<div id="animation-controls"></div><img id="animation-frame">';
+    workbench.state.kind = 'animation';
+    const preview = workbench.loadAnimationPreview(workbench.state.selected);
+    workbench.state.animationTimer = window.setInterval(() => {}, 5000);
+    const patches = workbench.renderPatches();
+    expect(workbench.state.animationTimer).toBeNull();
+    await workbench.selectKind('static');
+    finishPatches(response({ value: {}, mtime: 1 }));
+    finishAnimation(response({ actions: [{ action: 1, directions: [{ direction: 0, frames: 1 }] }] }));
+    await Promise.all([preview, patches]);
+    expect(workbench.state.animationSnapshot).toBeNull();
+    expect(workbench.state.animationTimer).toBeNull();
+    expect(main.querySelector('#patch-json')).toBeNull();
   } finally { await window.happyDOM.close(); }
 });

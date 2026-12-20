@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { readContentJSON } from '../../../scripts/src/_content-layers.js';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -238,7 +239,7 @@ export function registerScriptStudioRoutes(routes, { scriptsDir, scriptRuntime, 
     }
     for (const name of sources.keys()) if (!seen.has(name)) sources.delete(name);
     let spells={};
-    try { spells=JSON.parse(fs.readFileSync(safeJoin(scriptsDir,'data/config/spells.json'),'utf8')); }
+    try { spells=readContentJSON(safeJoin(scriptsDir,'data/config/spells.json')); }
     catch { /* Smaller shards may not use a spell catalogue. */ }
     const byPath=linkScripts(rows,spells);
     const value={scripts:rows,knownEvents:[...knownEvents].sort(),types:SCRIPT_STUDIO_TYPES,itemHooks:ITEM_HOOKS,failures,

@@ -19,7 +19,7 @@ import { allItems } from '../../../_spatial.js';
 import { canCreateItem, createItem, destroyItemBySerial } from '../../../_items.js';
 import { itemBySerial } from '../../../_entities.js';
 
-const STANDARD_SIGILS = [
+export const STANDARD_SIGILS = [
   ['britain',  1495, 1629, 1],
   ['magincia', 3713, 2113, 1],
   ['minoc',    2479,  439, 1],
@@ -64,13 +64,24 @@ export default function buildSigilScript(api) {
 export function registerStandardSigils(api, opts = {}) {
   const facets = opts.facets ? new Set(opts.facets) : null;
   if (!canCreateItem(api, api.world)) return { added: 0, failed: 1 };
+  const existing = new Map();
+  for (const item of allItems(api)) {
+    if (item._worldContentSeed === 'faction-sigils' && item._sigilTown) {
+      // A player may be carrying the sigil during a repair or restart.
+      existing.set(item._sigilTown, item);
+    } else if (item.script === 'sigil' || item._sigilTown || item.name?.startsWith?.('Sigil of ')) {
+      const match = STANDARD_SIGILS.find(([town,x,y,map]) =>
+        (item._sigilTown === town || item.name === `Sigil of ${town}`) &&
+        item.map === map && item.x === x && item.y === y);
+      if (match) existing.set(match[0],item);
+    }
+  }
   let added = 0; let skipped = 0;
   for (const [town, x, y, map] of STANDARD_SIGILS) {
     if (facets && !facets.has(map)) continue;
+    let item = existing.get(town);
+    if (!item && opts.restoreOnly) continue;
     if (!getSigil(api, town)) registerSigil(api, town, x, y, map);
-    let item = [...allItems(api)].find((candidate) =>
-      (candidate._sigilTown === town || candidate.name === `Sigil of ${town}`) &&
-      candidate.map === map && candidate.x === x && candidate.y === y);
     if (!item) {
       item = createItem(api, api.world, {
         itemId: 0x1869, hue: 0x44, x, y, z: 0, map,
@@ -101,7 +112,7 @@ export function deleteStandardSigils(api, opts = {}) {
     try { if (itemBySerial(api, serial)) { destroyItemBySerial(api, serial); removed++; } }
     catch (error) { api.log?.(`[sigils] remove failed: ${error.message}`); }
   }
-  // All canonical sigils currently share the Felucca facet. A matching
+  // All canonical sigils currently share the Trammel facet. A matching
   // partial removal therefore clears the complete logical singleton set.
   if (!facets || STANDARD_SIGILS.some((entry) => facets.has(entry[3]))) resetSigils(api);
   return { removed };

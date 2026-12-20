@@ -81,3 +81,87 @@ it('reports a timeout to the active view and never caches truncated JSON', async
   await expect(broker.request('GET', '/stats', null, { retries: 0 })).rejects.toThrow();
   expect(broker.snapshot()).toMatchObject({ failed: 2, aborted: 0, cacheEntries: 0 });
 });
+
+it('does not rejoin a pending read or cache its stale result after a write', async () => {
+  const { requestBroker: broker } = openAdmin();
+  const pending = Promise.withResolvers();
+  window.fetch = vi.fn()
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(window.Response.json({ ok: true }))
+    .mockResolvedValueOnce(window.Response.json({ revision: 2 }));
+  const old = broker.request('GET', '/items');
+  await broker.request('PUT', '/items', { revision: 2 }, { invalidate: '/items' });
+  const next = broker.request('GET', '/items');
+  expect(window.fetch).toHaveBeenCalledTimes(3);
+  await expect(next).resolves.toEqual({ revision: 2 });
+  pending.resolve(window.Response.json({ revision: 1 }));
+  await expect(old).resolves.toEqual({ revision: 1 });
+  await expect(broker.request('GET', '/items')).resolves.toEqual({ revision: 2 });
+  expect(broker.snapshot()).toMatchObject({ cacheHits: 1, inflight: 0 });
+});
+
+it('releases the queue for a discarded view and skips caching live samples', async () => {
+  const { RequestBroker } = openAdmin();
+  const broker = new RequestBroker({ maxConcurrent: 1 });
+  const pending = Promise.withResolvers();
+  window.fetch = vi.fn().mockReturnValueOnce(pending.promise);
+  const sample = broker.request('GET', '/stats', null, { cacheTtlMs: 0 });
+  const controller = new window.AbortController();
+  const queued = broker.request('GET', '/stale', null, { signal: controller.signal });
+  expect(broker.snapshot().queued).toBe(1);
+  controller.abort();
+  expect(broker.snapshot().queued).toBe(0);
+  pending.resolve(window.Response.json({ players: 2 }));
+  await expect(queued).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(sample).resolves.toEqual({ players: 2 });
+  expect(window.fetch).toHaveBeenCalledOnce();
+  expect(broker.snapshot()).toMatchObject({ cacheEntries: 0, aborted: 1, inflight: 0 });
+});
+
+it('keeps focus and reuses visible row controls on scroll, while applying edited records', () => {
+  const { VirtualList } = openAdmin();
+  const host = window.document.getElementById('list');
+  const renderItem = vi.fn(item => '<button>' + item.name + '</button>');
+  const list = new VirtualList(host, { itemHeight: 40, renderItem });
+  const items = Array.from({ length: 1_000 }, (_, id) => ({ id, name: String(id) }));
+  list.setItems(items);
+  const button = host.querySelector('button');
+  button.focus();
+  renderItem.mockClear();
+  host.scrollTop = 40;
+  host.dispatchEvent(new window.Event('scroll'));
+  expect(renderItem).toHaveBeenCalledOnce();
+  expect(window.document.activeElement).toBe(button);
+  list.setItems([{ id: 0, name: 'new' }]);
+  expect(host.querySelector('button').textContent).toBe('new');
+  list.destroy();
+});
+
+it('suspends polling while hidden, serializes refreshes and stops on a view change', async () => {
+  const { beginView, watchVisible } = openAdmin();
+  const document = window.document;
+  const pending = Promise.withResolvers();
+  const task = vi.fn().mockReturnValueOnce(pending.promise);
+  const visibility = hidden => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    document.dispatchEvent(new window.Event('visibilitychange'));
+  };
+  beginView();
+  visibility(true);
+  watchVisible(task, 60_000);
+  expect(task).not.toHaveBeenCalled();
+  visibility(false);
+  visibility(true);
+  visibility(false);
+  expect(task).toHaveBeenCalledOnce();
+  pending.resolve();
+  await pending.promise;
+  await new Promise(resolve => setTimeout(resolve, 0));
+  visibility(true);
+  visibility(false);
+  expect(task).toHaveBeenCalledTimes(2);
+  beginView();
+  visibility(true);
+  visibility(false);
+  expect(task).toHaveBeenCalledTimes(2);
+});

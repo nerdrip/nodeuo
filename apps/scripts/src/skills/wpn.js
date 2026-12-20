@@ -16,7 +16,7 @@
 // path is testable end-to-end; more abilities can be added by
 // dropping entries into `ABILITIES`.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { nearbyMobiles } from '../_spatial.js';
 
 const ABILITIES = {
@@ -188,8 +188,7 @@ const ABILITIES = {
       // Poison the target. We apply a generic poison status; the
       // poison module's tick handler will progress damage.
       try {
-        const rawPoisoning = mob.skills?.[31] ?? mob.skills?.['31'] ?? 50;
-        const poisoning = normalizeSkillValue(rawPoisoning);
+        const poisoning = effectiveSkill(mob, 31, 50);
         const lvl = Math.min(4, Math.floor(poisoning / 25));
         ctx?.poison?.apply?.(target, lvl);
       } catch { /* poison module optional */ }

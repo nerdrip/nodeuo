@@ -84,6 +84,7 @@ Pusty układ zachowuje punkty podróży i nie stawia dekoracji. Łódź i podzie
 - **Repeatable melee trial** wykonuje od 1 do 100 starć dwóch grup w wydzielonym wątku. Używa statystyk szablonów i wzorów walki wręcz. Pomija czary, teren, przeszkody i decyzje pełnego AI. **Export test** pobiera test do uruchomienia z katalogu głównego projektu. Do mierzenia przepustowości służy [Performance](../architecture/performance-lab.md).
 - **Save checkpoint** zatrzymuje poligon, czeka na zapis, kopiuje świat z kontami i ponownie uruchamia serwer. **Restore** pracuje na kopii punktu. **Archive** usuwa wpis z listy dwunastu punktów i zachowuje pliki na dysku. **New town** i **Empty meadow** zakładają nowy świat. Przed zmianą zachowaj punkt, do którego chcesz wracać.
 - **GM Land panel** otwiera edytor ISO i Script Studio dla poligonu. Skrypty mają odrębną kopię, zachowaną przy zmianach świata. **Copy current scripts** tworzy świeżą kopię z głównego serwera i ponownie uruchamia poligon. Przywracanie punktu nie cofa zmian w skryptach. Nie ma automatycznej publikacji do głównego świata.
+- **Content Studio** na poligonie korzysta z osobnej kopii katalogów. Pierwsze uruchomienie i **Copy current scripts** kopiują też zmiany z `data/local/overrides` oraz nowe wpisy z `data/local/custom`. Po zmianie dekoracji lub postaci regionalnych opublikuj katalog z przeładowaniem skryptów i odśwież [World setup](world-setup.md), aby sprawdzić liczby dla wybranych map. Punkt kontrolny świata zachowuje bieżącą wersję skryptów i katalogów przy odtwarzaniu. Aby cofnąć lokalną zmianę katalogu, przywróć wpis w edytorze.
 
 ## Próba porównawcza AI
 
@@ -106,6 +107,8 @@ Dane poligonu znajdują się w ignorowanym przez Git `apps/scripts/.gm-land/<ide
 Proces potomny dostaje własne dane operatora oraz ograniczenia zapisu Node do bieżącego zapisu i kopii skryptów. Współdzielone zasoby klienta i kod silnika pozostają do odczytu. Skrypty działają w Node z dostępem do odczytu plików, sieci, wątków i dodatków. Stosuj wyłącznie zaufany kod. Uruchamianie nieznanych skryptów wymaga zewnętrznej izolacji systemowej.
 
 ## Kontrola
+
+`node tools/audit/gm-land-catalogues-browser.mjs` uruchamia tymczasowy poligon. Test sprawdza publikację zmienionych i nowych rekordów, podgląd liczby dekoracji, drzwi i postaci regionalnych w **World setup**, ponowne uruchomienie serwera i odtworzenie punktu kontrolnego. Porównuje także plik bazowy dekoracji przed próbą i po niej.
 
 Zobacz [porównywanie zrzutów ekranu](gm-land-images.md) oraz [kamerę i efekty otoczenia](../../apps/client/ATMOSPHERE.md).
 

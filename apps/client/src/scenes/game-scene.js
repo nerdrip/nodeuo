@@ -29,6 +29,7 @@ import { installAdminPanelLink } from '../managers/admin-panel-link.js';
 import { TileRenderer } from '../renderer/tile-renderer.js';
 import { spritePool } from '../renderer/sprite-pool.js';
 import { MobileRenderer } from '../renderer/mobile-renderer.js';
+export { prepareArrivalCharacters } from '../renderer/mobile-preparation.js';
 import { TILE_HALF_W } from '../renderer/iso.js';
 import { GameWorldPicker } from './game-world-picker.js';
 import { openInteractionCatalog } from './interaction-catalog-ui.js';

@@ -1,7 +1,7 @@
 // Decoratives — loads scripts/data/world/decoratives.json and registers each
 // as a non-functional decoration item via the item registry.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -15,7 +15,7 @@ export default function register(api) {
     return () => {};
   }
   let list = [];
-  try { list = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+  try { list = readContentJSON(DATA); }
   catch (e) { api.log?.(`decoratives: ${e.message}`); return () => {}; }
   let count = 0;
   for (const d of list) {

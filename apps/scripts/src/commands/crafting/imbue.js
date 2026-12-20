@@ -24,7 +24,7 @@
 // properties table (loaded by loot.js) to make sure the player gets a
 // real cliloc-bearing entry. `[imbueattrs` lists candidates.
 
-import { normalizeSkillValue } from '../../_rules.js';
+import { effectiveSkill } from '../../_rules.js';
 import { findBackpack, isInPack, packItems } from '../../_inventory.js';
 import { destroyItemBySerial } from '../../_items.js';
 import { allItems } from '../../_spatial.js';
@@ -96,11 +96,6 @@ const ESSENCE_TYPES = {
   enchanted: { type: 'EnchantedEssence', fallback: 0x4079, hue: 0x481 },
   relic:     { type: 'RelicFragment',    fallback: 0x1EA7, hue: 0x44E },
 };
-
-function effectiveSkill(mob) {
-  const raw = mob.skills?.[SKILL_IMBUING] ?? mob.skills?.['57'] ?? 0;
-  return normalizeSkillValue(raw);
-}
 
 /** Compute essence cost broken into the three tiers. */
 function essenceCost(intensity) {
@@ -383,7 +378,7 @@ export default function (api) {
         return;
       }
       // Skill gate.
-      const skill = effectiveSkill(mob);
+      const skill = effectiveSkill(mob, SKILL_IMBUING);
       if (skill < 30) {
         ctx.state.sendSystemMessage('Imbuing skill 30+ required.');
         return;
@@ -539,7 +534,7 @@ export default function (api) {
         ctx.state.sendSystemMessage('That item is locked and cannot be imbued.');
         return;
       }
-      const skill = effectiveSkill(mob);
+      const skill = effectiveSkill(mob, SKILL_IMBUING);
       if (skill < 30) {
         ctx.state.sendSystemMessage('Imbuing skill 30+ required.');
         return;

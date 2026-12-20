@@ -9,7 +9,7 @@
 // Wired by `items/scripts/world/simple-items.js > despise-ankh` which
 // sets the alignment flag on touch.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 import { allItems, allMobiles, nearbyClients, nearbyItems } from '../_spatial.js';
@@ -20,7 +20,7 @@ const HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const DATA = path.resolve(HERE, '../data/world/spawns/despise-pillars.json');
 
 let CONFIG = { pulseMs: 5000, auraRadius: 6, pillars: [] };
-try { CONFIG = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+try { CONFIG = readContentJSON(DATA); }
 catch (e) { console.warn('[despise-pillars] load failed:', e.message); }
 
 let _interval = null;

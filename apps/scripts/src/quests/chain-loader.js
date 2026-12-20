@@ -5,7 +5,7 @@
 // stages (each with kill/collect/visit/talk/use/craft/special objectives),
 // and a reward block (gold, fame, skill, items, mastery, virtue).
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -16,7 +16,7 @@ const _state = new Map();   // chainId → loaded chain definition
 
 export function loadChains() {
   try {
-    const json = JSON.parse(fs.readFileSync(DATA, 'utf8'));
+    const json = readContentJSON(DATA);
     _state.clear();
     for (const [id, def] of Object.entries(json)) {
       _state.set(id, { id, ...def });

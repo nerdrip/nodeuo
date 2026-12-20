@@ -256,18 +256,29 @@ export default function register(api) {
 
       // 6) Force an immediate save so a crash before the next auto-save
       //    tick doesn't resurrect the wiped content.
-      try {
-        const r = api.persistence?.requestSave?.(world, api.persistence.saveDir);
-        if (r?.then) {
-          r.then(({ bytes, ms }) => {
-            ctx.state.sendSystemMessage(`  Saved: ${(bytes/1024)|0} KB in ${ms} ms`);
-          }).catch((e) => api.log?.(`[wipeworld] save: ${e.message}`));
+      const persist = async () => {
+        try {
+          // Trigger both saves synchronously. An exception in one must not
+          // prevent the other, or release the command lock before it settles.
+          const saveWorld = async () => api.persistence?.requestSave?.(world, api.persistence.saveDir);
+          const saveAuxiliary = async () => api.persistence?.requestAuxiliarySave?.('wipeworld');
+          const [main, auxiliary] = await Promise.allSettled([saveWorld(), saveAuxiliary()]);
+          if (main.status === 'rejected') throw main.reason;
+          if (auxiliary.status === 'rejected') throw auxiliary.reason;
+          const result = main.value;
+          if (!result) return { saved: false, error: 'World save unavailable' };
+          const { bytes, ms } = result;
+          ctx.state.sendSystemMessage(`  Saved: ${(bytes/1024)|0} KB in ${ms} ms`);
+          return { saved: true, bytes, ms };
+        } catch (e) {
+          api.log?.(`[wipeworld] save: ${e.message}`);
+          return { saved: false, error: e.message };
         }
-      } catch (e) { api.log?.(`[wipeworld] save trigger: ${e.message}`); }
-      try {
-        const r = api.persistence?.requestAuxiliarySave?.('wipeworld');
-        if (r?.then) r.catch((e) => api.log?.(`[wipeworld] auxiliary save: ${e.message}`));
-      } catch (e) { api.log?.(`[wipeworld] auxiliary save trigger: ${e.message}`); }
+      };
+      const save = persist();
+      ctx.state.reportWorldCommand?.({
+        removed: itemsRemoved, mobsKilled, failed: remainingWorldItems + remainingNpcs,
+      }, save);
 
       ctx.state.sendSystemMessage(
         `WipeWorld done. -${itemsRemoved} items, -${mobsKilled} mobs, ` +

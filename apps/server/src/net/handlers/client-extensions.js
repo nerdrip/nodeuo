@@ -1,13 +1,10 @@
 import {
   PacketReader,
-  containerContents,
   extHouseCustomization,
   extHouseRevision,
-  removeEntity,
   mobileName,
   objectHelpResponse,
 } from '@uo/protocol';
-import { setItemParent } from '../../world/items.js';
 import { nearbyClients } from '../../world/visibility.js';
 import { Stage } from '../net-state.js';
 import { sendNodeUOFeature } from './nodeuo-modern.js';
@@ -213,72 +210,22 @@ export function handleClientViewRange(state, pkt, refresh) {
 // to the wear/unwear pipeline.
 // ---------------------------------------------------------------------------
 
-export function handleEquipMacro(state, pkt, handleWearItem) {
-  if (state.stage !== Stage.InWorld || !state.mobile) return;
+export function handleEquipMacro(state, pkt, equip) {
+  if (state.stage !== Stage.InWorld || !state.mobile || !state.ctx?.world || pkt.length < 4) return;
   const r = new PacketReader(pkt);
   r.readU8(); r.readU16();
   const count = r.readU8();
-  const serials = [];
-  for (let i = 0; i < count; i++) serials.push(r.readU32());
-  if (!state.ctx?.world) return;
-  for (const serial of serials) {
-    const item = state.ctx.world.items.get(serial >>> 0);
-    if (!item) continue;
-    if (item.parent !== state.mobile.serial) continue;  // must come from backpack
-    // Reuse existing wear pipeline by faking a 0x13 wear request.
-    const layer = item.layer | 0;
-    if (!layer) continue;
-    try {
-      const fakePkt = new Uint8Array(10);
-      fakePkt[0] = 0x13;
-      fakePkt[1] = (serial >>> 24) & 0xff;
-      fakePkt[2] = (serial >>> 16) & 0xff;
-      fakePkt[3] = (serial >>>  8) & 0xff;
-      fakePkt[4] =  serial         & 0xff;
-      fakePkt[5] = layer & 0xff;
-      const target = state.mobile.serial >>> 0;
-      fakePkt[6] = (target >>> 24) & 0xff;
-      fakePkt[7] = (target >>> 16) & 0xff;
-      fakePkt[8] = (target >>>  8) & 0xff;
-      fakePkt[9] =  target         & 0xff;
-      handleWearItem(state, fakePkt);
-    } catch (e) {
-      console.warn('[net] equip-macro item failed:', e?.message);
-    }
-  }
+  if (r.remaining < count * 4) return;
+  for (let i = 0; i < count; i++) equip(state, r.readU32());
 }
 
-export function handleUnequipMacro(state, pkt) {
-  if (state.stage !== Stage.InWorld || !state.mobile) return;
+export function handleUnequipMacro(state, pkt, unequip) {
+  if (state.stage !== Stage.InWorld || !state.mobile || !state.ctx?.world || pkt.length < 4) return;
   const r = new PacketReader(pkt);
   r.readU8(); r.readU16();
   const count = r.readU8();
-  const layers = [];
-  for (let i = 0; i < count; i++) layers.push(r.readU8());
-  if (!state.ctx?.world) return;
-  // Move each requested layer from paperdoll → backpack via the same path
-  // dragDrop uses for "lift from equip slot".
-  const backpack = state.ctx.world.items.get(state.mobile.backpack >>> 0);
-  if (!backpack) return;
-  for (const layer of layers) {
-    for (const item of state.ctx.world.items.values()) {
-      if (item.parent !== state.mobile.serial) continue;
-      if ((item.layer | 0) !== layer) continue;
-      // Move to backpack (simple bounce: change parent + position).
-      setItemParent(state.ctx.world, item, backpack.serial);
-      item.x = (Math.random() * 80) | 0;
-      item.y = (Math.random() * 80) | 0;
-      item.layer = 0;
-      // Broadcast removal from paperdoll + update container.
-      try {
-        for (const c of nearbyClients(state.ctx.world, state.mobile)) {
-          c.client.send(removeEntity(item.serial));
-        }
-        state.send(containerContents([item], { containerSerial: backpack.serial }));
-      } catch { /* ignore broadcast errors */ }
-      break;
-    }
-  }
+  if (r.remaining < count) return;
+  for (let i = 0; i < count; i++) unequip(state, r.readU8());
 }
 
 // ---------------------------------------------------------------------------

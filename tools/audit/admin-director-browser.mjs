@@ -13,7 +13,7 @@ import {createDialogStore} from '../../apps/server/src/systems/quests/dialog-sto
 import {unavailableObjectives} from '../../apps/scripts/src/quests/chain-loader.js';
 
 const dir=mkdtempSync(join(tmpdir(),'nodeuo-director-'));
-const out=resolve('artifacts/director');
+const out=resolve(process.argv[2]??'artifacts/director');
 mkdirSync(out,{recursive:true});
 const scriptsDir=join(dir,'src'),saveDir=join(dir,'saves');
 for(const group of ['config','world'])mkdirSync(join(scriptsDir,'data',group),{recursive:true});
@@ -21,6 +21,7 @@ mkdirSync(saveDir);
 for(const file of ['config/npcs.json','world/quest-chains.json']) {
   copyFileSync(join('apps/scripts/src/data',file),join(scriptsDir,'data',file));
 }
+const installed = readFileSync(join(scriptsDir,'data/config/npcs.json'),'utf8');
 const account={username:'director',accessLevel:'Admin',characters:[]};
 const accounts={accounts:new Map([['director',account]]),authenticate:(u,p)=>
   u==='director'&&p==='disposable'?{ok:true,account}:{ok:false}};
@@ -48,7 +49,7 @@ let browser;
 try{
   if(!server.listening)await new Promise(r=>server.once('listening',r));
   const base='http://127.0.0.1:'+server.address().port;
-  browser=await chromium.launch();
+  browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||(process.platform==='win32'?'msedge':undefined)});
   const page=await browser.newPage({viewport:{width:1480,height:940}});
   page.setDefaultTimeout(30000);
   const errors=[];
@@ -160,7 +161,9 @@ try{
   await page.fill('[data-npc=title]','the lighthouse keeper');
   await click('[data-save]');
   await page.waitForFunction(()=>document.querySelector('[data-status]').textContent.includes('Template saved'));
-  assert.equal(JSON.parse(readFileSync(join(scriptsDir,'data/config/npcs.json'),'utf8')).find(row=>row.definitionId==='innkeeper').title,'the lighthouse keeper');
+  assert.equal(readFileSync(join(scriptsDir,'data/config/npcs.json'),'utf8'),installed);
+  const localNpcs=JSON.parse(readFileSync(join(scriptsDir,'data/local/overrides/npcs.json'),'utf8'));
+  assert.equal(localNpcs.find(row=>row.definitionId==='innkeeper').title,'the lighthouse keeper');
   await capture('cast');
   await click('[data-tool=checks]');
   await page.waitForSelector('[data-traces] summary').catch(async error=>{
@@ -197,6 +200,7 @@ try{
     await page.goto(base+hotspot);
     await page.waitForFunction(()=>window.ed?.tiles?.length && !document.getElementById('loading'));
     assert.deepEqual(await page.evaluate(()=>[window.ed.facet,window.ed.cx,window.ed.cy]),[0,1504,1632]);
+    await click('#map-tabs [data-tab="area"]');
     await click('#landscape summary');
     await click('#landscape [data-pick]');
     const box=await page.locator('#cv').boundingBox();

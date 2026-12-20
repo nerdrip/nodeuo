@@ -1,7 +1,7 @@
 // TerMur content loader — reads scripts/data/world/termur-content.json and
 // registers each encounter pack via the server's termurContent engine.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -15,7 +15,7 @@ export default function register(api) {
     return () => {};
   }
   let list = [];
-  try { list = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+  try { list = readContentJSON(DATA); }
   catch (e) { api.log?.(`termur-content: ${e.message}`); return () => {}; }
   const ids = [];
   for (const p of list) {

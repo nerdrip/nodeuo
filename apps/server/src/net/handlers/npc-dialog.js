@@ -231,9 +231,16 @@ export function createNpcDialogController({ vendors, hasVendor }) {
           body: (dialogue?.portrait?.body ?? mob.body) | 0,
           definitionId: dialogue?.portrait?.body == null ? mob.definitionId ?? mob.kind : undefined,
           hue: (dialogue?.portrait?.hue ?? mob.hue) | 0,
-          equipment: equipmentFor(state.ctx.world, mob).slice(0, 32).map((item) => ({
-            itemId: item.itemId | 0, hue: item.hue | 0, layer: item.layer | 0,
-          })),
+          equipment: equipmentFor(state.ctx.world, mob).slice(0, 32).map((item) => {
+            const worn = state.ctx.world.items.get(item.serial);
+            return {
+              itemId: item.itemId | 0, hue: item.hue | 0, layer: item.layer | 0,
+              paperdollGumpId: worn?.paperdollGumpId,
+              paperdollMaleGumpId: worn?.paperdollMaleGumpId,
+              paperdollFemaleGumpId: worn?.paperdollFemaleGumpId,
+              originalsPaperdollItemId: worn?.originalsPaperdollItemId,
+            };
+          }),
         },
         dialogue: {
           nodeId: dialogue?.id ?? null,

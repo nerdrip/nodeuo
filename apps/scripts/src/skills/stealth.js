@@ -10,7 +10,7 @@
 // Failure: nothing changes; the player simply stays hidden until they
 // trigger another reveal source.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill as skillOf } from '../_rules.js';
 import { equipped } from '../_inventory.js';
 
 const SKILL_STEALTH = 48;
@@ -19,11 +19,6 @@ const SKILL_HIDING = 22;
 // "you could not hope to move quietly wearing this much armor" cliloc.
 // Medium leather/studded fits under the cap; chain/plate doesn't.
 const STEALTH_ARMOR_CAP = 42;
-
-function skillOf(mob, id) {
-  if (!mob?.skills) return 0;
-  return normalizeSkillValue(mob.skills[id] ?? mob.skills[String(id)] ?? 0);
-}
 
 /** Sum AR of every armor piece the player is currently wearing. Walks the
  *  reverse parent index (cheap O(slots)), falls back to a full items scan

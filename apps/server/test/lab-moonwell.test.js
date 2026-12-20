@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { center, prepareTown, zoneFor, zones } from '../src/lab/green-acres.js';
 import { nearestStation, stationForUse, stationNotes } from '../src/lab/field-guide.js';
 import { townRevision } from '../src/lab/moonwell-town.js';
+import { dressResident } from '../src/lab/ember-yard.js';
 import { HouseRegistry } from '../src/systems/housing/houses.js';
 import * as items from '../src/world/items.js';
 import { World } from '../src/world/world.js';
@@ -30,6 +31,19 @@ function fixture() {
 }
 
 describe('GM Land · Moonwell', () => {
+  it('keeps template aprons without adding another to the arms slot', () => {
+    const ctx = fixture();
+    const keeper = ctx.spawnFactory(ctx.world, 'innkeeper', { ...at(3, 2), spawnAs: 'vendor' });
+    const apron = ctx.world.createItem({ parent: keeper.serial, itemId: 0x153b, layer: 12, hue: 41 });
+    prepareTown(ctx, 'town', {});
+    const worn = () => [...items.childrenOf(ctx.world, keeper.serial)];
+    expect(worn().find(i => i.layer === 5)).toBeDefined();
+    expect(worn().some(i => i.layer === 19)).toBe(false);
+    dressResident(ctx.world, keeper, 0);
+    expect(worn().filter(i => i.layer === 12 || i.layer === 19)).toEqual([apron]);
+    expect(apron.hue).toBe(41);
+  });
+
   it('adds a usable night market once without overwriting an occupied guild stall', () => {
     const ctx = fixture();
     const site = at(-56,42);

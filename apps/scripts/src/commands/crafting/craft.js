@@ -15,7 +15,7 @@
 //                                qualifying skill
 //   [craft list smithing       — list recipes for the named skill
 
-import { normalizeSkillValue } from '../../_rules.js';
+import { effectiveSkill } from '../../_rules.js';
 import { itemBySerial, mobileBySerial } from '../../_entities.js';
 import { packItems } from '../../_inventory.js';
 import { createItem, destroyItemBySerial } from '../../_items.js';
@@ -197,8 +197,7 @@ function listRecipes(ctx, skillId, crafting) {
 
 function skillValue(mob, skillId) {
   if (!skillId) return 0;
-  const raw = mob?.skills?.[skillId] ?? mob?.skills?.[String(skillId)] ?? 0;
-  return normalizeSkillValue(raw);
+  return effectiveSkill(mob, skillId);
 }
 
 function recipeByArg(crafting, arg) {

@@ -7,7 +7,7 @@
 // itemId[]-shaped table (the engine consumes from the caster's
 // backpack by itemId match).
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -22,9 +22,9 @@ export default async function register(api) {
     return () => {};
   }
   let spells = {}; let tagMap = {};
-  try { spells = JSON.parse(fs.readFileSync(SPELLS_PATH,   'utf8')); }
+  try { spells = readContentJSON(SPELLS_PATH); }
   catch (e) { api.log?.(`reagents: ${e.message}`); return () => {}; }
-  try { tagMap = JSON.parse(fs.readFileSync(REAGENTS_PATH, 'utf8')); }
+  try { tagMap = readContentJSON(REAGENTS_PATH); }
   catch (e) { api.log?.(`reagents: ${e.message}`); }
 
   // Project `reagents` out of each spell row + resolve string tags →

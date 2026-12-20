@@ -10,7 +10,7 @@
 // whitelist so a tinker's investment in keeping a sword alive
 // survives restart.
 
-import { normalizeSkillValue } from '../../_rules.js';
+import { effectiveSkill } from '../../_rules.js';
 import { itemBySerial } from '../../_entities.js';
 
 const SKILL_TINKERING = 38;
@@ -51,8 +51,7 @@ export default function register(api) {
         // Pick the appropriate skill for the item category. Heuristic
         // by itemId range — full per-item registry is PHASE J part-2.
         const skillId = pickSkillFor(item);
-        const rawSkill = ctx.sender.skills?.[skillId] ?? ctx.sender.skills?.[String(skillId)] ?? 0;
-        const skill = normalizeSkillValue(rawSkill);
+        const skill = effectiveSkill(ctx.sender, skillId);
         if (skill < 30) {
           ctx.state.sendSystemMessage('You lack the skill to attempt this repair.');
           return;

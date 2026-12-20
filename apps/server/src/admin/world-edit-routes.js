@@ -6,10 +6,10 @@ import { tileDataTable } from '../world/movement.js';
 import { invalidateLosCache } from '../world/los.js';
 import { NodeUOFeature, NodeUOJsonKind } from '@uo/nodeuo-protocol';
 import { sendNodeUOFeature } from '../net/handlers/nodeuo-modern.js';
-import { parseSerial, safeJoin, validateServerGumpFile } from './route-helpers.js';
+import { parseSerial, safeJoin } from './route-helpers.js';
 
 export function registerWorldEditRoutes(routes, {
-  scriptsDir, saveDir, scriptRuntime, world, mapProvider, sharedCtx, queryInt, registerUndoableMutation,
+  store, scriptsDir, saveDir, scriptRuntime, world, mapProvider, sharedCtx, queryInt, registerUndoableMutation,
 }) {
   const DATA_ROOT = path.resolve(scriptsDir, 'data');
   const mapCellInBounds = (facet, x, y) => {
@@ -33,8 +33,9 @@ export function registerWorldEditRoutes(routes, {
     for (const name of fs.readdirSync(dir).sort()) {
       const full = path.join(dir, name);
       const rel  = prefix ? `${prefix}/${name}` : name;
-      const st   = fs.statSync(full);
+      const st   = fs.lstatSync(full);
       if (st.isDirectory()) {
+        if (!prefix && name === 'local') continue;
         out.push(..._walkData(full, rel));
       } else if (st.isFile() && (name.endsWith('.json') || name.endsWith('.js'))) {
         out.push({ rel, size: st.size, mtime: st.mtime.toISOString() });
@@ -57,58 +58,36 @@ export function registerWorldEditRoutes(routes, {
       try {
         const full = _confineToData(rel);
         if (!fs.existsSync(full)) return { error: 'not found' };
-        return { rel, content: fs.readFileSync(full, 'utf8') };
+        if (!/\.json$/i.test(rel)) {
+          if (!/\.js$/i.test(rel)) return {error:'Unsupported data file.'};
+          return {rel,readOnly:true,content:fs.readFileSync(full,'utf8')};
+        }
+        const {data,revision,mtime,readOnly,layerError} = store.openFile(rel);
+        if (layerError) return {error:'Use Content Studio to review conflicting local changes: '+layerError};
+        return {rel,readOnly,content:JSON.stringify(data,null,2),revision,mtime};
       } catch (e) { return { error: e.message }; }
     },
   });
 
   routes.push({
     method: 'POST', path: '/api/data/file',
-    run: async ({ body }) => {
+    run: async ({ body,session }) => {
       const rel = String(body?.rel || '').trim();
       const content = body?.content;
       if (!rel) return { error: 'body.rel required' };
       if (typeof content !== 'string') return { error: 'body.content (string) required' };
       try {
-        const full = _confineToData(rel);
-        // JSON files: validate before writing — refusing a save with a
-        // bad payload protects the live world from a typo that would
-        // break the loader on next reload.
-        if (/\.json$/i.test(rel)) {
-          let data;
-          try { data = JSON.parse(content); }
-          catch (e) { return { error: `invalid JSON: ${e.message}` }; }
-          const validation = validateServerGumpFile(path.relative(DATA_ROOT, full), data);
-          if (validation && !validation.ok) return { error: validation.errors[0], errors: validation.errors, phase: 'validate' };
-        }
-        fs.mkdirSync(path.dirname(full), { recursive: true });
-        fs.writeFileSync(full, content);
-        // Auto-reload all scripts when body.reload is true. The
-        // hot-watch in scriptRuntime ONLY fires on .js files (file
-        // watcher), so JSON edits need an explicit kick.
-        let reloaded = null;
-        if (body?.reload && scriptRuntime?.load) {
-          const t0 = Date.now();
-          await scriptRuntime.load({ reason: `admin-data:${rel}`, emitEvent: true });
-          reloaded = { ms: Date.now() - t0, loaded: scriptRuntime.loaded?.length ?? 0 };
-        }
-        return { ok: true, bytes: content.length, reloaded };
-      } catch (e) { return { error: e.message }; }
+        let data;
+        try { data = JSON.parse(content); }
+        catch (e) { return {error:'invalid JSON: '+e.message}; }
+        return await store.saveFile(rel,data,body,session);
+      } catch (e) { return {error:e.message}; }
     },
   });
 
   routes.push({
-    method: 'DELETE', path: '/api/data/file',
-    run: async ({ query }) => {
-      const rel = String(query.get('rel') ?? '').trim();
-      if (!rel) return { error: 'rel param required' };
-      try {
-        const full = _confineToData(rel);
-        if (!fs.existsSync(full)) return { error: 'not found' };
-        fs.unlinkSync(full);
-        return { ok: true };
-      } catch (e) { return { error: e.message }; }
-    },
+    method:'DELETE', path:'/api/data/file',
+    run: () => ({error:'Installed files are read-only. Remove a local entry or restore the catalogue in Content Studio.'}),
   });
 
   // ---- World locations list (used by admin Iso editor "Go to…" picker) --
@@ -161,7 +140,10 @@ export function registerWorldEditRoutes(routes, {
           tiles[dy * w + dx] = t ? [t.tileId, t.z] : [0, 0];
         }
       }
-      return { facet, x: x0, y: y0, w, h, tiles, edits: mapProvider.editCount() };
+      const meta = mapProvider.metaFor?.(facet);
+      const bounds = meta?.blocksWide && meta?.blocksTall
+        ? { width:meta.blocksWide*8, height:meta.blocksTall*8 } : undefined;
+      return { facet, x: x0, y: y0, w, h, tiles, bounds, edits: mapProvider.editCount() };
     },
   });
 

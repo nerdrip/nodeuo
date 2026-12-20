@@ -11,10 +11,35 @@ export const raw = (width, height) => ({ raw: { width, height, channels: 4 } });
 export const canvas = (width, height) => ({ width, height, data: Buffer.alloc(width * height * 4) });
 export const png = ({ width, height, data }) => sharp(data, raw(width, height)).png().toBuffer();
 
+// On the white-backed originals, background removal also keyed out the
+// polished metal. Register only the opaque inlays from the matching colour
+// separation. The face opening, crown, gaps and outer contours retain alpha.
+const reflections = {
+  gear: [[101, 55, 119, 76], [101, 97, 128, 117], [352, 49, 389, 233],
+    [364, 350, 396, 385], [119, 616, 135, 713], [326, 570, 351, 594]],
+  garments: [[358, 60, 386, 83], [406, 85, 439, 123], [479, 59, 494, 72],
+    [102, 685, 112, 701], [162, 670, 174, 700], [97, 730, 107, 758], [172, 730, 183, 753]],
+  details: [[128, 359, 146, 372]],
+};
+
+async function registerHighlights(name, image) {
+  const { data: color, info } = await sharp(resolve(folder, name + '-color.jpg')).ensureAlpha().raw()
+    .toBuffer({ resolveWithObject: true });
+  assert(info.width === image.width && info.height === image.height, 'Mismatched colour separation ' + name);
+  for (const [left, top, right, bottom] of reflections[name]) {
+    for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
+      const i = 4 * (y * image.width + x);
+      if (image.data[i + 3] < 240) color.copy(image.data, i, i, i + 4);
+    }
+  }
+}
+
 export async function sheet(name) {
   if (!sheets.has(name)) {
     const { data, info } = await sharp(resolve(folder, name + '.png')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-    sheets.set(name, { data, width: info.width, height: info.height });
+    const image = { data, width: info.width, height: info.height };
+    if (reflections[name]) await registerHighlights(name, image);
+    sheets.set(name, image);
   }
   return sheets.get(name);
 }
@@ -45,22 +70,52 @@ export function clip(image, [left, top, right, bottom], threshold = 64) {
 
 const rows = [
   ['heads', ['hairShort', 'hairPart', 'hairBob', 'hairSpike', 'hairWaves', 'hairPony', 'hairBraid', 'hairBuns',
-    'hairCurls', 'hairKnot', 'horns', 'beard'], [0, 383, 741, 1082, 1448], [0, 325, 728, 1086]],
+    'hairCurls', 'hairKnot', 'horns', 'beard'], [0, 316, 586, 866, 1152], [0, 260, 584, 864]],
   ['garments', ['leather', 'plate', 'tabard', 'shirt', 'cape', 'robe', 'apron', 'skirt',
-    'plateLegs', 'leatherLegs', 'blouse', 'coat'], [0, 392, 718, 1076, 1448], [0, 309, 703, 1086]],
+    'plateLegs', 'leatherLegs', 'blouse', 'coat'], [0, 292, 568, 867, 1152], [0, 286, 579, 864]],
   ['gear', ['helm', 'fullHelm', 'wizard', 'hat', 'book', 'shield', 'boots', 'shoes',
-    'sword', 'axe', 'bow', 'staff', 'gloves', 'belt', 'bandana', 'crown'], [0, 313, 627, 939, 1254], [0, 316, 623, 949, 1254]],
+    'sword', 'axe', 'bow', 'staff', 'gloves', 'belt', 'bandana', 'crown'], [0, 249, 510, 768, 1024], [0, 261, 507, 777, 1024]],
   ['details', ['wings', 'folded', 'ears', 'hornPair', 'ring', 'bracelet', 'neck', 'earring', 'hammer', 'spear', 'torch', 'sash'],
-    [0, 367, 710, 1083, 1448], [0, 360, 691, 1086]],
+    [0, 309, 561, 863, 1152], [0, 287, 548, 864]],
+  ['attire', ['dress', 'shortDress', 'halfApron', 'quiver', 'cap', 'hood', 'leatherCap', 'glasses',
+    'moustache', 'goatee', 'longBeard', 'jawHorns', 'sandalsPair', 'linenTunic', 'sleevePair', 'pouchBelt'],
+    [0, 313, 627, 940, 1254], [0, 316, 627, 930, 1254]],
+  ['armory', ['shortBlade', 'crossbow', 'lantern', 'candle', 'kiteShield', 'buckler', 'wand', 'fishingRod',
+    'pickaxe', 'mace', 'katana', 'scimitar', 'halberd', 'longBow', 'club', 'orb'],
+    [0, 313, 627, 940, 1254], [0, 313, 627, 932, 1254]],
 ];
 
-const extra = {
-  hairBraid: [741, 325, 1082, 754], horns: [738, 754, 1082, 1086],
-  hairBuns: [1082, 325, 1448, 705], hairKnot: [389, 727, 724, 1086],
-  robe: [392, 309, 718, 703], apron: [748, 311, 1076, 703],
-  coat: [1090, 703, 1448, 1086], shirt: [1090, 0, 1448, 310],
-};
+// The end of the braid is below its neighbours. A shared cut would put
+// the tassel on the horns in the next row.
+const extra = { hairBraid: [586, 260, 866, 601], horns: [586, 601, 866, 864] };
 const alias = { tunic: 'tabard', sandals: 'shoes', dagger: 'sword', sleeves: 'bracelet' };
+
+const facingNames = [
+  'hairShort', 'hairPart', 'hairBob', 'hairSpike', 'hairWaves', 'hairPony', 'hairBraid', 'hairBuns',
+  'hairCurls', 'hairKnot', 'horns', 'helm', 'fullHelm', 'hat', 'wizard', 'bandana',
+];
+const outerwear = ['leather', 'plate', 'tunic', 'tabard', 'robe', 'coat', 'apron', 'skirt'];
+const attireAngles = {
+  dress: [0, 2], shortDress: [1, 3], cap: [4, 8], leatherCap: [5, 9], hood: [6, 10], quiver: [7, 11],
+  goatee: [12], longBeard: [13], moustache: [14], beard: [15],
+};
+
+export async function facingPiece(name, d) {
+  const torso = outerwear.indexOf(name);
+  const extra = attireAngles[name]?.[d === 2 ? 0 : 1];
+  const index = extra ?? (torso < 0 ? facingNames.indexOf(name) : torso + (d === 2 ? 0 : 8));
+  if (d < 2 || index < 0) return piece(name);
+  const file = extra != null ? 'attire-facing' : torso >= 0 ? 'outer-facing' : d === 2 ? 'head-profile' : 'head-back';
+  const key = file + '/' + index;
+  if (!cuts.has(key)) {
+    const xs = [0, 315, 626, 944, 1254];
+    const ys = extra != null ? [0, 317, 622, 930, 1254]
+      : torso >= 0 ? [0, 311, 633, 933, 1254] : [0, 299, 637, 933, 1254];
+    const x = index % 4, y = Math.floor(index / 4);
+    cuts.set(key, clip(await sheet(file), [xs[x], ys[y], xs[x + 1], ys[y + 1]], 96));
+  }
+  return cuts.get(key);
+}
 
 export async function piece(key) {
   const name = alias[key] ?? key;

@@ -6,7 +6,7 @@
 // gets the visual book; for now the chat command is the canonical
 // interface.
 
-import { normalizeSkillValue } from '../../_rules.js';
+import { effectiveSkill } from '../../_rules.js';
 import { packItems } from '../../_inventory.js';
 import { moveMobile } from '../../_movement.js';
 import { nearbyClients } from '../../_spatial.js';
@@ -132,9 +132,7 @@ export default function register(api) {
           const isStaff = sender.client?.account?.accessLevel === 'GM'
                        || sender.client?.account?.accessLevel === 'Admin';
           if (!isStaff) {
-            const sk = normalizeSkillValue(
-              sender.skills?.[SKILL.id] ?? sender.skills?.[String(SKILL.id)] ?? 0,
-            );
+            const sk = effectiveSkill(sender, SKILL.id);
             if (sk < SKILL.min) {
               ctx.state.sendSystemMessage(
                 `You need ${SKILL.min.toFixed(1)} ${SKILL.id === 52 ? 'Chivalry' : 'Magery'}.`,

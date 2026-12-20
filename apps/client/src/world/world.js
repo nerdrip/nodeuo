@@ -35,8 +35,9 @@ import { BODY_GARGOYLE_FEMALE, BODY_GARGOYLE_MALE, DEAD_BODIES, isDeadBody } fro
 export { DEAD_BODIES };
 
 const EQUIPMENT_PRESENTATION_KEYS = Object.freeze([
-  'definitionId', 'artId', 'paperdollGumpId',
+  'definitionId', 'artId', 'equipLayer', 'paperdollGumpId',
   'paperdollMaleGumpId', 'paperdollFemaleGumpId',
+  'classicAnimationId', 'originalsAnimationItemId', 'originalsPaperdollItemId',
 ]);
 
 function copyEquipmentPresentation(target, source) {
@@ -545,6 +546,9 @@ export class World {
       if (!serial || layer <= 0 || next.has(layer)) { ignored++; continue; }
       const entry = { ...row, serial, layer, itemId: row.itemId | 0, artId: row.itemId | 0, hue: row.hue | 0 };
       copyEquipmentPresentation(entry, this.items.get(serial));
+      // Legacy 0x78 borrows the top bit for its hue marker. Keep the
+      // authoritative graphic already supplied by a modern appearance.
+      if (entry.artId > 0x7fff && (entry.artId & 0x7fff) === entry.itemId) entry.itemId = entry.artId;
       next.set(layer, entry);
     }
     this.batchSpatialMutations(() => {

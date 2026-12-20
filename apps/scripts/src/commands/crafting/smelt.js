@@ -7,7 +7,7 @@
 // of any forge static (item id range 0x1985..0x199A) and run [smelt
 // to convert all ore in your pack.
 
-import { normalizeSkillValue } from '../../_rules.js';
+import { effectiveSkill } from '../../_rules.js';
 import { packItems } from '../../_inventory.js';
 import { allItems } from '../../_spatial.js';
 import { destroyItemBySerial } from '../../_items.js';
@@ -48,9 +48,7 @@ export default function register(api) {
         ctx.state.sendSystemMessage('You must be within two paces of a forge.');
         return;
       }
-      const skill = normalizeSkillValue(
-        sender.skills?.[SKILL_MINING] ?? sender.skills?.[String(SKILL_MINING)] ?? 0,
-      );
+      const skill = effectiveSkill(sender, SKILL_MINING);
       const successChance = Math.min(0.95, Math.max(0.30, skill / 100));
       let totalConverted = 0;
       let totalLost = 0;

@@ -15,17 +15,12 @@
 // systems/skill-masteries.js + commands/cast.js can map 1:1.
 
 import { registerSpecialMove, getSpecialMove, invokeMove as _invokeSpecialMove } from './special-moves.js';
-import { normalizeSkillValue } from '../combat-formulas.js';
+import { effectiveSkill as skillValue } from '../combat-formulas.js';
 import { registerSummon } from './pets/summon-expire.js';
 import { applyPoison, forceCure } from '../poison.js';
 import { apply as applyStatusEffect, remove as removeStatusEffect } from '../status-effects.js';
 
 const MASTERY_PREFIX = 'mastery:';
-
-function skillValue(mob, id) {
-  const raw = mob?.skills?.[id] ?? mob?.skills?.[String(id)] ?? 0;
-  return normalizeSkillValue(raw);
-}
 
 /**
  * @typedef {Object} MasterySpec

@@ -16,14 +16,17 @@ import { World } from '../../apps/server/src/world/world.js';
 const saveDir = mkdtempSync(join(tmpdir(), 'nodeuo-admin-e2e-'));
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const account = { username: 'admin', accessLevel: 'Admin', banned: false, characters: [] };
+const helper = { username: 'helper', accessLevel: 'Counselor', banned: false, characters: [] };
 const accounts = {
-  accounts: new Map([['admin', account]]),
-  authenticate: (username, password) => username === 'admin' && password === 'audit-secret'
-    ? { ok: true, account }
+  accounts: new Map([['admin', account], ['helper', helper]]),
+  authenticate: (username, password) => accounts.accounts.has(username) && password === 'audit-secret'
+    ? { ok: true, account: accounts.accounts.get(username) }
     : { ok: false, reason: 'bad credentials' },
 };
 const world = new World();
-world.createMobile({ name: 'browser-audit-admin', x: 1495, y: 1625, map: 1 });
+const banker = world.createMobile({ name: 'browser-audit-admin', x: 1495, y: 1625, map: 1 });
+banker.definitionId = banker.vendorKind = 'banker';
+const robe = world.createItem({ definitionId: 'robe', itemId: 0x1f03, name: 'Audit robe', x: 1495, y: 1625, z: 0, map: 1 });
 const scriptsDir = join(ROOT, 'apps/scripts/src');
 const platformOperations = new PlatformOperations({ saveDir, scriptsDir });
 const contentDependencies = new ContentDependencyGraph({ scriptsDir, assetsDir: join(ROOT, 'apps/client/public') });
@@ -75,12 +78,18 @@ const server = startAdminServer({
 });
 if (!server.listening) await new Promise((ok) => server.once('listening', ok));
 const base = `http://127.0.0.1:${server.address().port}`;
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || undefined, headless: true });
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
 const page = await context.newPage();
 const pageErrors = [];
 const consoleErrors = [];
 const serverErrors = [];
+const getRequests = [];
+let fittingRoomRequests = 0;
+page.on('request', request => {
+  if (new URL(request.url()).pathname === '/dressing-room') fittingRoomRequests++;
+  if (request.method() === 'GET') getRequests.push(new URL(request.url()).pathname);
+});
 page.on('pageerror', (error) => pageErrors.push(String(error)));
 page.on('console', (message) => {
   if (message.type() !== 'error') return;
@@ -137,16 +146,77 @@ try {
   assert.deepEqual(telemetry, { stale: 'Stale', retained: true, live: 'Live', after: '13', header: '13' });
   await page.setViewportSize({ width: 360, height: 760 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'dashboard overflows a narrow viewport');
-  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.click('#admin-command-search');
+  const search = page.locator('.admin-palette input');
+  assert.equal(await page.locator('.admin-palette-item', { hasText: 'Open: Content Studio' }).count(), 1);
+  await search.fill('wardrobe');
+  assert.equal(await page.locator('.admin-palette-item.active').getAttribute('data-command'), 'tab:dressingroom');
+  assert.equal(fittingRoomRequests, 0, 'looking for the fitting room loaded it before selection');
+  await search.fill('create world');
+  assert.equal(await page.locator('.admin-palette-item.active').getAttribute('data-command'), 'tab:world');
+  await search.press('Escape');
+  await page.waitForSelector('dialog.admin-palette', { state: 'detached' });
+  await page.click('[data-tab="accounts"]');
+  await page.locator('#accounts-table button', { hasText: 'edit' }).first().click();
+  await page.waitForSelector('#account-level');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Cancel');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#account-level', { state:'detached' });
+  assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'edit');
+  await page.locator('#accounts-table button', { hasText: 'edit' }).first().click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'accounts overflow');
+  await page.click('[data-tab="dashboard"]');
   await page.click('[data-tab="characters"]');
   await page.click('.kindbtn[data-kind="all"]');
+  await page.waitForSelector('#mobiles-table [role=cell]');
+  await page.click('#admin-view-settings');
+  await page.locator('[data-column="2"]').uncheck();
+  assert.equal(await page.locator('#mobiles-table [role=columnheader]:visible').count(), 6);
+  const cells = page.locator('#mobiles-table [role=rowgroup] [role=row]').first();
+  assert.equal(await cells.locator('[role=cell]:not([hidden])').count(), 6);
+  assert.equal(await cells.locator('[role=cell]').nth(2).isVisible(), false);
+  await page.click('[data-reset]');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'characters overflow');
   await page.locator('#mobiles-table button', { hasText: 'follow' }).first().click();
   await page.waitForSelector('#live-follow h3');
   assert.match(await page.locator('#live-follow').innerText(), /1495,1625/);
   await page.click('#stop-follow');
   assert.equal(await page.locator('#live-follow').innerText(), '');
+  const checkLink = async (selector, id, type) => {
+    const url = await page.locator(selector).getAttribute('href');
+    assert.ok(url.startsWith('/' + type + '-studio?'));
+    const studio = await context.newPage();
+    studio.on('pageerror', error => pageErrors.push(String(error)));
+    await studio.goto(base + url);
+    await studio.waitForSelector('#results .item[aria-current=true]');
+    assert.equal(await studio.locator('#results .item[aria-current=true]').getAttribute('title'), id);
+    await studio.goto(base + '/' + type + '-studio?id=missing-audit-definition');
+    await studio.waitForSelector('#results .item');
+    assert.equal(await studio.locator('#results .item[aria-current=true]').count(), 0);
+    assert.equal(await studio.locator('#save').isDisabled(), true);
+    assert.match(await studio.locator('#title').innerText(), /missing-audit-definition/);
+    await studio.locator('#results .item').first().click();
+    assert.equal(await studio.locator('#results .item[aria-current=true]').count(), 1);
+    assert.equal(await studio.locator('.editor').evaluate(el => el.inert), false);
+    await studio.close();
+  };
+  await checkLink('#mob-detail .definition-link','banker','npc');
+  await page.uncheck('#character-item-owned');
+  await page.fill('#character-item-filter','Audit robe');
+  await page.press('#character-item-filter','Enter');
+  await page.locator('#character-item-results button', { hasText: 'Inspect' }).click();
+  await checkLink('#modal-host .definition-link','robe','item');
+  page.once('dialog', dialog => dialog.accept('461'));
+  await page.locator('#modal-host button', { hasText: /hue/ }).click();
+  await page.waitForFunction(() => document.querySelector('.item-inspection')?.textContent.includes('0x1f03 / 461'));
+  assert.equal(robe.hue, 461);
+  assert.equal(await page.locator('#mob-detail').getAttribute('data-serial'), String(banker.serial));
+  await page.locator('#modal-actions button').click();
   await page.goBack();
   await page.waitForSelector('#shard-overview');
+  await page.setViewportSize({ width: 1600, height: 1000 });
   await page.keyboard.press('Control+K');
   await page.waitForSelector('.admin-palette[role="dialog"] input[aria-label]');
   await page.keyboard.press('Escape');
@@ -236,25 +306,154 @@ try {
   assert.equal(runtimePrimitives.mutation.conflicts.length, 1);
   assert.equal(runtimePrimitives.mutation.conflicts[0].payload.token, '[REDACTED]');
   assert.ok(runtimePrimitives.diagnosticShape.includes('broker') && runtimePrimitives.diagnosticShape.includes('longTasks'));
-  const internalTabs = ['dashboard', 'accounts', 'characters',
+  const internalTabs = ['dashboard', 'accounts', 'characters', 'world',
     'ai-graphs', 'simulators', 'platform', 'operations', 'logs'];
-  for (const removed of ['items', 'scripts', 'data', 'data-editor', 'world-design', 'animations', 'world', 'spawners', 'game-systems']) {
+  for (const removed of ['items', 'scripts', 'data', 'data-editor', 'world-design', 'animations', 'spawners', 'game-systems']) {
     assert.equal(await page.locator(`[data-tab="${removed}"]`).count(), 0, `legacy duplicate tab ${removed} is visible`);
   }
   for (const tab of internalTabs) {
+    const requestStart = getRequests.length;
     await page.click(`[data-tab="${tab}"]`);
     await page.waitForTimeout(125);
     assert.ok((await page.locator('#main').innerText()).trim().length > 0, `admin tab ${tab} rendered empty`);
     if (tab === 'operations') {
       for (const id of ['ops-runtime','ops-network','ops-ai','ops-intelligence','ops-storage','ops-alerts','ops-health','ops-backups','ops-migrations','ops-flags','ops-nodeuo-delivery','ops-nodeuo-theme','ops-tests','ops-budgets'])
         assert.equal(await page.locator(`#${id}`).count(), 1, `operations section ${id} missing`);
+      const opsRequests = start => getRequests.slice(start).filter(path =>
+        path.startsWith('/api/') && !['/api/auth/me','/api/world/stats'].includes(path));
+      await page.waitForSelector('#ops-panel-runtime[data-updated]');
+      if (process.env.ADMIN_AUDIT_DIR) await page.screenshot({path:join(process.env.ADMIN_AUDIT_DIR,'operations.png')});
+      assert.deepEqual(opsRequests(requestStart).sort(), ['/api/operations/overview','/api/operations/replay'],
+        'opening Operations started scans for unrelated sections');
+      const panels = await page.locator('[data-ops-tab]').evaluateAll(nodes => nodes.map(node => node.dataset.opsTab));
+      assert.equal(panels.length, 10);
+      for (const panel of panels) {
+        await page.click(`[data-ops-tab="${panel}"]`);
+        await page.waitForSelector(`#ops-panel-${panel}:not([data-loading])`);
+        assert.match(await page.locator('#ops-status').innerText(), /^Updated /, panel);
+        assert.equal(await page.locator('[data-ops-panel]:visible').count(), 1);
+        await auditAccessibility('operations:' + panel);
+        for (const width of [768,375]) {
+          await page.setViewportSize({ width, height: 800 });
+          assert.equal(await page.isVisible('#ops-navigation'), width > 760);
+          assert.equal(await page.isVisible('#ops-select'), width <= 760);
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            `Operations ${panel} overflows at ${width}px`);
+          if (width === 375 && panel === 'runtime' && process.env.ADMIN_AUDIT_DIR)
+            await page.screenshot({path:join(process.env.ADMIN_AUDIT_DIR,'operations-phone.png')});
+        }
+        await page.setViewportSize({ width: 1600, height: 1000 });
+      }
+      const filterStart = getRequests.length;
+      await page.fill('#ops-audit-filter','test-audit');
+      await page.press('#ops-audit-filter','Enter');
+      await page.waitForSelector('#ops-panel-audit:not([data-loading])');
+      assert.deepEqual(opsRequests(filterStart), ['/api/operations/audit'], 'audit filter refreshed unrelated panels');
+      await page.click('[data-ops-tab="settings"]');
+      await page.fill('#ops-nodeuo-transport', 'https://example.invalid');
+      await page.click('[data-ops-tab="runtime"]');
+      await page.click('[data-ops-tab="settings"]');
+      assert.equal(await page.inputValue('#ops-nodeuo-transport'), 'https://example.invalid');
+      page.once('dialog', dialog => dialog.dismiss());
+      await page.click('[data-tab="dashboard"]');
+      assert.equal(await page.inputValue('#ops-nodeuo-transport'), 'https://example.invalid');
+      page.once('dialog', dialog => dialog.accept());
+      await page.click('#ops-refresh');
+      await page.waitForSelector('#ops-panel-settings:not([data-loading])');
+      assert.notEqual(await page.inputValue('#ops-nodeuo-transport'), 'https://example.invalid');
+      await page.setViewportSize({ width: 375, height: 800 });
+      await page.selectOption('#ops-select','runtime');
+      await page.waitForSelector('#ops-panel-runtime');
+      await page.setViewportSize({ width: 1600, height: 1000 });
+    }
+    if (tab === 'logs') {
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      const hiddenStart = getRequests.length;
+      await page.waitForTimeout(2100);
+      assert.equal(getRequests.slice(hiddenStart).includes('/api/logs'), false, 'hidden log viewer is still polling');
+      const resumed = page.waitForRequest(request => request.url().includes('/api/logs?'));
+      await page.evaluate(() => {
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await resumed;
     }
     if (tab === 'platform') {
       for (const id of ['pf-cases', 'pf-preview-resources', 'pf-approvals', 'pf-contracts', 'pf-live-events', 'pf-incidents'])
         assert.equal(await page.locator(`#${id}`).count(), 1, `platform section ${id} missing`);
     }
     await auditAccessibility(`admin:${tab}`);
+    if (['operations','simulators'].includes(tab)) {
+      for (const width of [768,375]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.waitForFunction(() => {
+          const button = document.querySelector('#tabs [aria-current="page"]');
+          const bounds = button.getBoundingClientRect();
+          return bounds.left >= 0 && bounds.right <= innerWidth;
+        });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${tab} overflows at ${width}px`);
+      }
+      await page.setViewportSize({ width: 1600, height: 1000 });
+    }
   }
+  await page.click('[data-tab="atelier"]');
+  await page.waitForSelector('#atelier a[href="/#gmland"]');
+  assert.ok(await page.locator('#atelier [data-do="preview"]').isDisabled(), 'stopped lab cannot preview');
+  const title = page.locator('#atelier [data-k="title"]');
+  await title.fill('Unsaved village');
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.click('[data-tab="dashboard"]');
+  assert.equal(await title.inputValue(), 'Unsaved village', 'cancelling navigation lost the draft');
+  page.once('dialog', dialog => dialog.accept());
+  await page.click('[data-tab="dashboard"]');
+  await page.waitForSelector('#shard-overview');
+  // Exercise raw JSON saves with a fake response. No write can reach
+  // scripts/data, including when a read-only document gets Ctrl+S.
+  await page.evaluate(() => {
+    const fetch = window.fetch;
+    window.__rawTest = { fetch, writes: [] };
+    window.fetch = async (url, opts) => {
+      if (url === '/api/data/files') return Response.json({ root: 'isolated',
+        files: ['config/first.json','world/second.json','world/library.json'].map(rel => ({ rel, size: 2 })) });
+      if (url === '/api/data/file') {
+        window.__rawTest.writes.push(JSON.parse(opts.body));
+        return Response.json({ ok: true, bytes: 3, revision: 'r2', mtime: 2 });
+      }
+      if (url.startsWith('/api/data/file?')) {
+        if (url.includes('first')) await new Promise(resolve => setTimeout(resolve, 200));
+        return Response.json({ content: url.includes('first') ? '[1]' : '[2]',
+          revision: 'r1', mtime: 1, readOnly: url.includes('library') });
+      }
+      return fetch(url, opts);
+    };
+    return globalThis.activate('data');
+  });
+  await page.evaluate(() => {
+    document.querySelector('[data-rel="config/first.json"]').click();
+    document.querySelector('[data-rel="world/second.json"]').click();
+  });
+  await page.waitForTimeout(270);
+  assert.equal(await page.inputValue('#d-editor'), '[2]');
+  await page.fill('#d-editor', '[3]');
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.click('[data-tab="dashboard"]');
+  assert.equal(await page.inputValue('#d-editor'), '[3]');
+  for (const value of ['[3]','[4]']) {
+    await page.fill('#d-editor', value);
+    await page.keyboard.press('Control+s');
+    await page.waitForSelector('#d-editor:not([readonly])');
+  }
+  await page.click('[data-rel="world/library.json"]');
+  await page.waitForSelector('#d-editor[readonly]');
+  await page.press('#d-editor','Control+s');
+  assert.deepEqual(await page.evaluate(() => {
+    window.fetch = window.__rawTest.fetch;
+    return window.__rawTest.writes.map(row => [row.rel, row.expectedRevision, row.content]);
+  }), [['world/second.json','r1','[3]'], ['world/second.json','r2','[4]']]);
+  await page.click('[data-tab="dashboard"]');
   // Old #spawners bookmarks intentionally remain compatible even though the
   // duplicate navigation tab moved into Content Studio. Mutations must refresh
   // this hidden compatibility surface directly instead of clicking a button
@@ -277,6 +476,11 @@ try {
   assert.equal(spawnerGroups.get('browser-audit-town')?.enabled, false,
     'legacy spawner workbench did not persist and refresh a bulk mutation');
   await auditAccessibility('admin:legacy-spawners');
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.evaluate(() => globalThis.activate('world-design'));
+  await page.waitForSelector('#wd-r-priority');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'region fields overflow');
+  await page.setViewportSize({ width: 1600, height: 1000 });
   await Promise.all([
     page.waitForURL(`${base}/docs`),
     page.click('[data-tab="docs"]'),
@@ -310,6 +514,15 @@ try {
   await page.waitForSelector('[data-domain="items"]');
   assert.equal(await page.locator('a[href="/"]', { hasText: 'Admin' }).count(), 1, 'studio return-to-admin link missing');
   assert.equal(await page.locator('#work-tabs, .recent-chips').count(), 0, 'recent/open record chip bar returned');
+  for (const width of [768,375]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.ok(await page.evaluate(() =>
+      ['.studio-top','.studio-shell','#editor','#save','#records'].every(selector => {
+        const rect = document.querySelector(selector).getBoundingClientRect();
+        return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth + 1;
+      })), `Content Studio controls outside viewport at ${width}px`);
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('nav#tabs');
 
@@ -332,6 +545,16 @@ try {
       assert.ok(await frame.locator('#multi-preview .multi-tile').count(), 'multi visual preview rendered no components');
       assert.equal(await frame.locator('#save-multi').count(), 1, 'safe custom multi editor is missing');
       assert.ok(await frame.locator('.multi-components .multi-component').count(), 'multi component editor rendered no rows');
+      await frame.locator('body').evaluate(() => {
+        window.confirmation = window.confirmAssetChange();
+      });
+      await frame.locator('#asset-auth input[type="password"]').fill('cancelled');
+      await frame.locator('#asset-auth button[value="cancel"]').click();
+      assert.equal(await frame.locator('body').evaluate(() => window.confirmation), '');
+      assert.equal(await frame.locator('#asset-auth input').inputValue(), '');
+      await frame.locator('body').evaluate(() => window.showValidationReport({ok:true,ms:1,checks:[]}));
+      await frame.locator('#asset-report button').click();
+      assert.ok(await frame.locator('.multi-components .multi-component').count(), 'validation report replaced the draft');
       await frame.locator('[data-kind="animation"]').click();
       await frame.locator('#animation-preview').waitFor({ state: 'visible', timeout: 12_000 });
       await frame.locator('#animation-frame[src]').waitFor({ state: 'attached', timeout: 12_000 });
@@ -402,6 +625,11 @@ try {
   await page.evaluate(() => { window.fetch = window.__adminE2EFetch; });
   await page.click('[data-embedded-retry]');
   await page.frameLocator('#main iframe').locator('#file-tree').waitFor({ state: 'attached', timeout: 12_000 });
+  await page.setViewportSize({ width: 375, height: 800 });
+  assert.ok(await page.frameLocator('#main iframe').locator('#btn-save').evaluate(button =>
+    document.documentElement.scrollWidth <= innerWidth && button.getBoundingClientRect().right <= innerWidth),
+    'data editor save button is off screen');
+  await page.setViewportSize({ width: 1600, height: 1000 });
   await page.evaluate(() => {
     window.__adminE2EFetch = window.fetch;
     window.fetch = (input, init) => {
@@ -412,6 +640,7 @@ try {
   });
   await page.locator('[data-embedded-offline]').waitFor({ state: 'visible', timeout: 10_000 });
   assert.match(await page.locator('[data-embedded-offline]').innerText(), /stopped while this editor was open/i);
+  assert.equal(await page.frameLocator('#main iframe').locator('#file-tree').count(), 1, 'a brief outage deleted a live editor');
   await page.evaluate(() => { window.fetch = window.__adminE2EFetch; });
   await page.goto(`${base}/studio?domain=items`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-domain="items"]');
@@ -745,6 +974,28 @@ try {
   await page.waitForTimeout(100);
   const tabletOverflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   assert.ok(tabletOverflow <= 2, `iso editor tablet overflow ${tabletOverflow}px`);
+  const limited = await browser.newContext({ viewport: { width: 375, height: 800 } });
+  const viewer = await limited.newPage();
+  const requests = [];
+  viewer.on('request', request => requests.push(new URL(request.url()).pathname));
+  viewer.on('pageerror', error => pageErrors.push(String(error)));
+  const login = await viewer.request.post(base + '/api/auth/login', { data: { username: 'helper', password: 'audit-secret' } });
+  assert.ok(login.ok());
+  await viewer.goto(base + '/#npcstudio');
+  await viewer.waitForSelector('#shard-overview');
+  assert.equal(requests.includes('/npc-studio'), false, 'restricted bookmark fetched an inaccessible editor');
+  assert.equal(await viewer.locator('[data-tab=npcstudio]').isVisible(), false);
+  await viewer.click('#admin-command-search');
+  assert.equal(await viewer.locator('[data-command="tab:npcstudio"]').count(), 0);
+  await viewer.keyboard.press('Escape');
+  await viewer.click('[data-tab=characters]');
+  await viewer.click('[data-kind=all]');
+  await viewer.waitForSelector('#mobiles-table [role=cell]');
+  assert.equal(await viewer.locator('#mobiles-table button[onclick^=tpMyselfHere]:visible').count(), 0);
+  await viewer.click('[data-tab=operations]');
+  await viewer.waitForSelector('#ops-panel-runtime[data-updated]');
+  assert.equal(await viewer.locator('#ops-profiler button[onclick^=opsCpuProfile]:visible').count(), 0);
+  await limited.close();
   assert.deepEqual(pageErrors, [], `admin page errors: ${pageErrors.join('\n')}`);
   assert.deepEqual(consoleErrors, [], `admin console errors: ${consoleErrors.join('\n')}`);
   assert.deepEqual(serverErrors, [], `admin HTTP 5xx responses: ${serverErrors.join('\n')}`);

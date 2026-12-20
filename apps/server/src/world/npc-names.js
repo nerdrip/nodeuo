@@ -23,23 +23,9 @@
 //     the persisted name field is missing for whatever reason (defense in
 //     depth — persistence already round-trips the name).
 
-import fs from 'node:fs';
-import path from 'node:path';
-import url from 'node:url';
+import { lazyCatalog } from './content-catalog.js';
 
-const HERE = path.dirname(url.fileURLToPath(import.meta.url));
-const POOL_PATH = path.resolve(HERE, '../../../scripts/src/data/config/npc-names.json');
-
-let POOL = null;
-function loadPool() {
-  if (POOL) return POOL;
-  try { POOL = JSON.parse(fs.readFileSync(POOL_PATH, 'utf8')); }
-  catch (e) {
-    console.warn('[npc-names] pool load failed:', e.message);
-    POOL = { human: { male: [], female: [] } };
-  }
-  return POOL;
-}
+const loadPool = lazyCatalog('config/npc-names.json', () => ({ human: { male: [], female: [] } }));
 
 const HUMAN_MALE   = new Set([400]);
 const HUMAN_FEMALE = new Set([401]);
@@ -121,4 +107,4 @@ export function pickNameForMob(mob, opts = {}) {
 }
 
 /** Test hook — drop the cached pool so the next pickFromPool re-reads it. */
-export function _resetPoolForTests() { POOL = null; }
+export function _resetPoolForTests() { loadPool.clear(); }

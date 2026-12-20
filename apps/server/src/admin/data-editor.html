@@ -2,7 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Data Editor — UO Node</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/admin-assets/content-layers.css">
+<script src="/admin-assets/content-layers.js"></script>
 <style>
   :root {
     --bg: #0a0805; --panel: #14100a; --panel-2: #1a1408; --border: #4a3818;
@@ -13,16 +17,16 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
                font: 13px/1.4 'Segoe UI', system-ui, sans-serif; }
-  body { display: grid; grid-template-columns: 280px 1fr; grid-template-rows: 38px 1fr; height: 100vh; }
+  body { display: grid; grid-template-columns: 280px minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); height: 100dvh; }
   .topbar {
-    grid-column: 1 / -1; grid-row: 1; display: flex; align-items: center;
+    grid-column: 1 / -1; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; min-height: 38px;
     gap: 12px; padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--border);
     font-size: 13px;
   }
   .topbar a { color: var(--accent); text-decoration: none; }
   .topbar a:hover { text-decoration: underline; }
   .topbar .spacer { flex: 1; }
-  .topbar .badge { font-size: 11px; opacity: 0.7; }
+  .topbar .badge { font-size: 11px; opacity: 0.7; overflow-wrap: anywhere; }
   .topbar button {
     background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
     padding: 4px 12px; border-radius: 3px; cursor: pointer; font-size: 12px;
@@ -110,10 +114,37 @@
   .reload-toggle { display: inline-flex; align-items: center; gap: 5px; color: var(--text-dim); font-size: 11px; }
   @media (max-width: 850px) {
     body { grid-template-columns: 210px minmax(0, 1fr); }
-    .topbar { gap: 6px; padding: 0 8px; }
-    .topbar input { width: 150px !important; }
+    .topbar { gap: 6px; padding: 6px 8px; }
+    .topbar #search { flex: 1; min-width: 120px; }
+    .topbar .spacer { display: none; }
     .topbar .badge { display: none; }
   }
+  @media (max-width: 620px) {
+    body { grid-template-columns: minmax(0,1fr); grid-template-rows: auto clamp(100px,24dvh,185px) minmax(150px,1fr); }
+    .topbar button { padding: 6px 8px; }
+    .topbar #search { min-width: min(45%,200px); }
+    .sidebar { border-right: 0; border-bottom: 1px solid var(--border); }
+    .main { grid-row: 3; }
+    .empty { padding: 16px; }
+    .file-node { padding-block: 7px; }
+  }
+  .layer-tools:not([hidden]){display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--border)}
+  .layer-tools button,.layer-tools select,.tree button:not(.delete),.tree .page-jump{
+    color:var(--text);background:var(--panel-2);border:1px solid var(--border);border-radius:4px;padding:4px 8px;cursor:pointer;
+  }
+  .tree .actions button:not(.delete){height:auto;padding:1px 5px}
+  .tree .compare-layer{font-size:11px;padding:2px 6px!important}
+  .layer-tools small{color:var(--text-dim)}
+  .virtualised-warn{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .virtualised-warn .page-jump{width:75px}
+  .tree button:disabled{opacity:.45;cursor:default}
+  .tree .content-badge{font-size:10px}
+  .tree .row-summary{max-width:min(38vw,460px);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  @media(max-width:620px){.tree .row-summary{max-width:85px}.tree{padding-inline:6px}.children{padding-left:6px;margin-left:4px}}
+  .file-node:focus-visible{outline:1px solid var(--accent)}
+  .tree .row { align-items:center }
+  .row:focus-within .actions,.row:has(.edit-input) .actions{display:inline-flex}
+  @media(hover:none){.actions{display:inline-flex}}
 </style>
 </head>
 <body>
@@ -142,10 +173,19 @@
 
 <div class="main">
   <div class="breadcrumb" id="breadcrumb"></div>
+  <div id="layer-conflict" class="content-conflict" role="alert" hidden></div>
+  <div id="layer-tools" class="layer-tools" hidden>
+    <select id="layer-filter" aria-label="Filter by layer">
+      <option value="">All layers</option><option value="default">Default</option>
+      <option value="override">Override</option><option value="custom">Custom</option>
+    </select>
+    <button id="review-file">Review changes</button>
+    <small id="layer-note">Installed content stays unchanged.</small>
+  </div>
   <div class="tree" id="tree">
     <div class="empty">
-      Select a JSON file from the left sidebar.
-      <div class="small">Tip: large arrays (>500 items) are virtualised; expand a slice with the "show more" controls.</div>
+      Select a JSON file from the file list.
+      <div class="small">Large files open in pages. Search includes entries on other pages.</div>
     </div>
   </div>
 </div>
@@ -160,26 +200,46 @@ const state = {
   tree: [],                  // sidebar file tree
   currentPath: null,         // string path of currently-loaded file
   data: null,                // the JSON value being edited (mutable)
+  busy:false,canEdit:false,layers:null,dirty:false,
   pristine: null,            // JSON.stringified snapshot for dirty/revert
   fileInfo: null,            // { size, mtime }
   search: '',                // active search filter (lowercased)
   // Expansion state — keyed by a path string we compute from the value tree.
   expanded: new Set(['']),   // root always expanded
-  // Pagination — for arrays larger than CHUNK, only render first N items
-  // with a "show more" affordance.
-  pages: new Map(),          // pathKey → number of items revealed
+  pages: new Map(),          // pathKey → first visible entry
+  searchTimer:null,
 };
 const CHUNK = 100;
 
 const $ = (id) => document.getElementById(id);
 
-function isDirty() {
-  return state.data != null && JSON.stringify(state.data) !== state.pristine;
-}
+function writable(){return state.canEdit&&!state.fileInfo?.readOnly&&!state.busy}
+function isDirty(){return state.dirty}
 function setDirty() {
-  $('btn-save').disabled = !isDirty();
-  $('btn-revert').disabled = !isDirty();
+  state.dirty = !!state.currentPath && JSON.stringify(state.data) !== state.pristine;
+  $('btn-save').disabled = !isDirty() || !writable();
+  $('btn-revert').disabled = !isDirty() || state.busy;
   document.title = (isDirty() ? '• ' : '') + 'Data Editor — UO Node';
+}
+function setBusy(value){
+  state.busy=value;
+  for(const node of document.querySelectorAll('.main,.topbar,.sidebar'))node.inert=value;
+}
+function layerProps(parts) {
+  const [key,index]=parts;
+  const group=index!=null&&state.layers?.groups.get(key);
+  return group?{layers:group,key:index,data:state.data[key],group:key}:{layers:state.layers,key,data:state.data};
+}
+function reviewChanges(parts=[]){
+  if(state.busy||!state.layers?.enabled)return;
+  const props=layerProps(parts);
+  function refresh(){
+    $('search').value='';state.search='';$('layer-filter').value='';
+    state.expanded=new Set(['']);state.pages.clear();
+    setDirty();renderTree();toast('Draft updated. Save to apply.','success');
+  }
+  ContentLayers.review({...props,file:state.currentPath,revision:state.fileInfo.revision,writable:writable(),canOpenStudio:state.admin,
+    before:()=>{},changed:refresh,reset:data=>{state.data=data;refresh()}});
 }
 
 function toast(msg, kind = 'info') {
@@ -194,9 +254,17 @@ function toast(msg, kind = 'info') {
 // SIDEBAR — file tree
 // ============================================================================
 async function loadFileTree() {
-  const r = await fetch('/api/data-tree/files').then((x) => x.json()).catch(() => ({ tree: [] }));
-  state.tree = r.tree ?? [];
-  renderFileTree();
+  try{
+    const [r,me]=await Promise.all(['/api/data-tree/files','/api/auth/me'].map(async url=>{
+      const response=await fetch(url);
+      if(!response.ok)throw Error('HTTP '+response.status);
+      return response.json();
+    }));
+    state.tree=r.tree??[];state.canEdit=!!me.scopes?.edit;state.admin=!!me.scopes?.administer;
+    renderFileTree();
+    const path=new URLSearchParams(location.search).get('path');
+    if(path)await openFile(path);
+  }catch(e){$('file-tree').textContent='Unable to load source files. '+e.message}
 }
 function fmtSize(n) {
   if (n < 1024) return `${n}B`;
@@ -218,6 +286,9 @@ function renderFileTree() {
       } else {
         el.innerHTML = `<span>📄 ${escapeHtml(n.name)}</span><span class="size">${fmtSize(n.size)}</span>`;
         el.dataset.path = n.path;
+        el.tabIndex=0;
+        el.setAttribute('role','button');
+        el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openFile(n.path)}};
         if (state.currentPath === n.path) el.classList.add('active');
         el.addEventListener('click', () => openFile(n.path));
         root.appendChild(el);
@@ -230,59 +301,59 @@ function renderFileTree() {
 // ============================================================================
 // FILE LOAD / SAVE
 // ============================================================================
+function setMetadata(payload) {
+  const {size,mtime,revision,readOnly}=payload;
+  state.fileInfo={size,mtime,revision,readOnly:readOnly||!!payload.layerError,layerError:payload.layerError};
+  ContentLayers.conflict($('layer-conflict'),payload.layerError,state.canEdit?()=>saveFile(true):null);
+  state.layers=new ContentLayers.Layers({...payload,data:structuredClone(state.data)});
+  $('layer-tools').hidden=!state.layers.enabled||!!payload.layerError;
+  $('layer-note').textContent=state.canEdit?'Installed content stays unchanged.':'Read only';
+  $('file-info').textContent=`${state.currentPath} · ${fmtSize(size)} · ${new Date(mtime).toLocaleString()}${readOnly?' · read-only library':state.layers.enabled?' · local changes only':''}`;
+}
 async function openFile(p) {
-  if (isDirty() && !confirm('Discard unsaved edits?')) return;
-  let r;
-  try {
-    const response = await fetch('/api/data-tree/file?path=' + encodeURIComponent(p));
-    if (response.status === 401) { location.href = '/login'; return; }
-    r = await response.json();
-  } catch (e) { toast(`Load failed: ${e.message}`, 'error'); return; }
-  if (r.error) { toast(r.error, 'error'); return; }
-  state.currentPath = p;
-  state.data = r.data;
-  state.pristine = JSON.stringify(r.data);
-  state.fileInfo = { size: r.size, mtime: r.mtime };
-  state.expanded = new Set(['']);                // collapse all but root on new file
-  state.pages.clear();
-  // Auto-expand the root container so the operator sees structure immediately.
-  if (state.data && typeof state.data === 'object') state.expanded.add('');
-  renderFileTree();
-  renderTree();
-  updateBreadcrumb([]);
-  $('file-info').textContent = `${p} · ${fmtSize(r.size)} · ${new Date(r.mtime).toLocaleString()}`;
-  setDirty();
+  if(state.busy||isDirty()&&!confirm('Discard unsaved edits and reload from disk?'))return;
+  clearTimeout(state.searchTimer);setBusy(true);
+  try{
+    const response=await fetch('/api/data-tree/file?path='+encodeURIComponent(p),{cache:'no-store'});
+    if(response.status===401){location.href='/login';return}
+    const result=await response.json();
+    if(!response.ok||result.error)throw Error(result.error||'Unable to open file.');
+    state.currentPath=p;state.data=result.data;state.pristine=JSON.stringify(result.data);
+    setMetadata(result);
+    state.expanded=new Set(['']);state.pages.clear();state.search='';
+    $('search').value='';$('layer-filter').value='';
+    renderFileTree();updateBreadcrumb([]);$('tree').scrollTop=0;
+    history.replaceState(null,'','/data-editor?path='+encodeURIComponent(p));
+  }catch(e){toast('Load failed. '+e.message,'error')}
+  finally{setBusy(false);renderTree();setDirty()}
 }
 
-async function saveFile() {
-  if (!state.currentPath || !isDirty()) return;
-  try {
-    const r = await fetch('/api/data-tree/file?path=' + encodeURIComponent(state.currentPath), {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        data: state.data,
-        expectedMtime: state.fileInfo?.mtime,
-        reload: $('reload-on-save').checked,
-      }),
-    }).then((x) => x.json());
-    if (r.error) {
-      if (r.conflict) toast('Save blocked: file changed in another tab or on disk. Revert/reload before editing again.', 'error');
-      else toast(r.error, 'error');
-      return;
-    }
-    state.pristine = JSON.stringify(state.data);
-    state.fileInfo = { size: r.size, mtime: r.mtime };
-    $('file-info').textContent = `${state.currentPath} · ${fmtSize(r.size)} · ${new Date(r.mtime).toLocaleString()}`;
-    const live = r.reloaded ? `; ${r.reloaded.loaded} scripts reloaded in ${r.reloaded.ms}ms` : '';
-    toast(`Saved safely${r.backup ? `; backup ${r.backup}` : ''}${live}`, 'success');
-    setDirty();
-  } catch (e) { toast(e.message, 'error'); }
+async function saveFile(recover=false) {
+  const recovery=recover===true&&!!state.fileInfo?.layerError&&state.canEdit;
+  if(state.busy||document.querySelector('dialog[open]'))return;
+  document.querySelector('.tree .edit-input')?.blur();
+  if(!state.currentPath||!recovery&&(!isDirty()||!writable()))return;
+  if(recovery&&prompt('Remove all local changes to '+state.currentPath+' and publish installed defaults? Type RESET to confirm.')!=='RESET')return;
+  setBusy(true);
+  try{
+    const response=await fetch('/api/data-tree/file?path='+encodeURIComponent(state.currentPath),{
+      method:'PUT',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({data:state.data,expectedMtime:state.fileInfo.mtime,expectedRevision:state.fileInfo.revision,
+        rowKeys:recovery?undefined:state.layers.rowKeys(state.data),resetConflicts:recovery||undefined,reload:$('reload-on-save').checked})
+    });
+    const result=await response.json();
+    if(result.conflict||response.status===409)throw Error('This file changed since it was opened. Your draft is intact. Revert to load the latest version.');
+    if(!response.ok||!result.ok)throw Error(result.error||'Unable to save changes.');
+    state.pristine=JSON.stringify(state.data);
+    setMetadata(result);
+    const live=result.reloaded?' Scripts reloaded.':'';
+    toast('Saved local changes.'+live,'success');
+  }catch(e){toast(e.message,'error')}
+  finally{setBusy(false);renderTree();setDirty()}
 }
 
 function revertFile() {
-  if (!state.currentPath || !isDirty()) return;
-  if (!confirm('Discard unsaved edits and reload from disk?')) return;
-  openFile(state.currentPath);
+  if (state.currentPath && isDirty()) openFile(state.currentPath);
 }
 
 // ============================================================================
@@ -360,7 +431,7 @@ function renderNode(parts, value, displayKey) {
     const grandIsObj = grandParts.length === 0
       ? isObj(state.data)
       : isObj(grandResolved?.value);
-    if (grandIsObj) {
+    if (grandIsObj && writable()) {
       k.addEventListener('click', (e) => {
         e.stopPropagation();
         editKeyInline(k, parts);
@@ -397,7 +468,7 @@ function renderNode(parts, value, displayKey) {
       delBtn.addEventListener('click', (e) => { e.stopPropagation(); deleteNode(parts); });
       actions.appendChild(delBtn);
     }
-    row.appendChild(actions);
+    if(writable())row.appendChild(actions);
   } else {
     const v = document.createElement('span');
     v.className = 'val-' + type;
@@ -405,7 +476,7 @@ function renderNode(parts, value, displayKey) {
                   : type === 'null'   ? 'null'
                   : String(value);
     v.title = 'Click to edit';
-    v.addEventListener('click', (e) => { e.stopPropagation(); editValueInline(v, parts); });
+    if(writable())v.addEventListener('click', (e) => { e.stopPropagation(); editValueInline(v, parts); });
     row.appendChild(v);
     if (parts.length > 0) {
       const actions = document.createElement('span');
@@ -415,10 +486,31 @@ function renderNode(parts, value, displayKey) {
       delBtn.textContent = '×';
       delBtn.addEventListener('click', (e) => { e.stopPropagation(); deleteNode(parts); });
       actions.appendChild(delBtn);
-      row.appendChild(actions);
+      if(writable())row.appendChild(actions);
     }
   }
 
+  if(!state.fileInfo.layerError&&state.layers?.enabled&&(parts.length===1||parts.length===2&&state.layers.groups.has(parts[0]))){
+    const {layers,key:idx,data}=layerProps(parts);
+    const origin=layers.status(data,idx);
+    if(value&&typeof value==='object'&&!expanded&&!Array.isArray(value)){
+      const hint=document.createElement('span');hint.className='row-summary';
+      const name=value.name??value.definitionId??value.tagId??value.type??value.id??value.result??'';
+      const where=value.x!=null?' · map '+value.map+' / '+value.x+', '+value.y+', '+value.z:'';
+      hint.textContent=name+where;hint.title=hint.textContent;
+      if(hint.textContent)row.insertBefore(hint,row.querySelector('.actions'));
+    }
+    row.appendChild(ContentLayers.badge(origin));
+    if(origin==='override'){
+      const compare=document.createElement('button');
+      compare.className='compare-layer';compare.textContent='Compare & restore';
+      compare.onclick=()=>reviewChanges(parts);
+      row.appendChild(compare);
+    }
+    if(origin!=='custom'&&state.layers.origins)row.querySelector('.delete')?.remove();
+    const remove=row.querySelector('.delete');
+    if(remove&&origin!=='custom')remove.title='Hide locally. Restore from Review changes.';
+  }
   // Search highlighting
   if (state.search) {
     // Do not stringify an entire nested subtree for every container row.
@@ -434,47 +526,50 @@ function renderNode(parts, value, displayKey) {
   if (isContainer && expanded) {
     const kids = document.createElement('div');
     kids.className = 'children';
-    if (type === 'array') {
-      const len = value.length;
-      const revealed = state.pages.get(key) ?? Math.min(CHUNK, len);
-      if (len > CHUNK) {
-        const warn = document.createElement('div');
-        warn.className = 'virtualised-warn';
-        warn.innerHTML = `Showing <strong>${revealed}</strong> of <strong>${len}</strong> items. <button onclick="loadMore(${JSON.stringify(parts).replace(/"/g,'&quot;')})">+ Show ${Math.min(CHUNK, len - revealed)} more</button> · <button onclick="loadAll(${JSON.stringify(parts).replace(/"/g,'&quot;')})">Show all (${len - revealed} more)</button>`;
-        kids.appendChild(warn);
-      }
-      for (let i = 0; i < revealed; i++) {
-        kids.appendChild(renderNode([...parts, i], value[i], i));
-      }
-    } else {
-      for (const k of Object.keys(value)) {
-        kids.appendChild(renderNode([...parts, k], value[k], k));
-      }
+    // Bound the DOM for large dictionaries as well as arrays. Match the
+    // complete catalogue before slicing, so a filter finds entries on any page.
+    const scope=!parts.length&&$('layer-filter').value;
+    const search=!parts.length&&state.search;
+    const array=type==='array';
+    let indices=array?null:Object.keys(value);
+    if(scope||search){
+      indices=(indices??Array.from(value.keys())).filter(idx=>{
+        if(scope&&state.layers?.status(value,idx)!==scope){
+          const group=state.layers?.groups.get(idx);
+          if(!group||!Array.isArray(value[idx])||!value[idx].some((_,i)=>group.status(value[idx],i)===scope))return false;
+        }
+        return !search||String(idx).toLowerCase().includes(search)||JSON.stringify(value[idx]).toLowerCase().includes(search);
+      });
+    }
+    const length=indices?.length??value.length;
+    const start=Math.min(state.pages.get(key)??0,Math.max(0,Math.floor((length-1)/CHUNK)*CHUNK));
+    const end=Math.min(start+CHUNK,length);
+    if(length>CHUNK){
+      const nav=document.createElement('div');nav.className='virtualised-warn';
+      nav.textContent=`${start+1}–${end} of ${length.toLocaleString()}`;
+      const go=page=>{
+        state.pages.set(key,page*CHUNK);renderTree();
+        if(!parts.length)$('tree').scrollTop=0;
+      };
+      const previous=document.createElement('button');previous.textContent='Previous';
+      previous.disabled=!start;previous.onclick=()=>go(start/CHUNK-1);
+      const next=document.createElement('button');next.textContent='Next';
+      next.disabled=end===length;next.onclick=()=>go(start/CHUNK+1);
+      const page=document.createElement('input');page.type='number';page.min=1;page.max=Math.ceil(length/CHUNK);
+      page.className='page-jump';page.value=start/CHUNK+1;page.setAttribute('aria-label','Page number');
+      page.onchange=()=>go(Math.min(Number(page.max),Math.max(1,Math.floor(Number(page.value))))-1);
+      nav.append(previous,page,next);kids.appendChild(nav);
+    }
+    if(!length&&(scope||search))kids.textContent='No matching records.';
+    for(let i=start;i<end;i++){
+      const index=indices?indices[i]:i;
+      kids.appendChild(renderNode([...parts,index],value[index],index));
     }
     wrap.appendChild(kids);
   }
 
   return wrap;
 }
-
-window.loadMore = (parts) => {
-  const key = pathKey(parts);
-  const r = resolvePath(parts);
-  if (!r || !Array.isArray(r.value)) return;
-  const cur = state.pages.get(key) ?? Math.min(CHUNK, r.value.length);
-  state.pages.set(key, Math.min(r.value.length, cur + CHUNK));
-  renderTree();
-};
-window.loadAll = (parts) => {
-  const key = pathKey(parts);
-  const r = resolvePath(parts);
-  if (!r || !Array.isArray(r.value)) return;
-  if (r.value.length > 5000 && !confirm(
-    `Rendering ${r.value.length.toLocaleString()} rows at once may freeze the browser. Continue?`,
-  )) return;
-  state.pages.set(key, r.value.length);
-  renderTree();
-};
 
 // ============================================================================
 // INLINE EDIT — values
@@ -615,6 +710,9 @@ function openAddPane(parts, containerType, anchor) {
       if (k in target) { toast(`key "${k}" exists`, 'error'); return; }
       target[k] = v;
     } else {
+      const layer=!parts.length?state.layers:parts.length===1?state.layers?.groups.get(parts[0]):null;
+      layer?.splice(target.length,target.length,0,null);
+      state.pages.set(pathKey(parts),Math.floor(target.length/CHUNK)*CHUNK);
       target.push(v);
     }
     state.expanded.add(pathKey(parts));     // ensure container is expanded
@@ -640,8 +738,14 @@ function deleteNode(parts) {
   const parent = parentParts.length === 0 ? state.data : parentResolved?.value;
   const key = parts[parts.length - 1];
   if (parent == null) return;
-  if (!confirm(`Delete ${Array.isArray(parent) ? `index [${key}]` : `key "${key}"`}?`)) return;
-  if (Array.isArray(parent)) parent.splice(key, 1);
+  const {layers,key:idx,data}=layerProps(parts);
+  const hidden=(parts.length===1||parts.length===2&&state.layers.groups.has(parts[0]))&&layers.info&&layers.status(data,idx)!=='custom';
+  const message=`${hidden?'Hide locally':'Delete'} ${Array.isArray(parent) ? `index [${key}]` : `key "${key}"`}?`;
+  if (!confirm(message+(parts.length===1?ContentLayers.warning(state.currentPath):'')))return;
+  if(Array.isArray(parent)){
+    const layer=parts.length===1?state.layers:parts.length===2?state.layers?.groups.get(parts[0]):null;
+    layer?.splice(parent.length,key,1);parent.splice(key,1);
+  }
   else delete parent[key];
   setDirty();
   renderTree();
@@ -672,10 +776,13 @@ function updateBreadcrumb(parts) {
 // ============================================================================
 // SEARCH
 // ============================================================================
-$('search').addEventListener('input', (e) => {
-  state.search = e.target.value.trim().toLowerCase();
-  renderTree();
-});
+function filterTree(){
+  state.search=$('search').value.trim().toLowerCase();
+  state.pages.clear();state.expanded.add('');renderTree();$('tree').scrollTop=0;
+}
+$('search').oninput=()=>{clearTimeout(state.searchTimer);state.searchTimer=setTimeout(filterTree,160)};
+$('layer-filter').onchange=filterTree;
+$('review-file').onclick=()=>reviewChanges();
 
 // ============================================================================
 // EXPAND / COLLAPSE BULK
@@ -686,7 +793,7 @@ function walkAllPaths(value, parts, out) {
   if (Array.isArray(value)) {
     for (let i = 0; i < Math.min(value.length, CHUNK); i++) walkAllPaths(value[i], [...parts, i], out);
   } else {
-    for (const k of Object.keys(value)) walkAllPaths(value[k], [...parts, k], out);
+    for (const k of Object.keys(value).slice(0,CHUNK)) walkAllPaths(value[k], [...parts, k], out);
   }
 }
 $('btn-expand-all').addEventListener('click', () => {

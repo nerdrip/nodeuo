@@ -187,6 +187,13 @@ export function mountAtelier({ root, signal, api, esc }) {
     message = '',
     warning = false;
   const destination = structuredClone(data.origin);
+  const offline = () => target === 'lab' && report.offline;
+  const paused = new Set(['preview', 'scan', 'simulate', 'save', 'import', 'follow', 'trace']);
+  window.addEventListener('beforeunload', (event) => {
+    if (!dirty) return;
+    event.preventDefault();
+    event.returnValue = true;
+  }, { signal });
   const request = async (op, body = {}, to = target) => {
     const response = await api('POST', '/api/gm-land/atelier', { ...body, op, target: to });
     if (response?.error) throw Error(response.error);
@@ -198,7 +205,7 @@ export function mountAtelier({ root, signal, api, esc }) {
   const field = (key, title, v, type = 'number') =>
     `<label>${title}<input type="${type}" data-k="${key}" value="${esc(v)}"></label>`;
   const btn = (action, text, chosen = false) =>
-    `<button data-do="${esc(action)}" type="button" class="${chosen ? 'chosen' : ''}">${esc(text)}</button>`;
+    `<button data-do="${esc(action)}" type="button" class="${chosen ? 'chosen' : ''}"${offline() && paused.has(action) ? ' disabled title="Start GM Land and refresh Atelier first"' : ''}>${esc(text)}</button>`;
   const note = (msg, err = false) => {
     message = msg;
     warning = err;
@@ -216,6 +223,19 @@ export function mountAtelier({ root, signal, api, esc }) {
     busy = (await request('survey', { origin: data.origin })).rows;
   };
   const refresh = async () => {
+    // Keep the draft and the selected destination when the lab is stopped.
+    // Opening the painter must never start a server or select the live shard.
+    if (target === 'lab') {
+      const state = await api('GET', '/api/gm-land/status');
+      if (!state.local && (state.phase !== 'online' || state.busy)) {
+        report = { offline: true };
+        busy = [];
+        player = 0;
+        detail = null;
+        note('GM Land is ' + (state.phase || 'unavailable') + '. You can edit locally. Start the lab and refresh to preview or export.');
+        return;
+      }
+    }
     report = await request('status');
     if (!report.players.some((p) => p.serial === player)) player = report.players[0]?.serial || 0;
     await survey();
@@ -317,6 +337,7 @@ export function mountAtelier({ root, signal, api, esc }) {
   <nav>${pages.map((p, i) => btn('tab/' + i, p, tab === i)).join('')}</nav>
   <div class="at-meta">${field('id', 'Project ID', data.id, 'text') + field('title', 'Name', data.title, 'text') + field('version', 'Version', data.version) + ['map', 'x', 'y', 'z'].map((k) => field(k, k.toUpperCase(), data.origin[k])).join('')}${btn('preview', 'Preview changes', true)}</div>
   <output id="atelier-note" role="status" class="${warning ? 'warn' : ''}">${esc(message)}</output>
+  ${offline() ? '<a href="/#gmland" target="_blank" rel="noopener">Open GM Land in a new tab ↗</a>' : ''}
   <div id="atelier-diff">${
     d
       ? `<section><b>${diff.to === 'lab' ? 'GM LAND' : 'MAIN SHARD'} · ${esc(d.id)} · ${d.before?.version ?? '—'} → ${d.data?.version ?? 'removed'}</b>
@@ -400,9 +421,15 @@ export function mountAtelier({ root, signal, api, esc }) {
       const a = e.target.closest('[data-do]');
       if (a) execute(a.dataset.do);
     };
+    // Text and coordinates become dirty immediately, including while focused.
+    area.oninput = (e) => {
+      if (e.target.matches('input[data-k]')) change(e.target);
+    };
     area.onchange = (e) => {
-      const el = e.target,
-        k = el.dataset.k;
+      if (!e.target.matches('input[data-k]')) change(e.target);
+    };
+    function change(el) {
+      const k = el.dataset.k;
       if (el.id === 'at-file') {
         if (el.files[0]) execute('file', el.files[0]);
         return;
@@ -461,7 +488,7 @@ export function mountAtelier({ root, signal, api, esc }) {
         }
       } else if (['trigger', 'radius', 'condition'].includes(k)) data.rule[k] = v;
       else data[k] = v;
-    };
+    }
   }
   const replace = () =>
     !dirty || window.confirm('Replace the current draft? Export it first to keep a copy.');
@@ -483,6 +510,13 @@ export function mountAtelier({ root, signal, api, esc }) {
     loading = true;
     const [a, k] = command.split('/'),
       i = Number(k);
+    // A pending preview or save must never confirm a newer draft. Keep the
+    // file picker interactive until it hands the selected file back to us.
+    const area = $('#atelier');
+    if (a !== 'import') {
+      area.inert = true;
+      area.setAttribute('aria-busy', 'true');
+    }
     try {
       if (a !== 'apply' && a !== 'tab') diff = null;
       if (a === 'tab') tab = i;
@@ -532,7 +566,7 @@ export function mountAtelier({ root, signal, api, esc }) {
           detail = null;
         }
         await refresh();
-        note(
+        if (!offline()) note(
           target === 'lab'
             ? 'Isolated GM Land · preview before placement.'
             : 'Live shard selected. Check coordinates before placement.',
@@ -578,7 +612,7 @@ export function mountAtelier({ root, signal, api, esc }) {
       }
       if (a === 'new' && replace()) {
         load(example());
-        await survey();
+        if (!offline()) await survey();
       }
       if (a === 'save' || a === 'backup') {
         const p = a === 'save' ? await request('package', { data }) : await request('export', { id: k });
@@ -610,9 +644,12 @@ export function mountAtelier({ root, signal, api, esc }) {
       note(e.message + (target === 'lab' && report.revision == null ? ' · Check GM Land is running.' : ''), true);
       render();
     } finally {
+      area.inert = false;
+      area.removeAttribute('aria-busy');
       loading = false;
     }
   }
   render();
   execute('reload');
+  return () => dirty;
 }

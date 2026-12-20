@@ -57,8 +57,14 @@ profiles/
 
 # Local shard state, saves, accounts, and backups
 /apps/scripts/.gm-land/
+/apps/scripts/src/data/local/
 /saves/
 /apps/server/saves/
+
+# Script Studio archives and temporary files from atomic saves
+/apps/scripts/src/.script-studio-archive/
+/apps/**/*.bak.*
+/apps/**/*.tmp-*
 
 # External reference source trees
 /templates/

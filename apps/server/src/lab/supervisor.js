@@ -266,14 +266,16 @@ export class LabSupervisor {
       this.phase = 'stopped';
       return;
     }
-    // data.js imports this pure accessor through the original sibling layout.
+    // Data and outfit validation use these two pure shared modules.
     // Do not link the public asset directory into a writable script workspace.
     const shared = path.join(this.root, 'client/src/shared');
     await fs.mkdir(shared, { recursive: true });
-    await fs.copyFile(
-      fileURLToPath(new URL('../../../client/src/shared/housedata.js', import.meta.url)),
-      path.join(shared, 'housedata.js'),
-    );
+    for (const name of ['housedata.js', 'layers.js']) {
+      await fs.copyFile(
+        fileURLToPath(new URL('../../../client/src/shared/' + name, import.meta.url)),
+        path.join(shared, name),
+      );
+    }
     if (!this.index.scripts || action === 'refresh-scripts') {
       const id = uid(),
         scripts = path.join(this.root, id, 'src');

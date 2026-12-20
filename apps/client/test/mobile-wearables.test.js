@@ -95,6 +95,17 @@ describe('wearable art lookup', () => {
     expect(order(401)).not.toContain(21);
   });
 
+  it('uses the visual track for occlusion on the map independently of paperdoll coverage', () => {
+    const mob = { body: 400, equipment: new Map([[4, { itemId: 1, classicAnimationId: 0x513,
+      originalsAnimationItemId: 2 }]]) };
+    const mask = version => isLayerCovered(mob, 3, { 2: { animId: 0x514 } }, -1, false, version);
+    expect(mask('classic')).toBe(true);
+    expect(mask('originals')).toBe(true);
+    expect(mask()).toBe(false);
+    mob.equipment.get(4).classicAnimationId = 0;
+    expect(mask('classic')).toBe(false);
+  });
+
   it('occludes the fitted spellbook behind a cape on both sides of the rear three-quarter view', () => {
     const gear = new Map([[1, { itemId: 0x0efa }], [20, { itemId: 0x1515 }]]);
     const behind = (direction, fitted) => {

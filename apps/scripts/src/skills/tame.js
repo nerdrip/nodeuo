@@ -11,7 +11,7 @@
 
 // Animal Taming = 36 in skills.json. Earlier value 35 collided with
 // Tailoring (the actual ServUO Animal Taming id).
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { nearbyClients } from '../_spatial.js';
 import { mobileBySerial } from '../_entities.js';
 
@@ -114,9 +114,7 @@ export default function register(api) {
           }
 
           // Final attempt — roll the skill check.
-          const tamingValue = normalizeSkillValue(
-            ctx.sender.skills?.[SKILL_ANIMAL_TAMING] ?? ctx.sender.skills?.[String(SKILL_ANIMAL_TAMING)] ?? 0,
-          );
+          const tamingValue = effectiveSkill(ctx.sender, SKILL_ANIMAL_TAMING);
           const minSkill = liveCreature.tameMinSkill ?? cfg.tameMinSkill ?? 0;
           const maxSkill = liveCreature.tameMaxSkill ?? cfg.tameMaxSkill ?? 100;
           let chance = 0;

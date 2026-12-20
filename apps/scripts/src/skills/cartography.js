@@ -5,7 +5,7 @@
 // MVP: spawn a `treasure-map` item with `mapLevel` + `targetX/Y/Z` set.
 // Actual treasure-map digging quest is PHASE AA part 2.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { findInPack } from '../_inventory.js';
 import { destroyItemBySerial } from '../_items.js';
 
@@ -51,9 +51,7 @@ export default function register(api) {
         }, scroll.parent ?? mob.serial));
       }
 
-      const skill = normalizeSkillValue(
-        mob.skills?.[SKILL_CARTOGRAPHY] ?? mob.skills?.[String(SKILL_CARTOGRAPHY)] ?? 0,
-      );
+      const skill = effectiveSkill(mob, SKILL_CARTOGRAPHY);
       const chance = Math.min(0.95, Math.max(0.10, skill / 100));
       if (Math.random() >= chance) {
         ctx.state.sendSystemMessage('Your map smudges into nonsense.');
@@ -96,9 +94,7 @@ export default function register(api) {
         ctx.state.sendSystemMessage('You have no encoded maps to decode.');
         return;
       }
-      const skill = normalizeSkillValue(
-        mob.skills?.[SKILL_CARTOGRAPHY] ?? mob.skills?.[String(SKILL_CARTOGRAPHY)] ?? 0,
-      );
+      const skill = effectiveSkill(mob, SKILL_CARTOGRAPHY);
       const required = (target.treasureMap.level | 0) * 20;
       if (skill < required) {
         ctx.state.sendSystemMessage(

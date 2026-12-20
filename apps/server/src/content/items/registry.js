@@ -12,6 +12,9 @@
 
 /** Latest definition per stable gameplay identity. */
 const byDefinition = new Map();
+// Keep only the latest script registration behind each active Studio edit.
+// Both loaders must receive their own object for identity-checked disposal.
+const underStudio = new Map();
 /** Optional legacy/content aliases. */
 const byTag = new Map();
 /** Every distinct gameplay definition sharing an art id. */
@@ -65,11 +68,41 @@ export function registerItem(def) {
   };
 
   const previous = byDefinition.get(definitionId);
+  if (previous?.studioDefinition && !normalized.studioDefinition) {
+    // data.js may load before items/definitions/*. Keep the authored data
+    // visible and take executable hooks only from the current native script.
+    syncHooks(previous, underStudio.get(definitionId), normalized);
+    underStudio.set(definitionId, normalized);
+    return normalized;
+  }
+  if (normalized.studioDefinition) {
+    if (previous && !previous.studioDefinition) underStudio.set(definitionId, previous);
+    syncHooks(normalized, null, underStudio.get(definitionId));
+  }
+  publish(definitionId, normalized);
+  return normalized;
+}
+
+function syncHooks(edited, previous, current) {
+  if (previous) {
+    for (const [key, fn] of Object.entries(previous)) {
+      if (typeof fn === 'function' && edited[key] === fn) delete edited[key];
+    }
+  }
+  if (current) {
+    for (const [key, fn] of Object.entries(current)) {
+      if (typeof fn === 'function') edited[key] = fn;
+    }
+  }
+}
+
+function publish(definitionId, next, restoring = false) {
+  const previous = byDefinition.get(definitionId);
   if (previous) {
     const oldList = byArtAll.get(previous.artId);
     if (oldList) {
-      const next = oldList.filter((entry) => entry.definitionId !== definitionId);
-      if (next.length) byArtAll.set(previous.artId, next);
+      const remaining = oldList.filter((entry) => entry !== previous);
+      if (remaining.length) byArtAll.set(previous.artId, remaining);
       else byArtAll.delete(previous.artId);
     }
     for (const [tag, value] of byTag) {
@@ -77,13 +110,16 @@ export function registerItem(def) {
     }
   }
 
-  byDefinition.set(definitionId, normalized);
-  if (def.tagId) byTag.set(String(def.tagId), normalized);
-  byTag.set(definitionId, normalized);
-  const list = byArtAll.get(artId) ?? [];
-  list.push(normalized);
-  byArtAll.set(artId, list);
-  return normalized;
+  if (!next) {
+    byDefinition.delete(definitionId);
+    return;
+  }
+  byDefinition.set(definitionId, next);
+  if (next.tagId && (!restoring || !byTag.has(String(next.tagId)))) byTag.set(String(next.tagId), next);
+  byTag.set(definitionId, next);
+  const list = byArtAll.get(next.artId) ?? [];
+  list.push(next);
+  byArtAll.set(next.artId, list);
 }
 
 /** Remove a definition and every lookup alias owned by it. `expected` makes
@@ -94,16 +130,16 @@ export function unregisterItem(id, expected = null) {
     ? String(id?.definitionId ?? id?.id ?? '')
     : String(id ?? '');
   const current = byDefinition.get(definitionId);
-  if (!current || (expected && current !== expected)) return false;
-  byDefinition.delete(definitionId);
-
-  const variants = (byArtAll.get(current.artId) ?? [])
-    .filter((entry) => entry !== current);
-  if (variants.length) byArtAll.set(current.artId, variants);
-  else byArtAll.delete(current.artId);
-  for (const [tag, value] of byTag) {
-    if (value === current) byTag.delete(tag);
+  if (!current) return false;
+  const underlying = underStudio.get(definitionId);
+  if (expected && current !== expected) {
+    if (expected !== underlying) return false;
+    syncHooks(current, underlying, null);
+    underStudio.delete(definitionId);
+    return true;
   }
+  underStudio.delete(definitionId);
+  publish(definitionId, underlying, true);
   return true;
 }
 
@@ -114,6 +150,21 @@ export function getItem(id) {
   return typeof id === 'string' ? (byDefinition.get(id) ?? byTag.get(id)) : undefined;
 }
 export function getItemByDefinition(id) { return byDefinition.get(String(id)); }
+export function getDefaultItemByDefinition(id) {
+  const row = getItemByDefinition(id);
+  return row?.studioDefinition ? underStudio.get(row.definitionId) : row;
+}
+export function allItemDefinitions() { return [...byDefinition.values()]; }
+/** Studio must still see the native script entry while its edit is active.
+ * A brand new local definition has no corresponding native entry. */
+export function defaultItemDefinitions() {
+  const rows = [];
+  for (const id of byDefinition.keys()) {
+    const source = getDefaultItemByDefinition(id);
+    if (source) rows.push(source);
+  }
+  return rows;
+}
 export function getItemByTag(tag) { return byTag.get(String(tag)); }
 export function itemVariants(artId) { return byArtAll.get(Number(artId)) ?? []; }
 export function itemsOfKind(kind) {

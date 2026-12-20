@@ -32,10 +32,11 @@ Zacznij od `[gmland studio`. [Studia i Atelier](atelier.md) prowadzą przez ogro
 | Panel | Jak go użyć |
 | --- | --- |
 | World Editor, World Design | Na mapie edytuj warstwy i prefabrykaty. **Inspect** i kliknięcie znacznika NPC pokazują trasę i historię. **Copy to GM Land** odtwarza szablon i zachowanie. W **World Design** ustaw regiony, spawny oraz tabele łupów. |
+| [NPC Studio](admin/npc-studio.md) i [Item Studio](admin/item-studio.md) | Wybierz **Default**, **Override** lub **Custom**. Zapis domyślnej definicji tworzy lokalne nadpisanie. **Compare & restore** przywraca jeden wpis. **Duplicate** tworzy osobny wpis z własnym ID. Bez pakietu Originals oba edytory pokazują wyłącznie Classic. |
 | Creature Studio, AI Graphs | W **Content Studio → Mobiles & AI** wybierz ciało, akcję, kierunek i prędkość. W **AI Graphs** wybierz zapisany graf i numer przypisanego NPC. **Follow NPC** pokazuje do ośmiu przejść z ostatniego kroku. **Freeze** zatrzymuje podgląd. |
 | Quest Studio, Director | **World Design → Quest + dialogue editor** analizuje projekt, symuluje odpowiedzi i sprawdza etapy. **Director** łączy sceny z obsadą, dialogami oraz podglądem postępów. |
 | Spell Studio | W **Content Studio → Spells** wybierz `config/spells.json` i **Check draft**. Przejdź przez siedem etapów na zadanych parametrach. Oddzielny formularz reagentów pokazuje ich użycie. W GM Land **Inspect selected player** odczytuje działające reguły domu. |
-| Item Studio, Housing Studio | **Content Studio** udostępnia definicje przedmiotów i katalog elementów domów. Projekty osiedli można rozstawiać prefabrykatami w **World Editor**. |
+| Housing Studio | **Content Studio** udostępnia definicje przedmiotów i katalog elementów domów. Projekty osiedli można rozstawiać prefabrykatami w **World Editor**. |
 | Economy Studio | W głównym **GM Land** wybierz **Load live markets**, wpisz parametry i użyj **Simulate trade**. Wykres oraz tabela pokazują stan magazynu, cenę i przepływ złota. |
 | Script Studio | Otwórz `/script-studio`. Skorzystaj z dokumentacji i wyszukiwania użyć. **Visual → Test** przechodzi po blokach reguły. Punkty zatrzymania dotyczą symulacji wizualnych bloków. Edycję dowolnego JavaScript sprawdzaj w zaufanej kopii skryptów na poligonie. |
 | Performance Studio | **Performance → Run replay → Save baseline**. Porównaj kolejną wersję z tym samym obciążeniem. Możesz też wybrać dwa raporty klienta z **Resource diagnostics → Export bundle**. |

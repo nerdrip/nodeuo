@@ -10,6 +10,7 @@
 // functional commands/templates instead of mirroring the C# inheritance tree.
 
 import { createItem, destroyItemBySerial } from '../_items.js';
+import { getDefaultTemplate } from '../_item-types.js';
 import { itemBySerial, mobileBySerial } from '../_entities.js';
 import { allItems, allMobiles, sendToClientsNear } from '../_spatial.js';
 import { spawnNPC } from '../npcs/vendors/_spawn.js';
@@ -164,7 +165,7 @@ const SECURE_LEVELS = new Set(['owner', 'coowner', 'friend', 'anyone']);
 function upsertTemplate(disposers, api, tmpl) {
   const templates = api.templates;
   if (!templates?.registerTemplate) return;
-  const prev = templates.getTemplate?.(tmpl.name) ?? templates.get?.(tmpl.name);
+  const prev = getDefaultTemplate(templates, tmpl.name);
   templates.registerTemplate(tmpl);
   disposers.push(() => {
     if (prev) templates.registerTemplate(prev);

@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fitting room · NodeUO Admin</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/admin-assets/dressing-room.css">
+  <script defer src="/admin-assets/dressing-room.js"></script>
+</head>
+<body>
+<header>
+  <a href="/" class="back">← Admin</a>
+  <svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.6" aria-hidden="true">
+    <path d="M12 5h8l6 5-2 6 4 14H4l4-14-2-6zM12 5l4 10 4-10M8 16h16M16 15v15M6 10l-4 8 4 2M26 10l4 8-4 2M16 5V1"/>
+  </svg>
+  <h1>Fitting room</h1>
+  <div id="npcContext" hidden>
+    <strong id="npcTitle">NPC Studio</strong>
+    <small>Items and hues only<span> · Body and skin are for preview</span></small>
+  </div>
+  <span id="status" role="status">Loading catalogue…</span>
+  <div class="row right" id="standaloneActions">
+    <a class="link" href="/item-studio">Item Studio ↗</a>
+    <a class="link" href="/npc-studio">NPC Studio ↗</a>
+    <button class="primary" id="save" disabled>Save outfit</button>
+  </div>
+  <div class="row right" id="npcActions" hidden>
+    <button id="cancelOutfit">Cancel</button>
+    <button id="useOutfit" class="primary" disabled>Use outfit</button>
+  </div>
+</header>
+<nav class="mobile" aria-label="Fitting room">
+  <a href="#preview">Preview</a><a href="#outfit">Outfit</a><a href="#browse">Catalogue</a>
+</nav>
+<main inert>
+  <section class="panel" id="browse">
+    <div class="controls">
+      <div class="row"><h2>Catalogue</h2><span class="right badge" id="count"></span></div>
+      <input id="search" type="search" aria-label="Search wearables" placeholder="Name, ID or graphic…">
+      <div class="filters">
+        <select id="filter" aria-label="Equipment slot"><option value="0">All slots</option></select>
+        <select id="source" aria-label="Source">
+          <option value="all">All sources</option><option value="definition">Definitions</option><option value="equipment">Classic art</option>
+        </select>
+      </div>
+      <div id="shortcuts" class="row">
+        <button data-slot="11">Hair</button><button data-slot="6">Hats</button>
+        <button data-slot="1">Main hand</button><button data-slot="2">Off hand</button>
+      </div>
+    </div>
+    <div id="results"></div>
+  </section>
+  <section class="panel" id="preview">
+    <div class="controls">
+      <div class="row">
+        <h2>Character</h2>
+        <div class="row right switch" id="modes" role="group" aria-label="Graphics" hidden>
+          <button data-mode="originals">Originals</button><button data-mode="classic">Classic</button>
+        </div>
+      </div>
+      <div class="row">
+        <select id="body" aria-label="Character">
+          <option value="400">Human · Male</option><option value="401">Human · Female</option>
+          <option value="605">Elf · Male</option><option value="606">Elf · Female</option>
+          <option value="666">Gargoyle · Male</option><option value="667">Gargoyle · Female</option>
+        </select>
+        <button data-hue="0" id="skin" class="colour"><span class="swatch"></span>Skin <span></span></button>
+      </div>
+    </div>
+    <div id="scenes">
+      <figure>
+        <figcaption>Paperdoll <button id="enlarge" title="Inspect paperdoll" aria-label="Inspect paperdoll">⛶</button></figcaption>
+        <div class="surface"><canvas id="paperdoll" aria-label="Paperdoll"></canvas><p role="status"></p></div>
+        <small id="paperdollNote"></small>
+      </figure>
+      <figure>
+        <figcaption>World <button id="worldInfo" aria-label="About world graphics" title="The current pack draws hair, a shirt, trousers and boots on the base character even with empty slots." hidden>i</button><button class="right" id="zoom" title="Change world zoom" aria-label="Change world zoom">2×</button></figcaption>
+        <div class="surface"><canvas id="map" aria-label="World animation"></canvas><p role="status"></p></div>
+        <small id="mapNote"></small>
+      </figure>
+    </div>
+    <div id="animation" class="controls">
+      <div class="row">
+        <select id="motion" aria-label="Animation">
+          <optgroup label="Movement">
+            <option value="4">Idle</option>
+            <option value="0" selected>Walk</option>
+            <option value="1">Walk armed</option>
+            <option value="2">Run</option>
+            <option value="3">Run armed</option>
+            <option value="5">Fidget 1</option>
+            <option value="6">Fidget 2</option>
+          </optgroup>
+          <optgroup label="Combat">
+            <option value="7">Guard · one hand</option>
+            <option value="8">Guard · two hands</option>
+            <option value="15">Combat walk</option>
+            <option value="9">Slash</option>
+            <option value="10">Unarmed 1</option>
+            <option value="11">Unarmed 2</option>
+            <option value="12">Two-handed strike</option>
+            <option value="13">Two-handed sweep</option>
+            <option value="14">Two-handed thrust</option>
+            <option value="16">Cast</option>
+            <option value="17">Area spell</option>
+            <option value="18">Bow</option>
+            <option value="19">Crossbow</option>
+            <option value="20">Hit</option>
+            <option value="21">Fall forward</option>
+            <option value="22">Fall back</option>
+          </optgroup>
+          <optgroup label="Rider poses">
+            <option value="25">Seated</option>
+            <option value="23">Ride slowly</option>
+            <option value="24">Ride fast</option>
+            <option value="26">Mounted strike</option>
+            <option value="27">Mounted bow</option>
+            <option value="28">Mounted crossbow</option>
+            <option value="29">Slap</option>
+          </optgroup>
+          <optgroup label="Gargoyle flight" id="flight" hidden disabled>
+            <option value="64">Hover</option>
+            <option value="65">Hover in combat</option>
+            <option value="62">Fly</option>
+            <option value="63">Fly fast</option>
+          </optgroup>
+        </select>
+        <div class="row turn">
+          <button id="prev" aria-label="Turn left">↶</button>
+          <select id="direction" aria-label="Facing">
+            <option value="0">Front</option><option value="1">Front ¾</option><option value="2">Side</option>
+            <option value="3">Back ¾</option><option value="4">Back</option><option value="5">Back ¾ ↔</option>
+            <option value="6">Side ↔</option><option value="7">Front ¾ ↔</option>
+          </select>
+          <button id="next" aria-label="Turn right">↷</button>
+        </div>
+      </div>
+      <div class="row">
+        <button id="play" aria-label="Pause">Ⅱ</button>
+        <input type="range" min="0" max="0" value="0" id="phase" aria-label="Animation frame">
+        <output for="phase" id="frame"></output>
+      </div>
+    </div>
+  </section>
+  <section class="panel" id="outfit">
+    <div class="controls">
+      <div class="row"><h2>Outfit</h2><span id="worn" class="badge"></span><button id="clear" class="right">Clear</button></div>
+      <div class="row">
+        <select id="sets" aria-label="Choose outfit">
+          <option value="">Choose outfit…</option>
+          <option value="npc" id="npcReset" hidden disabled>Original NPC draft</option>
+          <optgroup label="Presets">
+            <option value="guard">Town guard</option><option value="mage">Mage</option>
+            <option value="traveller">Traveller</option><option value="gargoyle">Gargoyle</option>
+          </optgroup>
+          <optgroup label="Saved in this browser" id="local"></optgroup>
+        </select>
+        <button id="delete" hidden>Delete</button>
+      </div>
+      <small>Select a piece to find alternatives. Tap its colour to try a new hue.</small>
+      <small id="outfitWarning" role="alert" hidden></small>
+    </div>
+    <div id="equipped"></div>
+  </section>
+</main>
+<dialog id="palette">
+  <div class="dye-layout">
+    <div id="swatchPreview"><canvas id="sampleDoll" aria-label="Preview hue on character"></canvas><p role="status"></p></div>
+    <form id="dye">
+    <div class="row"><h2 id="hueTitle">Choose hue</h2><button class="right" type="button" data-close>Cancel</button></div>
+    <div class="row hue-entry">
+      <span class="swatch" id="sample"></span>
+      <label for="hueId">Hue ID</label>
+      <input type="text" inputmode="text" id="hueId" required maxlength="6" placeholder="0 or 0x0000" autocomplete="off">
+      <button type="button" id="natural">Natural</button>
+    </div>
+    <div class="row" id="recent"></div>
+    <input type="search" id="findHue" aria-label="Find hue" placeholder="Filter by name or hue ID…">
+    <div id="hues"></div>
+    <div class="row">
+      <button type="button" id="earlier" aria-label="Previous hues">←</button><small id="hueCount"></small><button type="button" id="later" aria-label="Next hues">→</button>
+      <button class="right primary" id="applyHue">Apply hue</button>
+    </div>
+    </form>
+  </div>
+</dialog>
+<dialog id="saveDialog">
+  <form id="saveForm">
+    <h2>Save outfit</h2>
+    <p>Keep this character and visible equipment in this browser.</p>
+    <label for="setName">Name</label>
+    <input id="setName" required maxlength="48" autocomplete="off" placeholder="My outfit">
+    <div class="row"><button type="button" data-close>Cancel</button><button class="right primary" id="saveSet">Save</button></div>
+  </form>
+</dialog>
+<dialog id="baseInfo">
+  <div class="row"><h2>World graphics</h2><button class="right" data-close>Close</button></div>
+  <p>The current pack includes a single base sprite for each body. Hair, a shirt, trousers and boots are painted onto that sprite, so they can remain visible when those slots are empty.</p>
+  <p>Only the pieces listed in Outfit are equipped. A missing art warning means a selected piece has no graphic for that preview.</p>
+</dialog>
+<dialog id="inspect">
+  <div class="row"><h2>Paperdoll</h2><button class="right" data-close>Close</button></div>
+  <canvas id="large" aria-label="Large paperdoll"></canvas>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

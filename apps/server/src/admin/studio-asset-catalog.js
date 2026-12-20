@@ -2,6 +2,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { readDefinitionRows } from '../../../scripts/src/_definition-layers.js';
 
 export function createStudioAssetCatalog({ clientAssetsDir, scriptsDir }) {
   const cache = new Map();
@@ -122,9 +123,9 @@ export function createStudioAssetCatalog({ clientAssetsDir, scriptsDir }) {
       try { atlas = readClientAssetJson('mobiles-atlas-index.json'); }
       catch { atlas = readClientAssetJson('mobiles-atlas.json'); }
       const names = new Map();
-      for (const relative of ['config/monsters.json', 'config/npcs.json']) {
+      for (const kind of ['monsters', 'npcs']) {
         try {
-          const rows = JSON.parse(fs.readFileSync(path.join(scriptsDir, 'data', relative), 'utf8'));
+          const rows = readDefinitionRows(path.join(scriptsDir,'data/config'),kind);
           for (const row of (Array.isArray(rows) ? rows : [])) {
             const body = Number(row?.bodyId ?? row?.body);
             if (!Number.isFinite(body)) continue;
@@ -202,6 +203,19 @@ export function createStudioAssetCatalog({ clientAssetsDir, scriptsDir }) {
 
   return {
     invalidate() { cache.clear(); appearanceAssets = null; },
+    equipment() {
+      if (cache.has('equipment')) return cache.get('equipment');
+      if (!appearanceAssets) resolveItemAppearance(0);
+      if (!appearanceAssets) return [];
+      const entries = [];
+      for (const [artId,tile] of Object.entries(appearanceAssets.tiledata.statics ?? {})) {
+        if (!(tile?.layer > 0 && tile.layer <= 24 && tile.animId > 0)) continue;
+        const { maleGumpId, femaleGumpId } = resolveItemAppearance(artId);
+        entries.push({ artId:Number(artId), name:tile.name, layer:tile.layer, animation:tile.animId, maleGumpId, femaleGumpId });
+      }
+      cache.set('equipment',entries);
+      return entries;
+    },
     registerRoutes,
   };
 }

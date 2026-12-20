@@ -1030,8 +1030,11 @@ function dropLoot(world, corpse, mob) {
   // base table plus a low-chance rare table. ServUO `LootPack` chains
   // work the same way (BasePack + RarePack on champions/bosses).
   // Backwards-compat: `mob.lootTable = "name"` still works.
-  const tableNames = Array.isArray(table) ? table : (typeof table === 'string' ? [table] : null);
-  if (tableNames && lootRegistry) {
+  // A local boss can combine explicit item drops with a named rare table.
+  // Only strings are table names. Roll the inline drops independently.
+  const tableNames = Array.isArray(table) ? table.filter(t => typeof t === 'string')
+    : (typeof table === 'string' ? [table] : []);
+  if (tableNames.length && lootRegistry) {
     const dropped = [];
     // ServUO LootGeneration difficulty scaling: derive 0..1 difficulty
     // from fame (60k=boss) and hpMax (1000+=boss). Mobs at low fame
@@ -1069,7 +1072,6 @@ function dropLoot(world, corpse, mob) {
         if ((it.amount ?? 1) > 1) it.amount = Math.round(it.amount * lootMult);
       }
     }
-    return;
   }
   if (!Array.isArray(table)) return;
   for (const entry of table) {
@@ -1081,6 +1083,8 @@ function dropLoot(world, corpse, mob) {
       amount = lo + Math.floor(Math.random() * Math.max(1, hi - lo + 1));
     } else if (typeof entry.amount === 'number') {
       amount = entry.amount;
+    } else if (Number.isInteger(entry.min) && Number.isInteger(entry.max)) {
+      amount = entry.min + Math.floor(Math.random() * Math.max(1, entry.max - entry.min + 1));
     }
     amount = Math.max(1, Math.round(amount * lootMult));
     stampOrigin(createItem(world, {

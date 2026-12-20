@@ -1,6 +1,6 @@
 // Read-only authoring diagnostics. A draft may be inspected before it is
 // published; no player state, rewards, or conversation callbacks are touched.
-import fs from 'node:fs';
+import { readContentJSON } from '../../../scripts/src/_content-layers.js';
 import path from 'node:path';
 import { validateQuestDraft } from './world-authoring.js';
 
@@ -18,7 +18,7 @@ export function registerQuestDebugRoutes(routes, scriptsDir, sharedCtx) {
     try {
       const probe = sharedCtx?.systems?.questChains?.unavailableObjectives;
       return { ok:true, runtimeChecked:typeof probe==='function',
-        ...analyzeQuestChains(JSON.parse(fs.readFileSync(file, 'utf8')), probe) };
+        ...analyzeQuestChains(readContentJSON(file), probe) };
     }
     catch (error) { return { ok: false, error: error.message }; }
   } });

@@ -2,7 +2,7 @@
 // engine. Engine keeps the apply/cure/tick logic (status-effects timing);
 // this script supplies the per-level damage + interval table.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 import { setPoisonTable } from '../_poison.js';
@@ -16,7 +16,7 @@ export default async function register(api) {
     return () => {};
   }
   let table = [];
-  try { table = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+  try { table = readContentJSON(DATA); }
   catch (e) { api.log?.(`poison: ${e.message}`); return () => {}; }
   setPoisonTable(api, table);
   api.log?.(`poison: loaded ${table.length} levels`);

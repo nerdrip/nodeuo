@@ -87,8 +87,9 @@ function requiredRank(method, pathname) {
   if (pathname === '/api/preferences' || pathname === '/api/operations/client-metrics') return 1;
   // Match the Script Studio page, including source search, backups and drafts.
   // Activation can run the module with the same authority as the server.
+  if (pathname.startsWith('/api/item-studio/') || pathname.startsWith('/api/npc-studio/') || pathname.startsWith('/api/dressing-room/')) return 4;
   if (pathname.startsWith('/api/script-studio/') || pathname.split('/').filter(Boolean).join('/') === 'api/studio/client-models') return 4;
-  if (pathname.startsWith('/api/performance-lab/')) return 4;
+  if (pathname.startsWith('/api/performance-lab/') || pathname === '/api/world/setup') return 4;
   if (pathname.startsWith('/api/quests/player/') || pathname==='/api/quests/dialogs') return 4;
   if (executesCode(method, pathname) || pathname.startsWith('/api/accounts')) return 4;
   if (method === 'GET') return 1;
@@ -115,6 +116,7 @@ function requiresFreshAuth(method, pathname) {
     || pathname.startsWith('/api/platform/approvals') || pathname === '/api/platform/policy'
     || pathname === '/api/operations/scripts/control'
     || pathname.startsWith('/api/assets/editor')
+    || pathname.startsWith('/api/item-studio/') || pathname.startsWith('/api/npc-studio/') || pathname.startsWith('/api/dressing-room/')
     || (pathname === '/api/script-studio/file' && (method === 'PUT' || method === 'DELETE'))
     || pathname.startsWith('/api/nodeuo/rollouts')
     || pathname.startsWith('/api/nodeuo/releases'));
@@ -141,11 +143,12 @@ function etagForText(jsonText) {
 function applySecurityHeaders(req, res, secure) {
   const authority = httpAuthority(req.headers.host, secure);
   const wsOrigin = authority ? ` ${secure ? 'wss' : 'ws'}://${authority.host}` : '';
-  let pathname = '', embeddedModel = false;
+  let pathname = '', embeddedStudio = false;
   try {
     const url = new URL(req.url || '/', 'http://admin.local');
     pathname = url.pathname;
-    embeddedModel = pathname === '/model-studio' && url.searchParams.get('embedded') === '1';
+    embeddedStudio = (pathname === '/model-studio' && url.searchParams.get('embedded') === '1')
+      || (pathname === '/dressing-room' && url.searchParams.get('target') === 'npc');
   } catch { pathname = ''; }
   // The map and data workbenches are deliberately embedded by the
   // same-origin admin shell. DENY/'none' made Chrome replace every iframe
@@ -154,7 +157,7 @@ function applySecurityHeaders(req, res, secure) {
   // dense three-column workspace benefits from the full viewport and no
   // longer depends on iframe policy. Keep every other page non-frameable and
   // never allow a foreign origin to embed an editor.
-  const sameOriginWorkbench = req.method === 'GET' && (EMBEDDABLE_ADMIN_PATHS.has(pathname) || embeddedModel);
+  const sameOriginWorkbench = req.method === 'GET' && (EMBEDDABLE_ADMIN_PATHS.has(pathname) || embeddedStudio);
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('x-frame-options', sameOriginWorkbench ? 'SAMEORIGIN' : 'DENY');
   res.setHeader('referrer-policy', 'no-referrer');
@@ -489,6 +492,15 @@ export function startAdminServer(opts) {
         return;
       }
 
+      const studioPage = req.url?.split('?',1)[0];
+      if (req.method === 'GET' && ['/item-studio','/npc-studio','/dressing-room'].includes(studioPage)) {
+        const session = readSession(req);
+        if (!session) { res.writeHead(302, { location: '/login' }); res.end(); return; }
+        if (accessRank(session.accessLevel) < 4) { res.writeHead(403); res.end('Admin access is required for this studio.'); return; }
+        sendCachedStatic(req, res, path.join(HERE, studioPage.slice(1) + '.html'), 'text/html; charset=utf-8');
+        return;
+      }
+
       if (req.method === 'GET' && (req.url === '/model-studio' || req.url?.startsWith('/model-studio?'))) {
         const session = readSession(req);
         if (!session) { res.writeHead(302, { location: '/login' }); res.end(); return; }
@@ -519,10 +531,11 @@ export function startAdminServer(opts) {
       // the same directory also contains private server-side modules.
       if (req.method === 'GET' && req.url?.startsWith('/admin-assets/')) {
         const name = decodeURIComponent(new URL(req.url, 'http://x').pathname.replace('/admin-assets/', ''));
-        if (!DIRECTOR_MEDIA.has(name) && !new Set(['admin.css', 'admin-core.js', 'map-worker.js', 'studio-workbenches.js',
+        if (!DIRECTOR_MEDIA.has(name) && !new Set(['admin.css', 'admin-core.js', 'content-layers.js', 'content-layers.css', 'map-worker.js', 'studio-workbenches.js',
           'director.js', 'director.css', 'director-cast.js', 'director-events.js', 'director-course.js', 'director-calendar.js', 'director-checks.js', 'director-scenes.js', 'director-player.js',
-          'gm-land.js', 'gm-land.css', 'encounter-studio.js', 'npc-lens.js',
-          'atelier.js', 'atelier.css', 'model-studio.js', 'model-studio.css', 'model-library.js', 'model-library.css',
+          'gm-land.js', 'gm-land.css', 'encounter-studio.js', 'npc-lens.js', 'world-setup.js', 'world-setup.css',
+          'dressing-room.js', 'dressing-room.css', 'map-workbench.js', 'map-workbench.css', 'map-terrain.js',
+          'item-studio.js', 'item-studio.css', 'npc-studio.js', 'npc-studio.css', 'atelier.js', 'atelier.css', 'model-studio.js', 'model-studio.css', 'model-library.js', 'model-library.css',
           'movement-core.js', 'quest-playthrough.js', 'dialog-registry.js', 'walk-preview.js', 'walk-preview.css', 'landscape-brush.js',
           'performance-lab.js', 'performance-lab.css', 'incident-plot.js', 'world-inspector.js', 'world-inspector.css', 'time-machine.js',
           'studio-gumps.js', 'studio-gumps.css', 'studio-gump-samples.json', 'script-studio/workspace.css', 'script-studio/workspace.js']).has(name)) {
@@ -803,7 +816,10 @@ export function startAdminServer(opts) {
         }
         let body = null;
         if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') {
-          body = await readBody(req);
+          // A single ServUO placement catalogue can exceed 8 MiB, especially
+          // when sent as escaped, indented JSON by the legacy editor.
+          const largeCatalogue = ['/api/data-tree/file','/api/data/file','/api/studio/validate'].includes(u.pathname);
+          body = await readBody(req, largeCatalogue ? 32 : 8);
         }
         let idempotencyEntryKey = '';
         let idempotencyFingerprint = '';
@@ -967,12 +983,12 @@ function replacerForBigInt(_k, v) {
   return v;
 }
 
-function readBody(req) {
+function readBody(req, maxMiB = 8) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
     let settled = false;
-    const MAX = 8 * 1024 * 1024;
+    const MAX = maxMiB * 1024 * 1024;
     req.on('data', (c) => {
       if (settled) return;
       total += c.length;

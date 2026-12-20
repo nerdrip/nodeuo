@@ -8,7 +8,7 @@
 
 // Boss encounter blueprints — `data/world/spawns/dungeon-revamp-bosses.json`.
 // `region` arrives as a regex source string; compile to RegExp here.
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 import { allMobiles } from '../_spatial.js';
@@ -19,7 +19,7 @@ const __DATA = path.resolve(__HERE, '../data/world/spawns/dungeon-revamp-bosses.
 
 let ENCOUNTERS = [];
 try {
-  const cfg = JSON.parse(fs.readFileSync(__DATA, 'utf8'));
+  const cfg = readContentJSON(__DATA);
   ENCOUNTERS = (cfg.encounters ?? []).map((e) => ({
     ...e,
     region: typeof e.region === 'string' ? new RegExp(e.region, 'i') : e.region,

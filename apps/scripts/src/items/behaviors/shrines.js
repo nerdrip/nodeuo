@@ -14,7 +14,7 @@ import { canCreateItem, destroyItemBySerial } from '../../_items.js';
  * Decorative/Shrine*.cs`. Loaded once per server boot inside the script
  * disposer scope so a hot-reload re-spawns them at the same spots.
  */
-const SHRINES = [
+export const SHRINES = [
   { name: 'Spirituality', x: 1738, y: 2967 },
   { name: 'Compassion',   x: 1858, y: 873  },
   { name: 'Valor',        x: 2491, y: 3930 },
@@ -25,7 +25,8 @@ const SHRINES = [
   { name: 'Humility',     x: 4274, y: 3697 },
 ];
 
-export function placeCanonicalShrines(api) {
+export function placeCanonicalShrines(api, { facets, restoreOnly } = {}) {
+  if (facets && !facets.includes(1)) return { added: 0, skipped: 0 };
   const shrines = api.systems?.shrines;
   if (!shrines || !canCreateItem(api, api.world)) return { added: 0, skipped: SHRINES.length };
   let added = 0;
@@ -39,6 +40,7 @@ export function placeCanonicalShrines(api) {
     if (!item.shrine && item.name === `Shrine of ${cfg.name}`) item.shrine = { name: cfg.name, fullRestore: false };
     if (item.shrine?.name === cfg.name) present.add(cfg.name);
   }
+  if (restoreOnly) return { added, skipped: present.size };
   for (const cfg of SHRINES) {
     if (present.has(cfg.name)) { skipped++; continue; }
     shrines.placeShrine(api, api.world, cfg);
@@ -47,10 +49,11 @@ export function placeCanonicalShrines(api) {
   return { added, skipped };
 }
 
-export function deleteCanonicalShrines(api) {
+export function deleteCanonicalShrines(api, { facets } = {}) {
+  if (facets && !facets.includes(1)) return { removed: 0 };
   const names = new Set(SHRINES.map((entry) => entry.name));
   const victims = [...allItems(api)]
-    .filter((item) => item.script === 'shrine' && names.has(item.shrine?.name))
+    .filter((item) => item.map === 1 && item.script === 'shrine' && names.has(item.shrine?.name))
     .map((item) => item.serial);
   for (const serial of victims) destroyItemBySerial(api, serial);
   return { removed: victims.length };
@@ -99,12 +102,10 @@ export default function register(api) {
     },
   });
 
-  // Reconcile only an already-populated world. CreateWorld calls the same
-  // helper explicitly; a wiped shard therefore stays truly empty on reboot.
-  if (api.world?._createWorldDone !== false) {
-    const placed = placeCanonicalShrines(api);
-    if (placed.added) api.log?.(`shrines: placed ${placed.added} new shrines`);
-  }
+  // Rebind legacy metadata after a partial import without placing missing
+  // shrines until the stage is explicitly selected.
+  const placed = placeCanonicalShrines(api, { restoreOnly: api.world?._createWorldDone === false });
+  if (placed.added) api.log?.(`shrines: placed ${placed.added} new shrines`);
 
   // Admin: `[shrine <Name>` drops a custom shrine at sender's feet.
   if (api.commands) {

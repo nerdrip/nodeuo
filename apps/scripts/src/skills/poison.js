@@ -12,7 +12,7 @@
 //   3 deadly   (95 poisoning)
 //   4 lethal   (110 poisoning, AOS only)
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { isPackedOrWorn, packItems } from '../_inventory.js';
 import { destroyItemBySerial } from '../_items.js';
 import { itemBySerial } from '../_entities.js';
@@ -54,8 +54,7 @@ export default function register(api) {
     run(ctx) {
       const sender = ctx.sender;
       if (!sender) return;
-      const rawSkill = sender.skills?.[SKILL_POISONING] ?? sender.skills?.[String(SKILL_POISONING)] ?? 0;
-      const skill = normalizeSkillValue(rawSkill);
+      const skill = effectiveSkill(sender, SKILL_POISONING);
       if (skill < 30) {
         ctx.state.sendSystemMessage('You lack the skill to apply poison safely.');
         return;

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NPC Studio · NodeUO Admin</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/admin-assets/item-studio.css">
+  <link rel="stylesheet" href="/admin-assets/npc-studio.css">
+  <script defer src="/admin-assets/npc-studio.js"></script>
+</head>
+<body>
+<header>
+  <a href="/" class="back">← Admin</a>
+  <svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+    <path d="M16 1 30 9v16l-14 8-14-8V9z M6 27c1-5 5-8 10-8s9 3 10 8"/><circle cx="16" cy="13" r="5"/>
+  </svg>
+  <h1>NPC Studio</h1>
+  <span id="status" role="status">Loading catalogue…</span>
+  <div class="actions">
+    <button id="discard" disabled>Discard</button>
+    <button id="copy" disabled>Duplicate</button>
+    <button class="primary" id="save" disabled>Save override</button>
+  </div>
+</header>
+<main inert>
+  <aside class="card">
+    <div class="tools">
+      <div class="row"><h2>Catalogue</h2><button id="new">＋ New NPC</button></div>
+      <div id="kinds" role="group" aria-label="Definition type">
+        <button data-kind="npcs">NPCs</button><button data-kind="monsters">Mobs</button>
+      </div>
+      <input id="search" type="search" aria-label="Search definitions" placeholder="Name, ID, role or body…">
+      <div class="origin-filters" role="group" aria-label="Source">
+        <button data-origin="all" aria-pressed="true">All</button>
+        <button data-origin="default">Default</button>
+        <button data-origin="override">Override</button>
+        <button data-origin="custom">Custom</button>
+      </div>
+      <div class="row compact"><span class="eyebrow" id="count"></span><button id="reload">↻ Refresh</button></div>
+    </div>
+    <div id="results"></div>
+  </aside>
+  <section class="card editor">
+    <div id="title"></div>
+    <nav id="tabs" aria-label="Definition settings">
+      <button data-tab="profile">Profile</button><button data-tab="stats">Stats</button>
+      <button data-tab="skills">Skills</button><button data-tab="outfit">Outfit</button>
+      <button data-tab="loot">Loot</button>
+    </nav>
+    <div id="form"></div>
+    <div id="summary"></div>
+  </section>
+  <section class="card stage">
+    <div class="row"><h2>Preview</h2>
+      <div id="modes" role="group" aria-label="Paperdoll style" hidden>
+        <button data-mode="classic" aria-pressed="true">Classic</button>
+        <button data-mode="originals">Originals</button>
+      </div>
+    </div>
+    <div id="portrait"><div id="illustration"></div><div id="caption"></div></div>
+    <div id="facts"></div>
+    <div class="row" id="spawn"><code id="command"></code><button id="copyCommand">Copy command</button></div>
+  </section>
+</main>
+<dialog id="fittingDialog" aria-label="Fit the selected NPC outfit">
+  <div id="fitLoading">Opening the fitting room… <button data-close>Cancel</button></div>
+  <div id="fitError" role="alert" hidden></div>
+</dialog>
+<dialog id="picker">
+  <div class="row"><h2 id="pickTitle">Choose graphic</h2><button data-close>Close</button></div>
+  <input type="search" id="find" aria-label="Find graphic" placeholder="Filter by name or number">
+  <div id="assets"></div>
+  <div class="row"><button id="prev">← Previous</button><small id="page"></small><button id="next">Next →</button></div>
+</dialog>
+<dialog id="comparison">
+  <div class="row"><h2>Compare with default</h2><button data-close>Close</button></div>
+  <p id="changeNote"></p>
+  <div class="differences"></div>
+  <div class="actions"><button class="primary" id="restore">Restore default</button></div>
+</dialog>
+<dialog id="decision">
+  <h2 id="decisionTitle"></h2><p id="decisionText"></p>
+  <form method="dialog" class="actions">
+    <button value="cancel">Cancel</button><button class="primary" value="yes" id="confirm">Continue</button>
+  </form>
+</dialog>
+<dialog id="auth">
+  <h2>Confirm access</h2><p>Confirm your admin password to continue.</p>
+  <form>
+    <input type="password" aria-label="Password" required autocomplete="current-password">
+    <p role="alert"></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Confirm</button></div>
+  </form>
+</dialog>
+<div id="toast" role="alert" hidden></div>
+</body>
+</html>

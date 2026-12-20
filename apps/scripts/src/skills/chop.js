@@ -9,7 +9,7 @@
 // We approximate with a wide range 0x0CCA..0x0D75 plus a handful of
 // special-cases.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { findInPack } from '../_inventory.js';
 import { attachCaddellite } from '../items/scripts/functional/servuo-p1-items.js';
 
@@ -61,9 +61,7 @@ export default function register(api) {
           return;
         }
         cooldown.set(mob, now);
-        const skill = normalizeSkillValue(
-          mob.skills?.[SKILL_LUMBERJACKING] ?? mob.skills?.[String(SKILL_LUMBERJACKING)] ?? 0,
-        );
+        const skill = effectiveSkill(mob, SKILL_LUMBERJACKING);
         const chance = Math.min(0.95, Math.max(0.10, skill / 100));
         if (Math.random() >= chance) {
           ctx.state.sendSystemMessage('Your axe glances off the bark.');

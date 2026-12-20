@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import * as protocol from '@uo/protocol';
 import { hitChance, rollDamage } from '../combat-formulas.js';
+import { readDefinitionRows } from '../../../scripts/src/_definition-layers.js';
 
 const files = {
   aggressive: 'aggressive',
@@ -97,7 +98,7 @@ export function runScriptTrial(data, root = path.resolve(import.meta.dirname, '.
 async function execute(input, root) {
   let rand = input.seed;
   Math.random = () => (rand = (Math.imul(rand, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const defs = JSON.parse(await readFile(path.join(root, 'data/config/monsters.json'), 'utf8'));
+  const defs = readDefinitionRows(path.join(root, 'data/config'), 'monsters');
   const templates = new Map(defs.map((t) => [t.definitionId, t]));
   const behaviors = new Map(),
     walls = new Set(input.walls);
@@ -199,7 +200,7 @@ async function execute(input, root) {
         str: attr('str', 50),
         dex: attr('dex', 50),
         int: attr('int', 50),
-        armor: attr('armor', Math.floor(attr('str', 50) / 10)),
+        armor: attr('ar', attr('armor', Math.floor(attr('str', 50) / 10))),
         weaponSkill: attr('weaponSkill', Math.min(100, Math.floor(attr('str', 50) * 0.7))),
         stam: attr('dex', 50),
         hp,

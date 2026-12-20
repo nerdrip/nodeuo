@@ -4,7 +4,7 @@
 // already handles sailing; this file adds the static items players
 // craft + interact with.
 
-
+import { getDefaultMobile } from '../../_mobile-types.js';
 
 // --- script loader pattern: queue at module-load, flush in default register() ---
 const __PENDING__ = [];
@@ -111,6 +111,8 @@ const SEA_NPCS = [
 export default function register(api) {
   if (api.npcs?.register) {
     for (const [name, body, hue] of SEA_NPCS) {
+      // 'Shipwright' already resolves to the shipped 'shipwright' vendor.
+      if (getDefaultMobile(api.npcs,name)) continue;
       try {
         api.npcs.register({
           kind: name, body, hue,

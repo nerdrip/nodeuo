@@ -5,8 +5,9 @@ a web client, a Node.js shard and an admin panel for building quests, placing
 NPCs and running events. You can also connect a compatible desktop client
 or press **F8** in the browser to try the optional 3D view.
 
-**New in [1.4.0](CHANGELOG.md)** · [The Fall of Minoc](#the-fall-of-minoc) ·
-[Spell and building workshops](docs/game-systems/arcane-workshop.md) ·
+**New in [1.5.0](CHANGELOG.md)** · [World setup](docs/admin/world-setup.md) ·
+[Local overrides](docs/admin/content-layers.md) · [Item Studio](docs/admin/item-studio.md) ·
+[NPC Studio](docs/admin/npc-studio.md) · [Fitting room](docs/admin/dressing-room.md) ·
 [Upgrading an existing world](#upgrading-an-existing-world)
 
 [Run locally](#run-locally) · [Screenshots](#screenshots) · [Game files](#artwork-and-extraction) · [Connect](#connections-and-compatibility) · [GM Land](#try-gm-land) · [Script API](docs/server-scripting.md) · [All guides](docs/README.md)
@@ -81,7 +82,21 @@ again to return to the isometric view. [Controls](#play-in-first-person) ·
 - **Author and operate.** In the admin panel, inspect accounts and entities,
   manage saves, edit content and gumps, inspect NPC behaviour, simulate
   quests and compare performance captures. The [world editor](docs/admin/iso-world-editor.md)
-  handles map layers, prefabs and rollback. Script Studio offers source
+  includes a terrain generator, map layers, prefabs and undo. Use
+  [World setup](docs/admin/world-setup.md) to review and run content stages
+  for selected facets. [Content Studio](docs/admin/content-layers.md) keeps
+  imported ServUO catalogues intact. Compare or restore individual entries,
+  review a profile's local changes and manage new records separately.
+  [Item Studio](docs/admin/item-studio.md)
+  edits equipment and ordinary items with stat and skill bonuses, commands and
+  triggered effects. [NPC Studio](docs/admin/npc-studio.md) manages townsfolk,
+  creatures, outfits and loot. Both studios separate shipped definitions,
+  reversible overrides and new records. Originals previews appear automatically
+  when a character pack is available. The [Fitting room](docs/admin/dressing-room.md)
+  shows the same outfit on a paperdoll and a moving character, with separate
+  colours for each slot and local presets. Open it from **NPC Studio → Outfit**
+  to assign a fixed outfit or weighted outfit variants to a profession.
+  Script Studio offers source
   editing, visual rules, usage search and an integrated API reference.
 
 ## Run locally
@@ -129,20 +144,27 @@ panel manages the running shard.
    shard and create a character. On an empty local database with the launcher
    defaults, the first game Admin uses the panel credentials.
 3. For a test session, follow [Try GM Land](#try-gm-land). To populate a new
-   **main world**, sign in there as an administrator and enter `[createworld`
-   in game chat. This changes persistent world data. Extracting maps by itself
-   supplies terrain and fixed scenery.
+   **main world**, open [World setup](docs/admin/world-setup.md) in the admin
+   panel. Select all six facets and all stages, choose **Review plan** and
+   confirm. In game, an administrator can also run `[createworld`. Either
+   method changes persistent world data. Extraction supplies the terrain
+   and fixed scenery.
 4. To check a populated world, walk up to a banker and say `bank` in
    ordinary chat. Say `balance` to check your gold. GMs can use
    `[go britain-bank` to reach the bank entrance in Trammel.
 
 ### Upgrading an existing world
 
-Back up the full save directory, then restart the server and reload the
-client. On a populated shard the server restores registered XML groups,
-repairs missing NPC clothes and reconnects shops and other services. It
-also corrects obsolete spawn locations and replaces recognizable XML
-placeholders with their intended items.
+Before updating to 1.5.0, back up the full save directory together with
+`apps/scripts/src/data/local/` if present. Preserve any direct edits to the
+installed `data/config/` and `data/world/` files before updating the code.
+The panel now saves [local changes](docs/admin/content-layers.md) separately.
+Restoring a catalogue leaves previously placed objects and terrain in place.
+
+Restart the server and reload the client. On a populated shard the server
+restores registered XML groups, repairs missing NPC clothes and reconnects
+shops and other services. It also corrects obsolete spawn locations and
+replaces recognizable XML placeholders with their intended items.
 
 Use `[createworld gump` to review the stages. An Admin can run
 `[createworld force` to fill missing content and record world content
@@ -313,7 +335,9 @@ configuring HTTPS termination. See [server configuration](apps/server/src/config
 through a persistence worker. While it runs, `world.sqlite-wal` and
 `world.sqlite-shm` accompany `world.sqlite`. Use the admin backup operation
 or shut down gracefully and checkpoint SQLite before copying files. Preserve
-auxiliary state such as houses and map edits.
+auxiliary state such as houses and map edits. Include the active scripts
+directory’s [local content layers](docs/admin/content-layers.md#storage)
+in the same backup.
 
 On first migration, legacy accounts, player characters, inventories and pets
 are imported. Legacy NPCs and generated objects are discarded. Keep a backup
@@ -332,8 +356,8 @@ Classic works with the standard extraction. For **NodeUO Originals · 4×**,
 unpack the private folder once so that `index.json` sits directly inside
 `apps/client/public/custom/nodeuo-originals/`. Run `pnpm originals:check`
 to inspect the base installation. For layered characters, use the separate
-[character checks](docs/architecture/originals-characters.md). Refresh the login screen or rebuild the production
-client. The graphics selector appears only with a compatible installation.
+[character checks](docs/architecture/originals-characters.md). Refresh the
+login screen or rebuild the production client. The graphics selector appears only with a compatible installation.
 Removing the folder restores Classic. Shared UI and NPC illustrations still
 load. The browser can use standard atlases for sprite geometry and missing
 frames when legacy `assets/nodeuo-originals-support/` metadata is absent.
@@ -462,7 +486,7 @@ the entire figure fall back to the compatible Classic layout.
 | [packages/nodeuo-protocol](packages/nodeuo-protocol) | Independently versioned NodeUO JSON schemas |
 | [packages/extractor](packages/extractor/README.md) | Offline conversion and atlas generation using Node.js and sharp |
 
-Application version `1.4.0` follows [package.json](package.json). The private
+Application version `1.5.0` follows [package.json](package.json). The private
 [JSON protocol package](packages/nodeuo-protocol/package.json) is at `2.1.0`.
 See the [changelog](CHANGELOG.md) for release history.
 
@@ -537,6 +561,8 @@ Browser audits need local game data and the browser specified by the audit.
 | [Outbound queues and slow receivers](tools/audit/outbound-pressure.md) | `node tools/audit/outbound-pressure.mjs` |
 | [The Northern Lights over native TCP](docs/game-systems/northern-lights.md) | `node tools/audit/gm-land.mjs --aurora` |
 | [First arrival and movement](docs/architecture/arrival-streaming.md) | `pnpm --dir apps/client exec vitest run arrival-streaming` |
+| [Catalogue changes and restoration](docs/admin/content-layers.md) | `pnpm audit:content-layers`, `pnpm audit:gm-land-catalogues` |
+| [Item Studio](docs/admin/item-studio.md) and [NPC outfits](docs/admin/npc-studio.md) | `pnpm audit:item-studio`, `pnpm audit:npc-wardrobe` |
 | [Local release checks and recovery](docs/operations/field-release.md) | `pnpm release:check` |
 | [XML spawns, NPC outfits and item sources](apps/scripts/src/data/README.md) | `pnpm audit:xml-live` with all six maps extracted |
 | [Production security and deployment](docs/operations/production-security.md) | `pnpm audit:security`, `pnpm release:check --github` |

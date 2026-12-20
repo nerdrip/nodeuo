@@ -18,7 +18,7 @@
 // touching the registry. They derive from the same JSON+per-spell-cast
 // data so there's exactly one place to update.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -32,7 +32,7 @@ const _RELOADING = new URL(import.meta.url).searchParams.get('nodeuoScript')?.st
 
 /** Raw catalog rows keyed by id-string. */
 const SPELL_DATA = (() => {
-  try { return JSON.parse(fs.readFileSync(_SPELLS_JSON, 'utf8')); }
+  try { return readContentJSON(_SPELLS_JSON); }
   catch (e) {
     if (_RELOADING) throw e;
     console.warn('[spells] cannot read spells.json:', e.message);

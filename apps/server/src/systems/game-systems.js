@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+import { readContentJSON } from '../../../scripts/src/_content-layers.js';
 import { createHash } from 'node:crypto';
 import { childrenOf } from '../world/items.js';
 import { createGameSystemAdapterRegistry } from './game-system-adapters.js';
@@ -319,7 +319,10 @@ export function validateGameSystemCatalog(rawCatalog, { expectedCount = null } =
 }
 
 export function loadGameSystemCatalog(sourceFile, options = {}) {
-  const parsed = JSON.parse(fs.readFileSync(sourceFile, 'utf8'));
+  return checkedCatalog(readContentJSON(sourceFile), options);
+}
+
+function checkedCatalog(parsed, options = {}) {
   const result = validateGameSystemCatalog(parsed, options);
   if (!result.ok) throw new Error(`Invalid game-system catalog:\n${result.errors.join('\n')}`);
   return result;
@@ -507,13 +510,19 @@ export class GameSystemRuntime {
     world._gameSystemRuntime = this;
   }
 
-  reloadCatalog() {
+  reloadCatalog({ ifChanged = false } = {}) {
     // The shipped catalog contains 100 systems, but the format is deliberately
     // extensible: an administrator may add or archive definitions later.
-    const result = loadGameSystemCatalog(this.sourceFile);
+    const data = readContentJSON(this.sourceFile);
+    const hash = createHash('sha256').update(JSON.stringify(data)).digest('hex');
+    if (ifChanged && hash === this.catalogHash) {
+      return { ok: true, count: this.definitions.size, revision: this.catalogRevision, unchanged: true };
+    }
+    const result = checkedCatalog(data);
     const adapterValidation = this.adapters.validate(result.definitions);
     if (!adapterValidation.ok) throw new Error(`Invalid game-system adapters:\n${adapterValidation.errors.join('\n')}`);
     this.definitions = new Map(result.definitions.map((definition) => [definition.id, definition]));
+    this.catalogHash = hash;
     this.catalogRevision++;
     for (const instance of this.instances.values()) {
       // Live instances keep their immutable definition snapshot. Removing or

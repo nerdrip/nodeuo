@@ -5,6 +5,7 @@
 
 import { GumpPic } from './gump-pic.js';
 import { assets } from '../../assets/asset-manager.js';
+import { paperdollItemId } from '../../assets/equipment-presentation.js';
 import { staticFlags } from '../../shared/tiledata.js';
 import { FLAG_PARTIAL_HUE } from '../../shared/tiledata-flags.js';
 
@@ -28,7 +29,8 @@ export class PaperDollInteractable extends GumpPic {
     // loading/missing placeholder at the paperdoll body offset looked like a
     // miniature shirt in its top-left corner, especially after rapid re-open.
     // Wait invisibly for the authoritative art instead.
-    const partialHue = !isBackpackSlot && Boolean(staticFlags(assets.tiledata, equipment?.itemId) & FLAG_PARTIAL_HUE);
+    const model = paperdollItemId(equipment, assets.graphicsVersion);
+    const partialHue = !isBackpackSlot && Boolean(staticFlags(assets.tiledata, model) & FLAG_PARTIAL_HUE);
     super(gumpId, { hue, partialHue, loadTexture, showShimmer: false, showFallback: false,
       highResolutionHue: true, hueRenderer: renderer });
     this.layer = layer | 0;

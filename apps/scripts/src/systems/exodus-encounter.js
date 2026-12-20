@@ -104,7 +104,8 @@ function summon(api, world, altar, user) {
 
 export default function register(api) {
   const seed = {
-    apply() {
+    apply({ facets } = {}) {
+      if (facets && !facets.includes(SITE.map)) return { added: 0 };
       if (api.game.findItem(atSite)) return { added: 0 };
       const z = api.game.movement.findStandingZ(SITE.map, SITE.x, SITE.y, SITE.z);
       // ServUO ExodusTomeAltar uses the ritual tome, not the portable deed.
@@ -112,7 +113,8 @@ export default function register(api) {
         name: 'Exodus Summoning Altar', script: ALTAR, movable: false });
       return item ? { added: 1 } : { failed: 1 };
     },
-    remove() {
+    remove({ facets } = {}) {
+      if (facets && !facets.includes(SITE.map)) return { removed: 0 };
       const altar = api.game.findItem(atSite);
       return { removed: altar && api.game.item.destroy(altar) ? 1 : 0 };
     },

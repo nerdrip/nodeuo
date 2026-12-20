@@ -1,5 +1,7 @@
 // Assemble the optional Originals pack without any Classic animation input.
-import { wardrobeItems } from './originals-wardrobe-items.mjs';
+import { wardrobeItems, wardrobeVariants } from './originals-wardrobe-items.mjs';
+import { wardrobeDesigns } from './originals-wardrobe-designs.mjs';
+import { inspectWardrobe } from './originals-wardrobe-coverage.mjs';
 import { paperdoll } from './originals-wardrobe-portraits.mjs';
 import { wardrobeWorld } from './originals-wardrobe-world.mjs';
 import { readFile, mkdir, readdir, writeFile, rename } from 'node:fs/promises';
@@ -73,7 +75,7 @@ async function verify() {
     pages++;
   }
   assert.equal(hash(await readFile(file)), hash(snapshot), 'Publication changed during verification');
-  return { verified: true, pages, files: images.size, bodies: Object.keys(entries), index: hash(snapshot) };
+  return { verified: true, pages, files: images.size, bodies: Object.keys(entries), coverage, index: hash(snapshot) };
 }
 
 async function publish(entries, expected) {
@@ -101,12 +103,16 @@ async function publish(entries, expected) {
 }
 
 const entries = {};
-const items = wardrobeItems(JSON.parse(await readFile(join(root, 'apps/client/public/assets/tiledata.json'))).statics);
-const worldFor = await wardrobeWorld(items, asset);
+const coverage = {};
+const { statics } = JSON.parse(await readFile(join(root, 'apps/client/public/assets/tiledata.json')));
+const itemTypes = JSON.parse(await readFile(join(root, 'apps/scripts/src/data/config/item-types.json')));
+const variants = wardrobeDesigns(wardrobeVariants(wardrobeItems(statics, itemTypes), statics), statics);
+const worldFor = await wardrobeWorld(variants, asset);
 for (const body of [400, 401, 605, 606, 666, 667]) {
   const world = await worldFor(body);
-  const doll = await paperdoll(body, items, asset);
+  const doll = await paperdoll(body, variants, asset);
   assert(parseCharacterSet(world, body), 'Invalid world manifest ' + body);
+  coverage[body] = await inspectWardrobe(world, doll, variants, file => images.get(file.slice(head.length)));
   for (const overrides of [doll.itemOverrides, ...Object.values(doll.layerOverrides)]) {
     assert(validOriginalsFitItemOverrides(overrides, {}, doll.paperdolls, body));
   }
@@ -124,5 +130,5 @@ if (process.argv[2] === '--verify' && process.argv.length === 3) {
 } else if (process.argv.length > 2) {
   throw new Error('Use --verify, --publish <current sha256 of index.json> or no arguments for a dry run');
 }
-if (process.argv[2] !== '--verify') console.log(JSON.stringify({ entries, files: Object.fromEntries([...images].map(([key, data]) => [key, data.length])),
+if (process.argv[2] !== '--verify') console.log(JSON.stringify({ entries, coverage, files: Object.fromEntries([...images].map(([key, data]) => [key, data.length])),
   bytes: [...images.values()].reduce((sum, data) => sum + data.length, 0), index: hash(await readFile(join(base, 'index.json'))) }));

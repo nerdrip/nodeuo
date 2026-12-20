@@ -8,6 +8,7 @@
 
 import { healthUpdate, manaUpdate, staminaUpdate } from '@uo/protocol';
 import { effectiveSkill, racialManaRegenMul } from './combat-formulas.js';
+import { equippedStat } from './world/item-studio.js';
 import { hasActiveRegenEffect } from './world/regen-effects.js';
 
 const SKILL_MEDITATION = 47;
@@ -85,14 +86,14 @@ function stamPerSecondDefault(mob) {
   const max = mob.stamMax ?? mob.dex ?? 50;
   if ((mob.stam ?? 0) >= max) return 0;
   const resilience = (mob._resilienceUntil ?? 0) > Date.now() ? 5 : 0;
-  return Math.max(0.5, (mob.dex ?? 50) / 50 + resilience);
+  return Math.max(0.5, equippedStat(mob, 'dex', 50) / 50 + resilience);
 }
 
 function manaPerSecondDefault(mob) {
   if ((mob.hp ?? 0) <= 0 || mob.ghost) return 0;
   const max = mob.manaMax ?? mob.int ?? 50;
   if ((mob.mana ?? 0) >= max) return 0;
-  const base = (mob.int ?? 50) / 50;
+  const base = equippedStat(mob, 'int', 50) / 50;
   const med = effectiveSkill(mob, SKILL_MEDITATION) / 100;
   const focus = effectiveSkill(mob, SKILL_FOCUS) / 200;
   const resilience = (mob._resilienceUntil ?? 0) > Date.now() ? 5 : 0;

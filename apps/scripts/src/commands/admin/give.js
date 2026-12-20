@@ -44,7 +44,7 @@ export default function register(api) {
       const amount = Math.max(1, Number(ctx.args[1] ?? 1) | 0);
       let hue = ctx.args[2] != null ? parseInt(ctx.args[2], 0) | 0 : 0;
       // Try numeric itemId first.
-      const numeric = parseInt(arg, 0);
+      const numeric = /^(?:\d+|0x[\da-f]+)$/i.test(arg) ? parseInt(arg, 0) : NaN;
       let itemId = Number.isFinite(numeric) && numeric > 0 ? numeric : null;
       let name = null;
       let tpl = null;

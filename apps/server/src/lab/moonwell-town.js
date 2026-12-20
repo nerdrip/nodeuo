@@ -1,6 +1,7 @@
 // Additive town plan. Old saves retain their NPCs, player buildings, ground
 // items and inventories. The same coordinates are used for new settlements.
 import { plantClimates } from './climates.js';
+import { residentOutfit } from './resident-outfit.js';
 export const townRevision = 5;
 // In revision 2 the launcher could leave a completely empty building list.
 // Reuse the same footprints on fresh starts and on recovery. Occupied lots
@@ -438,9 +439,9 @@ export function furnishTown(ctx, origin, zones, marker) {
     const role = m.vendorKind || m.kind;
     const hue =
       { mage: 0x482, innkeeper: 0x489, banker: 0x47e, healer: 0x47e, blacksmith: 0x455 }[role] ?? 0x59d;
-    const used = new Set([...ctx.items.childrenOf(world, m.serial)].map((i) => i.layer));
+    const missing = residentOutfit(ctx.items.childrenOf(world, m.serial));
     const wear = (layer, itemId, color) => {
-      if (!used.has(layer)) world.createItem({ parent: m.serial, itemId, layer, hue: color, movable: false });
+      if (missing(layer, itemId)) world.createItem({ parent: m.serial, itemId, layer, hue: color, movable: false });
     };
     wear(3, 0x170b, 0x21c);
     wear(4, 0x1539, 0x3ba);

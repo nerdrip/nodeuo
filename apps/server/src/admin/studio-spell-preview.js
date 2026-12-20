@@ -1,7 +1,7 @@
 // An explanation of the ordinary memorised-spell path in castSpellCore.
 // Only the fixed reagent catalogue is read. No game objects, imports of
 // authored modules, resource updates, RNG calls or world queries.
-import fs from 'node:fs/promises';
+import { readContentJSON } from '../../../scripts/src/_content-layers.js';
 import path from 'node:path';
 
 const validId = n => Number.isInteger(n) && n > 0 && n <= 0xffff;
@@ -43,7 +43,7 @@ export async function spellPreview({spell, sample = {}}, definitions, scriptsDir
   else if (tags.length) {
     let catalog = {};
     if (tags.some(t => typeof t === 'string')) {
-      try { catalog = JSON.parse(await fs.readFile(path.join(scriptsDir, 'data/config/reagents.json'), 'utf8')) ?? {}; }
+      try { catalog = readContentJSON(path.join(scriptsDir, 'data/config/reagents.json')) ?? {}; }
       catch { fail('reagents','Cannot read the saved reagent catalogue.'); }
     }
     for (const tag of tags) {

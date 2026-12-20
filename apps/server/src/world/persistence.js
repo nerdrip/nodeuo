@@ -220,6 +220,9 @@ const MOBILE_EXT_KEYS = [
   // relogs mid-summon gets a permanent Daemon.
   'summoned', 'summonedBy', 'summonedUntil', 'commandableSummon',
   'vendorKind', 'npcKind', 'npcRole', 'isGuard', 'teaches', '_regionalId', '_doomBoss',
+  // Exact outfits can intentionally omit torso or leg slots. Their items
+  // are saved independently, so repair must not fill or reroll those slots.
+  '_outfitChosen',
   '_storyteller', '_skyGardenMaster', '_worldContentSeed',
   '_listensToSpeech', '_speechKeywords',
   'profileBody', 'tithingPoints',
@@ -441,6 +444,7 @@ const ITEM_EXT_KEYS = [
   // Stable definition identity is separate from the UO art graphic. artId is
   // persisted explicitly even though itemId remains its wire-compatible alias.
   'definitionId', 'artId', 'paperdollGumpId', 'paperdollMaleGumpId', 'paperdollFemaleGumpId',
+  'classicAnimationId', 'originalsAnimationItemId', 'originalsPaperdollItemId', '_studioDefaults',
   'door', 'solid', 'locked', 'lockedDown', 'lockDifficulty', 'lockpickDifficulty', 'lockLevel',
   'requiredSkill', 'treasureLevel', '_xmlTreasureId', 'paragonChest',
   'powerScroll', 'statScroll', 'house', 'treasureMap', 'seed',
@@ -851,6 +855,10 @@ export function serializeMobile(m) {
     dex: m.dex, int: m.int,
     gold: m.gold, sex: m.sex,
     skills: m.skills,
+    // Keep an authored creature's base armour. Temporary buffs do not
+    // survive a restart and trained pet values below still take priority.
+    ...(m._studioArmor == null ? {} : { armor: m._studioArmor,
+      ...copyExtensions(m, ['_studioArmor', 'resist', 'resists']) }),
     // Pet training changes the live stats in addition to recording the
     // purchased abilities. A restart must not leave the points spent while
     // silently losing the applied bonuses.

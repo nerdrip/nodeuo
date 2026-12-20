@@ -9,7 +9,7 @@
 // The server harvest system owns the ServUO-style colored ore/gem table;
 // this command performs targeting/range checks and turns drops into items.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { findInPack } from '../_inventory.js';
 import { attachCaddellite } from '../items/scripts/functional/servuo-p1-items.js';
 
@@ -142,9 +142,7 @@ export default function register(api) {
           return;
         }
         cooldown.set(mob, now);
-        const skill = normalizeSkillValue(
-          mob.skills?.[SKILL_MINING] ?? mob.skills?.[String(SKILL_MINING)] ?? 0,
-        );
+        const skill = effectiveSkill(mob, SKILL_MINING);
 
         const harvest = api.systems?.harvest;
         const map = mob.map ?? 1;

@@ -1,5 +1,5 @@
 import { resolveItemArg } from '../commands/_targeting-helpers.js';
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { isInPack } from '../_inventory.js';
 import { nearbyClients } from '../_spatial.js';
 
@@ -19,11 +19,6 @@ import { nearbyClients } from '../_spatial.js';
 
 const SKILL_ITEM_IDENTIFICATION = 4;
 const COOLDOWN_MS = 5_000;
-
-function effectiveSkill(mob) {
-  const raw = mob.skills?.[SKILL_ITEM_IDENTIFICATION] ?? mob.skills?.[String(SKILL_ITEM_IDENTIFICATION)] ?? 0;
-  return normalizeSkillValue(raw);
-}
 
 function rollSuccess(skill, rng = Math.random) {
   if (skill < 30) return rng() < 0.25;
@@ -69,7 +64,7 @@ export default function (api) {
       }
       cooldowns.set(mob.serial, now + COOLDOWN_MS);
 
-      const skill = effectiveSkill(mob);
+      const skill = effectiveSkill(mob, SKILL_ITEM_IDENTIFICATION);
       if (!rollSuccess(skill)) {
         ctx.state.sendSystemMessage('You cannot decipher its magic. Try again later.');
         return;

@@ -21,6 +21,7 @@
 // don't need a per-mod timer.
 
 import { normalizeSkillValue } from '../combat-formulas.js';
+import { equippedSkill, equippedStat } from './item-studio.js';
 
 /** @typedef {{name:string, offset:number, relative:boolean, expiresAt:number}} ModEntry */
 
@@ -74,7 +75,7 @@ export function effectiveSkill(mob, skillId, now = Date.now()) {
   const skills = mob?.skills ?? {};
   const base = normalizeSkillValue(skills[skillId] ?? skills[String(skillId)] ?? 0);
   const { abs, rel } = reduceMods(mob._skillMods, String(skillId | 0), now);
-  return abs !== null ? abs : base + rel;
+  return abs !== null ? abs : equippedSkill(mob, skillId, base) + rel;
 }
 
 // ---- Stats (str/dex/int) --------------------------------------------------
@@ -93,7 +94,7 @@ export function removeStatMod(mob, name, stat) {
 }
 
 export function effectiveStat(mob, stat, now = Date.now()) {
-  const base = (mob[stat] ?? 0) | 0;
+  const base = equippedStat(mob, stat) | 0;
   const { abs, rel } = reduceMods(mob._statMods, String(stat), now);
   return abs !== null ? abs : base + rel;
 }

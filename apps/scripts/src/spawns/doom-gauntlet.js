@@ -16,7 +16,7 @@
 
 // Altar coords + gauntlet keys + doom artifacts pool —
 // `data/world/spawns/doom-gauntlet.json`.
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 import { canCreateItem, createItem, destroyItemBySerial } from '../_items.js';
@@ -30,7 +30,7 @@ const __HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const __DATA = path.resolve(__HERE, '../data/world/spawns/doom-gauntlet.json');
 
 let __CFG = { darkAltar: {}, darkFather: {}, gauntletKeys: [], doomArtifacts: [] };
-try { __CFG = JSON.parse(fs.readFileSync(__DATA, 'utf8')); }
+try { __CFG = readContentJSON(__DATA); }
 catch (e) { console.warn('[doom-gauntlet] load failed:', e.message); }
 
 const DARK_ALTAR_X   = __CFG.darkAltar.x   ?? 425;

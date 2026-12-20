@@ -58,6 +58,16 @@ test(
   'ml-fieldwork.test.js',
   'quest-landmark-upgrade.test.js',
   'admin-server.test.js',
+  'admin-core-dom.test.js',
+  'admin-world-setup.test.js',
+  'catalogue-editor.test.js',
+  'content-profile-store.test.js',
+  'definition-layers-runtime.test.js',
+  'layered-catalog-runtime.test.js',
+  'item-studio-routes.test.js',
+  'item-studio-runtime.test.js',
+  'npc-studio-routes.test.js',
+  'map-terrain.test.js',
   'admin-workbench-rendering.test.js',
   'admin-assets-workbench.test.js',
   'multi-character-session.test.js',
@@ -75,6 +85,9 @@ test(
 add('Save and population rehearsals', node, ['--test', 'tools/audit/shard-readiness.test.mjs']);
 script('Interrupted write and recovery', 'recovery-drill');
 script('TCP, WebSocket and negotiated clients', 'mixed-shard', '--groups', '1', '--rounds', '4');
+script('Content catalogues and local changes', 'content-layers-browser');
+script('World setup', 'world-setup-browser');
+script('NPC outfits and fitting room', 'npc-wardrobe-browser');
 script('Event editor', 'admin-director-browser');
 script('Performance lab', 'performance-lab-browser');
 test('client', 4);

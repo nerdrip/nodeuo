@@ -4,6 +4,61 @@ All notable NodeUO changes are documented here. Application releases use
 [Semantic Versioning](https://semver.org/). The independently negotiated
 `@uo/nodeuo-protocol` package keeps its own schema-package version.
 
+## [1.5.0] - 2026-12-20
+
+### Upgrading a shard
+
+Back up the full save directory. Include `apps/scripts/src/data/local/` in
+the same backup if it exists. Preserve any direct edits to the installed
+`data/config/` and `data/world/` files before updating. Restart the server
+and reload the browser client. No world wipe is required.
+
+The installed files are the baseline for **Restore default**. Restoring a
+catalogue changes future placements and spawns. Existing buildings, terrain
+and saved characters keep their state. See
+[installed content and local changes](https://github.com/nerdrip/nodeuo/blob/v1.5.0/docs/admin/content-layers.md)
+for profile migration, backups and recovery.
+
+### World building
+
+- Open [World setup](https://github.com/nerdrip/nodeuo/blob/v1.5.0/docs/admin/world-setup.md)
+  to choose facets and stages, inspect source counts and review a creation
+  or repair plan. Jump directly to decorations, doors, signs, travel routes,
+  regional NPCs and XML spawners.
+- Edit a shipped record as an override or duplicate it to create an
+  independent entry. Compare changes, restore one record or a full file,
+  or switch back to **Factory defaults**. The panel leaves imported
+  ServUO files intact.
+- Content Studio, Data Editor and the server now use the same local changes.
+  The editors detect stale drafts and flag ambiguous matches after updates.
+  Failed activations roll back to the previous layers.
+
+### Items, characters and outfits
+
+- Use [Item Studio](https://github.com/nerdrip/nodeuo/blob/v1.5.0/docs/admin/item-studio.md)
+  to set inventory and equipped graphics, colours, stat and skill bonuses.
+  Trigger effects on double-click, equip, removal, stepping on or off a tile,
+  or a player command such as `[item tide`.
+- Edit services, stats, skills, AI and loot in
+  [NPC Studio](https://github.com/nerdrip/nodeuo/blob/v1.5.0/docs/admin/npc-studio.md).
+  Give a profession up to 16 weighted outfits. Each new spawn draws one
+  complete outfit and keeps it across restarts.
+- Try equipment and dyes on human, elf and gargoyle characters in the
+  [Fitting room](https://github.com/nerdrip/nodeuo/blob/v1.5.0/docs/admin/dressing-room.md).
+  Compare the paperdoll with the moving character, then send the outfit
+  back to the NPC draft.
+- Updated the optional Originals fitting tools for hand positions,
+  headwear, armour, weapons and shields. The editors hide Originals controls
+  when the compatible [character pack](https://github.com/nerdrip/nodeuo/blob/v1.5.0/docs/architecture/originals-characters.md)
+  is absent. The source release excludes game art and the private pack.
+
+### Admin panel and release checks
+
+- Find tools with Ctrl+K, use wide tables on narrow screens and open
+  Operations without loading every tab. Background views do less work.
+- Release checks now exercise catalogue restoration, world setup and
+  NPC outfit editing in isolated browser sessions.
+
 ## [1.4.0] - 2026-12-19
 
 ### Upgrading a shard
@@ -301,6 +356,7 @@ First tagged end-to-end release.
 - The standard game-system performance audit processes over 300,000 actions per
   second on the release verification host.
 
+[1.5.0]: https://github.com/nerdrip/nodeuo/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/nerdrip/nodeuo/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/nerdrip/nodeuo/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/nerdrip/nodeuo/compare/v1.3.0...v1.3.1

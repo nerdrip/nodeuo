@@ -128,6 +128,17 @@ catalogue and NPC outfits against all six extracted maps. Run
 `pnpm release:check` for the [full release checks](../docs/operations/field-release.md#check-a-candidate-locally).
 Add `--github` to include open Dependabot alerts when signed in with GitHub CLI.
 
+To repeat individual checks of the admin panel, use the following commands.
+The browser checks start temporary servers.
+
+| Scenario | Command |
+| --- | --- |
+| Compare and restore catalogue changes | `pnpm audit:content-layers` |
+| Restart GM Land with its own catalogues | `pnpm audit:gm-land-catalogues` |
+| Populate and repair a selected facet | `node tools/audit/world-setup-browser.mjs` |
+| Edit item appearances and effects | `pnpm audit:item-studio` |
+| Preview and save an NPC outfit | `pnpm audit:npc-wardrobe` |
+
 ## Runtime Ports
 
 | Service | Default |

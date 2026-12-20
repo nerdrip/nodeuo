@@ -2,7 +2,7 @@
 // and registers each as an item template via api.templates.registerTemplate.
 // Quests in scripts/quests/eodon.js resolve reward tags through these.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -16,7 +16,7 @@ export default function register(api) {
   }
   let list = [];
   try {
-    list = JSON.parse(fs.readFileSync(DATA, 'utf8'));
+    list = readContentJSON(DATA);
   } catch (e) {
     api.log?.(`eodon-artifacts: failed to load data — ${e.message}`);
     return () => {};

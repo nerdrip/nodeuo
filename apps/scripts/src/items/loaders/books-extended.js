@@ -3,6 +3,7 @@
 // Used as static lore/quest books spawned by quest scripts or admin.
 
 import fs from 'node:fs';
+import { readContentJSON } from '../../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -23,7 +24,7 @@ export default function register(api) {
   for (const file of DATA_FILES) {
     if (!fs.existsSync(file)) continue;
     try {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const parsed = readContentJSON(file);
       if (Array.isArray(parsed)) list.push(...parsed);
     } catch (e) {
       api.log?.(`books-extended: ${path.basename(file)}: ${e.message}`);

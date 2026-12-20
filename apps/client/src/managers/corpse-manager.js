@@ -61,7 +61,8 @@ class CorpseManager {
     const compact = assets.graphicsVersion === 'originals' && HUMANOID_BODIES.has(mobile?.body)
       && !assets._customMobileBodies?.has(mobile.body) && assets._originalArt?.characterSets?.[mobile.body]?.world;
     if (compact || FITTED_CORPSE_BODIES.has(mobile?.body)) {
-      const equipment = new Map(Array.from(mobile.equipment ?? [], ([layer, { itemId, hue }]) => [layer, { itemId, hue }]));
+      const equipment = new Map(Array.from(mobile.equipment ?? [], ([layer, { itemId, hue, originalsAnimationItemId }]) =>
+        [layer, { itemId, hue, ...(originalsAnimationItemId && { originalsAnimationItemId }) }]));
       const appearance = { body: mobile.body, equipment, played: false };
       if (compact) appearance.fallAt = performance.now();
       this._appearances.set(cs, appearance);

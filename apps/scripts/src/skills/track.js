@@ -7,7 +7,7 @@
 
 // Audit #41 P1 #6 — Tracking is skill id 39 (skill 38 = Tinkering).
 // Was: a 100-Tinker / 0-Track player tracked farther than a GM tracker.
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { allMobiles } from '../_spatial.js';
 
 const SKILL_TRACKING = 39;
@@ -56,9 +56,7 @@ export default function register(api) {
         if (subKind === 'players')  return isPlayer;
         return true;     // no filter
       };
-      const skill = normalizeSkillValue(
-        sender.skills?.[SKILL_TRACKING] ?? sender.skills?.[String(SKILL_TRACKING)] ?? 0,
-      );
+      const skill = effectiveSkill(sender, SKILL_TRACKING);
       const range = 10 + Math.floor(skill * 0.2);
       const found = [];
       const iter = api.game?.mobilesNear?.(sender, { range, self: sender })

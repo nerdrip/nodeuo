@@ -76,7 +76,13 @@ class DragDrop {
     const marks = profile.get('ui.itemMarks');
     if (marks && marks[markOf({ serial,itemId,hue })]?.favorite
       && !globalThis.confirm?.('This item is protected in your folio. Pick it up?')) return false;
-    this.held = { serial: serial >>> 0, itemId, hue, amount, layer: layer | 0 };
+    // The server can assign a wear slot unrelated to the inventory art.
+    // A successful lift removes the item from the world before the drop.
+    const source = world.items.get(serial >>> 0);
+    this.held = { serial: serial >>> 0, itemId, hue, amount, layer: (source?.equipLayer || layer) | 0 };
+    for (const key of ['paperdollGumpId', 'paperdollMaleGumpId', 'paperdollFemaleGumpId', 'originalsPaperdollItemId']) {
+      if (source?.[key] != null) this.held[key] = source[key];
+    }
     this.liftedAt = performance.now();
     net.send(buildLiftReq(serial, amount));
     bus.emit('drag:lifted', this.held);

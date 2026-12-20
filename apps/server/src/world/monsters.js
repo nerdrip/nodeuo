@@ -8,6 +8,8 @@
 // Fields mirror ServUO's BaseCreature props (body, hue, hits, stats,
 // behavior tuning) without the class hierarchy.
 
+import { MobileRegistry } from './mobile-registry.js';
+
 /**
  * @typedef {Object} MonsterTemplate
  * @property {string} definitionId         stable gameplay key (e.g. 'orc')
@@ -30,10 +32,9 @@ const casterBehaviors = new Set([
   'mage', 'necro', 'necromage', 'mystic', 'spellweaving', 'spellbinder', 'samurai', 'paladin',
 ]);
 
-export class MonsterRegistry {
+export class MonsterRegistry extends MobileRegistry {
   constructor() {
-    /** @type {Map<string, MonsterTemplate>} */
-    this.templates = new Map();
+    super();
     /** @type {Map<string, MonsterTemplate>} */
     this.aliases = new Map();
     /** @type {Map<string, Set<string>>} */
@@ -119,17 +120,10 @@ export class MonsterRegistry {
     this.templates.delete(kind);
   }
 
-  get(kind) {
+  getDefault(kind) {
     const key = String(kind ?? '');
     const lower = key.toLowerCase();
     return this.templates.get(key) ?? this.templates.get(lower) ?? this.aliases.get(key) ?? this.aliases.get(lower);
   }
 
-  kinds() { return [...this.templates.keys()].sort(); }
-
-  /** Authoring helper only: several independent definitions may share a body. */
-  variants(bodyId) {
-    const id = Number(bodyId);
-    return [...this.templates.values()].filter((template) => template.bodyId === id);
-  }
 }

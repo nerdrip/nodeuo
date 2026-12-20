@@ -6,6 +6,12 @@ import { rosterPortrait } from './roster-portrait.js';
 
 const races = ['Human', 'Elf', 'Gargoyle'];
 
+// Originals dresses all six bodies from the same starter wardrobe. Keep
+// the classic gargoyle preview and its clothing controls in sync as well.
+export function showsCreationPants(race) {
+  return race !== 2 || usesGfxV2(assets.graphicsVersion);
+}
+
 export function creationPortrait(c) {
   return {
     body: bodyForRace(races[c.race], c.sex === 1),
@@ -13,7 +19,7 @@ export function creationPortrait(c) {
     source: races[c.race],
     equipment: [
       { itemId: c.sex === 1 ? 0x1518 : 0x1517, layer: LAYER_SHIRT, hue: c.shirtHue },
-      { itemId: c.race === 2 ? 0 : 0x1539, layer: LAYER_PANTS, hue: c.pantsHue },
+      { itemId: showsCreationPants(c.race) ? 0x1539 : 0, layer: LAYER_PANTS, hue: c.pantsHue },
       { itemId: c.hairId, layer: LAYER_HAIR, hue: c.hairHue },
       { itemId: c.beardId, layer: LAYER_BEARD, hue: c.beardHue },
     ].filter(({ itemId }) => itemId),

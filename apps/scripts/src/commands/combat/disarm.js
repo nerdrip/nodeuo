@@ -5,7 +5,7 @@
 // on failure springs the trap (damages the disarmer). We tag traps
 // via `item.trapped: { damage, level }` (level scales difficulty).
 
-import { normalizeSkillValue } from '../../_rules.js';
+import { effectiveSkill as readSkill } from '../../_rules.js';
 import { itemBySerial } from '../../_entities.js';
 
 const SKILL_REMOVE_TRAP = 49;
@@ -93,9 +93,4 @@ export default function register(api) {
   });
 
   return () => api.commands.unregister('disarm');
-}
-
-function readSkill(mob, id) {
-  const raw = mob?.skills?.[id] ?? mob?.skills?.[String(id)] ?? 0;
-  return normalizeSkillValue(raw);
 }

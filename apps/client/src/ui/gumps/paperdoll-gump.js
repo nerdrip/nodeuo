@@ -29,6 +29,7 @@ import { clientGumpDefinitions } from '../../managers/client-gump-definitions.js
 import { tooltips } from '../../managers/tooltip-manager.js';
 import { assets } from '../../assets/asset-manager.js';
 import { equipmentPaperdollGump } from '../../assets/equipment-art.js';
+import { paperdollItemId } from '../../assets/equipment-presentation.js';
 import { isCanonicalPaperdollRegistration } from '../../assets/original-art-index.js';
 import { canonicalPaperdollFitDescriptor, fittedPaperdollTexture, hasCharacterPaperdoll, originalPaperdollFit,
   originalPaperdollFitKey, originalPaperdollWearer, originalsPaperdollFitDescriptor,
@@ -37,8 +38,9 @@ import { net } from '../../net/net-client.js';
 import { buildProfileRequest } from '../../net/outgoing.js';
 import { hidesPaperdollMainHand } from './paperdoll-hand-layers.js';
 import { FolioButton } from './folio-controls.js';
-import { paperdollLayerOrder, LAYER_BACKPACK, LAYER_CLOAK, LAYER_FACE, LAYER_LEGS,
-  LAYER_ONE_HANDED, LAYER_SHOES, LAYER_TWO_HANDED } from '../../shared/layers.js';
+import { paperdollLayerOrder, LAYER_BACKPACK, LAYER_CLOAK, LAYER_FACE, LAYER_GLOVES,
+  LAYER_HAIR, LAYER_HELM, LAYER_LEGS, LAYER_ONE_HANDED, LAYER_PANTS, LAYER_ROBE, LAYER_SHIRT, LAYER_SHOES,
+  LAYER_TWO_HANDED } from '../../shared/layers.js';
 import { isLayerCovered as layerCovered } from '../../renderer/mobile-layer-order.js';
 import { paperdollBodyGump } from '../../shared/bodies.js';
 import { staticFlags } from '../../shared/tiledata.js';
@@ -66,10 +68,17 @@ function prefersClassicView() {
   catch { return false; }
 }
 
-export function isLayerCovered(mob, layer, statics = assets.tiledata?.statics) {
-  // The compact set has ankle-length leggings and separate, dyeable footwear.
-  if (layer === LAYER_SHOES && mob?.equipment?.has(LAYER_LEGS)
-      && hasCharacterPaperdoll(assets, mob.body, mob.equipment)) return false;
+export function isLayerCovered(mob, layer, statics = assets.tiledata?.statics,
+  character = hasCharacterPaperdoll(assets, mob?.body, mob?.equipment)) {
+  if (character) {
+    // Frontal leggings end at the ankle. Hoods and helmets specify their
+    // own hair masks in the plate manifest, independent of the native robe.
+    if (layer === LAYER_SHOES || layer === LAYER_HAIR || layer === LAYER_HELM) return false;
+    // Vendors can wear an apron in the robe slot with a visible shirt,
+    // vest, sleeves and trousers underneath.
+    const robe = mob.equipment.get(LAYER_ROBE)?.itemId;
+    if (robe === 0x153b || robe === 0x153d) return layerCovered(mob, layer, statics, ~(1 << LAYER_ROBE));
+  }
   return layerCovered(mob, layer, statics);
 }
 
@@ -81,12 +90,22 @@ export function resolveEquipGumpId(body, itemOrId) {
 export function paperdollEquipment(mob, preview = null) {
   const desired = [];
   const statics = assets.tiledata?.statics;
-  const get = layer => mob.equipment.get(layer);
-  const item = layer => preview?.layer === layer ? preview.equipment : get(layer);
+  const item = layer => preview?.layer === layer ? preview.equipment : mob.equipment.get(layer);
+  // Coverage and ordering follow the visible clothes. The controls below
+  // retain the actual equipped object, including its pickup graphic.
+  let view = mob;
+  if (assets.graphicsVersion === 'originals') for (const [layer, eq] of mob.equipment) {
+    const itemId = paperdollItemId(eq);
+    if (itemId === eq.itemId) continue;
+    if (view === mob) view = { body: mob.body, equipment: new Map(mob.equipment) };
+    view.equipment.set(layer, { ...eq, itemId });
+  }
+  const get = layer => view.equipment.get(layer);
   const bodyGump = paperdollBodyGump(mob.body);
   const altTorso = bodyGump === 0x000D || bodyGump === 0x000F || bodyGump === 0x0299 || bodyGump === 0x029A;
-  const order = paperdollLayerOrder(layer => statics?.[item(layer)?.itemId]?.animId | 0, altTorso);
-  if (item(LAYER_LEGS) && item(LAYER_SHOES) && hasCharacterPaperdoll(assets, mob.body, mob.equipment)) {
+  const order = paperdollLayerOrder(layer => statics?.[paperdollItemId(item(layer), assets.graphicsVersion)]?.animId | 0, altTorso);
+  const character = hasCharacterPaperdoll(assets, mob.body, mob.equipment);
+  if (character && item(LAYER_LEGS) && item(LAYER_SHOES)) {
     order.splice(order.indexOf(LAYER_SHOES), 1);
     order.splice(order.indexOf(LAYER_LEGS) + 1, 0, LAYER_SHOES);
   }
@@ -94,9 +113,15 @@ export function paperdollEquipment(mob, preview = null) {
   // The backpack is the final pass. Fitted outfits can dock it on the panel.
   for (const layer of [...order, LAYER_BACKPACK]) {
     const eq = item(layer);
-    if (!eq || (layer === LAYER_ONE_HANDED && hideOneHand) || (get(layer) && isLayerCovered(mob, layer, statics))) continue;
+    if (!eq) continue;
+    const hidden = (layer === LAYER_ONE_HANDED && hideOneHand) || (get(layer) && layerCovered(view, layer, statics));
+    if (hidden && (!character || isLayerCovered(view, layer, statics, true))) continue;
     const gumpId = resolveEquipGumpId(mob.body, eq);
-    if (gumpId) desired.push({ layer, eq, gumpId });
+    // A compact plate can be addressed solely by slot and item, even if
+    // TileData or the native atlas has no paperdoll for it.
+    if (!gumpId && (!character || layer === LAYER_BACKPACK || layer === LAYER_FACE
+      || !Number.isInteger(eq.itemId) || eq.itemId < 1 || eq.itemId > 0xffff)) continue;
+    desired.push({ layer, eq, gumpId, ...((hidden || !gumpId) && { characterOnly: true }) });
   }
   return desired;
 }
@@ -107,8 +132,8 @@ function showPlate(pic, visible) {
   pic._applyPageVisibility();
 }
 
-function figureParts(bodyGump, worn) {
-  return [bodyGump, ...worn.map(({ gumpId, eq, layer }) => ({ gumpId, itemId: eq.itemId, layer }))];
+export function figureParts(bodyGump, worn) {
+  return [bodyGump, ...worn.map(({ gumpId, eq, layer, characterOnly }) => ({ gumpId, itemId: eq.itemId, layer, characterOnly }))];
 }
 
 export class PaperdollGump extends Gump {
@@ -136,8 +161,10 @@ export class PaperdollGump extends Gump {
 
     const mob = world.mobiles.get(this.mobileSerial);
     this._canonicalPaperdollFile = canonicalPaperdollFitDescriptor(assets, originalPaperdollWearer(assets, mob?.body, mob?.equipment));
-    this._loadPaperdollTexture = id => this._canonicalPaperdollFile
-      ? assets.gumpTexture(id, { classic: true }) : assets.gumpTexture(id);
+    this._loadPaperdollTexture = id => {
+      if (!id) return Promise.resolve(null);
+      return this._canonicalPaperdollFile ? assets.gumpTexture(id, { classic: true }) : assets.gumpTexture(id);
+    };
     // Frame (parchment + brass border + empty centre).
     this._frame = chrome ? new OriginalsPaperdollFrame(chrome)
       : new GumpPic(pickFrameGump(mob), { width: 262, height: 324 });
@@ -614,7 +641,7 @@ export class PaperdollGump extends Gump {
       this._slots.delete(layer);
     }
 
-    for (const { layer, eq, gumpId } of desired) {
+    for (const { layer, eq, gumpId, characterOnly } of desired) {
       const isBackpackSlot = layer === LAYER_BACKPACK;
       let pic = this._slots.get(layer);
       const same = pic
@@ -630,12 +657,13 @@ export class PaperdollGump extends Gump {
         pic.setLayoutId(this._layoutPrefix + 'worn-layer-' + layer);
         pic.setPosition(this._body.x, this._body.y);
         // A new native texture may arrive before the full frontal fit does.
-        pic.visible = isBackpackSlot || this._originalPaperdollFit?.registration !== 'front';
+        pic.visible = !characterOnly && (isBackpackSlot || this._originalPaperdollFit?.registration !== 'front');
         this.add(pic);
         this._slots.set(layer, pic);
       } else {
         pic.equipment = eq;
         pic.setHue(eq.hue ?? 0);
+        if (!this._originalPaperdollFit?.characterPaperdoll) showPlate(pic, !characterOnly);
       }
       // Equipment overlays are full-body sprites (typically 260×237)
       // mostly transparent — PaperDollInteractable enables pixel-check
@@ -695,7 +723,8 @@ export class PaperdollGump extends Gump {
     const face = descriptor !== standard ? mob?.equipment?.get(LAYER_FACE)?.itemId : undefined;
     const key = descriptor
       ? JSON.stringify([descriptor, standard, body, bodyGump, face,
-        desired.map(({ layer, eq, gumpId }) => [layer, eq.serial, eq.itemId, gumpId])])
+        desired.map(({ layer, eq, gumpId, characterOnly }) =>
+          [layer, eq.serial, eq.itemId, paperdollItemId(eq), gumpId, characterOnly])])
       : null;
     if (key === (this._paperdollFitKey ?? null)) return;
     this._paperdollFitKey = key;
@@ -705,17 +734,21 @@ export class PaperdollGump extends Gump {
     const stable = currentFit ? isCanonicalPaperdollRegistration(currentFit.registration)
       && (sameFigure || currentFit.file === descriptor || currentFit.file === standard)
       : this._installedPaperdollFitFile === descriptor;
+    const reorder = this._slots.has(LAYER_CLOAK) || currentFit?.coveredLayers?.size
+      || (this._slots.has(LAYER_PANTS) && this._slots.has(LAYER_SHIRT))
+      || this._slots.has(LAYER_GLOVES);
     const reset = () => {
       // Clear all fitted plates in the same JS turn before any fallback image is installed.
       this._body.setTextureOverride(null);
-      for (const slot of this._slots.values()) {
+      for (const { layer, characterOnly } of desired) {
+        const slot = this._slots.get(layer);
         slot.setTextureOverride(null);
-        showPlate(slot, true);
+        showPlate(slot, !characterOnly);
       }
       this._placeFittedBackpack(this._slots.get(LAYER_BACKPACK), null);
       this._originalPaperdollFit = null;
       this._installedPaperdollFitFile = null;
-      if (this._slots.has(LAYER_CLOAK)) this._orderPaperdollControls(mob, desired);
+      if (reorder) this._orderPaperdollControls(mob, desired);
     };
     this._clearPreview();
     if ((currentFit || this._installedPaperdollFitFile) && !stable) reset();
@@ -748,9 +781,9 @@ export class PaperdollGump extends Gump {
       if (!valid()) return;
       this._clearPreview();
       this._body.setTextureOverride(fitted.textures.get(bodyGump) ?? null);
-      for (const { layer, gumpId, eq } of worn) {
+      for (const { layer, gumpId, eq, characterOnly } of worn) {
         const slot = this._slots.get(layer);
-        const hidden = fitted.fit?.coveredLayers?.has(layer);
+        const hidden = (characterOnly && !fitted.fit?.characterPaperdoll) || fitted.fit?.coveredLayers?.has(layer);
         if (!hidden) slot.setTextureOverride(fitted.textures.get(originalPaperdollFitKey(gumpId, eq.itemId, layer)) ?? null);
         showPlate(slot, !hidden);
       }
@@ -761,9 +794,7 @@ export class PaperdollGump extends Gump {
       }
       this._originalPaperdollFit = fitted.fit;
       this._installedPaperdollFitFile = descriptor;
-      if (this._slots.has(LAYER_CLOAK) || fitted.fit?.coveredLayers?.size || currentFit?.coveredLayers?.size) {
-        this._orderPaperdollControls(mob, desired);
-      }
+      if (reorder || fitted.fit?.coveredLayers?.size) this._orderPaperdollControls(mob, desired);
     });
   }
 
@@ -879,8 +910,9 @@ export class PaperdollGump extends Gump {
     const proposed = fitted?.characterPaperdoll
       ? { body: mob.body, equipment: new Map(mob.equipment).set(layer, part.equipment) } : null;
     const order = proposed ? paperdollEquipment(proposed) : paperdollEquipment(mob, part);
-    const gumpId = order.find(({ eq }) => eq === part.equipment)?.gumpId;
-    if (!gumpId) return;
+    const row = order.find(({ eq }) => eq === part.equipment);
+    if (!row || (row.characterOnly && !proposed)) return;
+    const { gumpId } = row;
     const request = this._fitPreviewRequest;
     const generation = this.captureAsyncGeneration();
     const valid = () => this.asyncGenerationValid(generation) && fitted === this._originalPaperdollFit
@@ -894,13 +926,13 @@ export class PaperdollGump extends Gump {
       if (!preview?.fit?.characterPaperdoll || preview.fit.coveredLayers.has(layer)) return;
       textureOverride = preview.textures.get(originalPaperdollFitKey(gumpId, part.equipment.itemId, layer));
     } else {
-      textureOverride = fitted ? await fittedPaperdollTexture(assets, fitted, gumpId, held.itemId)
+      textureOverride = fitted ? await fittedPaperdollTexture(assets, fitted, gumpId, paperdollItemId(part.equipment))
         : await this._loadPaperdollTexture(gumpId).catch(() => null);
     }
     if (!textureOverride || textureOverride.destroyed || !valid()) return;
     const pic = new GumpPic(gumpId, {
       hue: held.hue ?? 0, textureOverride, highResolutionHue: true, hueRenderer: this._hueRenderer,
-      partialHue: Boolean(staticFlags(assets.tiledata, held.itemId) & FLAG_PARTIAL_HUE),
+      partialHue: Boolean(staticFlags(assets.tiledata, paperdollItemId(part.equipment, assets.graphicsVersion)) & FLAG_PARTIAL_HUE),
     });
     pic.setLayoutId(this._layoutPrefix + 'preview-layer-' + layer);
     pic.setPosition(this._body.x, this._body.y);

@@ -12,7 +12,7 @@
 // Coupons live on the vendor under `_haggledBy: Map<playerSerial,
 // {pct, expiresAt}>`. The vendor's `onBuy` consumes them.
 
-import { normalizeSkillValue } from '../../_rules.js';
+import { effectiveSkill } from '../../_rules.js';
 import { allMobiles } from '../../_spatial.js';
 
 const SKILL_BEGGING = 7;
@@ -33,8 +33,7 @@ function findNearbyVendor(world, mob) {
 }
 
 function effectiveBeggingSkill(mob) {
-  const raw = mob.skills?.[SKILL_BEGGING] ?? mob.skills?.['7'] ?? 0;
-  return normalizeSkillValue(raw);
+  return effectiveSkill(mob, SKILL_BEGGING);
 }
 
 function rollHaggle(skill, rng = Math.random) {

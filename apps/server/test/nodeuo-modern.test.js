@@ -7,9 +7,10 @@ import {
   sendNodeUOFeature,
   sendNodeUOChannel,
   trySendNodeUOEntityDelta,
+  trySendNodeUOContainer,
   queueAppearance,
 } from '../src/net/handlers/nodeuo-modern.js';
-import { mobileIncoming } from '@uo/protocol';
+import { equipUpdate, mobileIncoming } from '@uo/protocol';
 import {
   advertisedFeatureList,
   NodeUOChannel,
@@ -30,6 +31,10 @@ import {
 import { world as clientWorld } from '../../client/src/world/world.js';
 import { NetClient } from '../../client/src/net/net-client.js';
 import { handleNodeUOFeatureRequest as handleAdvancedFeature } from '../src/net/handlers/nodeuo-features.js';
+import { registerItem, unregisterItem } from '../src/content/items/registry.js';
+import { installNodeUOReplication } from '../src/systems/nodeuo-replication.js';
+import { InterestManager } from '../src/world/interest-management.js';
+import { rehydrateWorldItemDefinitions } from '../src/world/items.js';
 
 function fixture() {
   const sent = [];
@@ -141,6 +146,8 @@ describe('NodeUO modern negotiated channels', () => {
 
   it('acknowledges one near-to-far login baseline without sending a duplicate snapshot', () => {
     const { state, mobile, item } = fixture();
+    const models = { classicAnimationId: 623, originalsAnimationItemId: 0xf5e, originalsPaperdollItemId: 0xf52 };
+    Object.assign(item, models);
     // The progressive baseline and the classic equipment update below
     // describe the same worn item. A zero parent would place it on the ground.
     item.parent = mobile.serial;
@@ -174,13 +181,105 @@ describe('NodeUO modern negotiated channels', () => {
       paperdollGumpId: 0xc351, paperdollMaleGumpId: 0xc352, paperdollFemaleGumpId: 0xea62,
     });
     expect(clientWorld.mobiles.get(mobile.serial).equipment.get(22)).toMatchObject({
-      definitionId: 'artifact-book-armour', itemId: 0x0e75, paperdollGumpId: 0xc351,
+      definitionId: 'artifact-book-armour', itemId: 0x0e75, paperdollGumpId: 0xc351, ...models,
     });
+    clientWorld.replaceEquipment(clientMobile, [{ serial: item.serial, itemId: item.itemId, layer: 22, hue: item.hue }]);
+    expect(clientMobile.equipment.get(22)).toMatchObject(models);
     expect(clientWorld.validateGraph().ok).toBe(true);
     expect(acknowledgements.at(-1)).toMatchObject({ kind: NodeUOJsonKind.Ack,
       feature: 'world.progressive-snapshot', ack: progressive.length });
     for (const acknowledgement of acknowledgements) handleServerNodeUOJsonMessage(state, acknowledgement);
     expect(state._nodeUOWorld.ready).toBe(true);
+  });
+
+  it('follows late mobile and equip packets with one worn art delta and drops stale rows', async () => {
+    const { state, mobile, item, sent } = fixture();
+    Object.assign(item, { parent: mobile.serial, layer: 22, originalsAnimationItemId: 0x1f03 });
+    state._visibleItems.clear();
+    state.ctx.world._childrenByParent = new Map([[mobile.serial, new Set([item.serial])]]);
+    initializeNodeUOModern(state);
+    state._nodeUOWorld.ready = true;
+    sent.length = 0;
+    const incoming = mobileIncoming({ ...mobile, equipment: [item] });
+    queueAppearance(state, incoming);
+    queueAppearance(state, incoming);
+    await Promise.resolve();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].payload.entities).toMatchObject([{ serial: item.serial, components: {
+      appearance: { originalsAnimationItemId: 0x1f03, artId: item.artId },
+      containment: { parent: mobile.serial, layer: 22 },
+    } }]);
+    queueAppearance(state, equipUpdate(item));
+    await Promise.resolve();
+    expect(sent).toHaveLength(2);
+    queueAppearance(state, equipUpdate(item));
+    item.parent = 0;
+    await Promise.resolve();
+    expect(sent).toHaveLength(2);
+  });
+
+  it('updates and clears a visible NPC outfit on definition reload without exposing its pack', async () => {
+    const { state, mobile, item, sent } = fixture();
+    const world = state.ctx.world, npc = { ...mobile, serial: 2, x: 104 };
+    const definitionId = 'test-worn-component-reload';
+    Object.assign(item, { definitionId, parent: npc.serial, layer: 22, originalsAnimationItemId: 0x1f03 });
+    world.mobiles.set(npc.serial, npc);
+    world.items.set(item.serial + 1, { ...item, serial: item.serial + 1, parent: 0x400000ff, layer: 0 });
+    world._childrenByParent = new Map([[npc.serial, new Set([item.serial])]]);
+    world.interest = new InterestManager();
+    state._visibleMobiles.add(npc.serial);
+    state._visibleItems.clear();
+    initializeNodeUOModern(state);
+    const client = { nodeUOJsonTransport: true, supportsNodeUO: () => true,
+      sendNodeUOMessage: message => handleServerNodeUOJsonMessage(state, message) };
+    for (const msg of sent.filter(m => m.feature === 'world.progressive-snapshot')) handleNodeUOJsonMessage(client, msg);
+    const actor = clientWorld.mobiles.get(npc.serial);
+    expect(actor.equipment.get(22).originalsAnimationItemId).toBe(0x1f03);
+    const revision = actor._equipmentRevision;
+    sent.length = 0;
+    const replication = installNodeUOReplication({ world, connections: new Set([state]) });
+    const definition = registerItem({ definitionId, studioDefinition: true, artId: item.artId, equipLayer: 22,
+      originalsPaperdollItemId: 0x1f03 });
+    try {
+      rehydrateWorldItemDefinitions(world);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(sent).toHaveLength(1);
+      expect(sent[0].payload.entities.map(e => e.serial)).toEqual([item.serial]);
+      handleNodeUOJsonMessage(client, sent[0]);
+      expect(actor._equipmentRevision).toBeGreaterThan(revision);
+      expect(actor.equipment.get(22)).toMatchObject({ serial: item.serial, itemId: item.itemId,
+        originalsAnimationItemId: 0, originalsPaperdollItemId: 0x1f03 });
+    } finally {
+      replication.close();
+      unregisterItem(definitionId, definition);
+    }
+  });
+
+  it('delivers the model and actual wear layer through pack snapshots and incremental updates', () => {
+    const { state, sent, item } = fixture();
+    const container = 0x40000002;
+    const client = { nodeUOJsonTransport: true, supportsNodeUO: () => true, sendNodeUOMessage: () => true };
+    Object.assign(item, { equipLayer: 22, parent: container, originalsPaperdollItemId: 0x1f03, script: 'server-only' });
+    expect(trySendNodeUOContainer(state, { container, snapshot: true, items: [item] })).toBe(true);
+    expect(sent[0].payload.items[0]).not.toHaveProperty('script');
+    expect(handleNodeUOJsonMessage(client, sent[0])).toBe(true);
+    expect(clientWorld.items.get(item.serial)).toMatchObject({
+      itemId: item.itemId, equipLayer: 22, layer: 0, parent: container,
+      originalsPaperdollItemId: 0x1f03, paperdollFemaleGumpId: item.paperdollFemaleGumpId,
+    });
+    item.originalsPaperdollItemId = 0;
+    expect(trySendNodeUOContainer(state, { container, upserted: [item] })).toBe(true);
+    expect(handleNodeUOJsonMessage(client, sent[1])).toBe(true);
+    expect(clientWorld.items.get(item.serial).originalsPaperdollItemId).toBe(0);
+  });
+
+  it('preserves a full 16-bit inventory graphic across a legacy hue-bit equipment refresh', () => {
+    const { mobile, item } = fixture();
+    const client = clientWorld.ensureMobile(mobile.serial);
+    Object.assign(clientWorld.ensureItem(item.serial), { itemId: 0xaf9e, artId: 0xaf9e });
+    clientWorld.replaceEquipment(client, [{ serial: item.serial, itemId: 0x2f9e, layer: 20, hue: 33 }]);
+    expect(client.equipment.get(20).itemId).toBe(0xaf9e);
+    expect(clientWorld.items.get(item.serial).itemId).toBe(0xaf9e);
   });
 
   it('streams definition-owned appearance for equipped items outside ground-item visibility', () => {

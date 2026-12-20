@@ -5,18 +5,12 @@
 // fanout via 0x3C ContainerContents to the snooper only.
 
 import { adjustKarma } from '../_notoriety.js';
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill as readSkill } from '../_rules.js';
 import { mobileBySerial } from '../_entities.js';
 
 const SKILL_SNOOPING = 29;
 const COOLDOWN_MS = 5_000;
 const cooldown = new WeakMap();
-
-function readSkill(mob, id) {
-  if (!mob?.skills) return 0;
-  const raw = mob.skills[id] ?? mob.skills[String(id)] ?? 0;
-  return normalizeSkillValue(raw);
-}
 
 export default function register(api) {
   if (!api.targeting || !api.world) return () => {};

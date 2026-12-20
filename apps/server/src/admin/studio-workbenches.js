@@ -592,6 +592,35 @@
     return global.StudioGumps.render(value, { quickField, esc });
   }
 
+  const placements = {
+    'world/decorations.json':'Decoration',
+    'world/signs.json':'Sign',
+    'world/teleporters.json':'Teleporter',
+    'world/regional-npcs.json':'Regional NPC',
+  };
+  function renderPlacement(row, file) {
+    const title = placements[file];
+    if (!title) return '';
+    const number = (label, key) => quickField(label,key,row[key],'number');
+    const text = (label,key) => quickField(label,key,row[key]);
+    const coords = prefix => ['Map','X','Y','Z'].map(key =>
+      number(key, prefix ? prefix+key : key.toLowerCase())).join('');
+    const graphic = (label,key,kind) => visualField(label,key,row[key] ?? 0,kind);
+    const hue = graphic('Hue','hue','hue');
+    const fields = title === 'Regional NPC' ?
+      text('ID','id')+text('Name','name')+text('Title','title')+text('Region','region')+
+      text('Profession','vendorKind')+graphic('Body','body','body')+hue :
+      coords('')+(title === 'Teleporter' ? '' : graphic('Item graphic','itemId','item')+hue+
+      text('Type','type')+text('Name','name')+(title === 'Sign' ? number('Label number','labelNumber') : ''));
+    const target = title === 'Teleporter' ? `<section class="special-section"><h5>Destination</h5>
+      <div class="quick-grid">${coords('dest')}${quickField('Two way','back',row.back,'boolean')}</div></section>` : '';
+    return `<div class="domain-workbench special-editor" data-special-editor="placement">
+      <section class="special-section"><h5>${title} · world generation</h5>
+      <div class="quick-grid">${fields}</div>
+      <p class="muted">These settings control future placements. The World Editor manages objects already in the world.</p></section>
+      ${target}</div>`;
+  }
+
   function renderWorld(value) {
     const kinds = Array.isArray(value.kinds) ? value.kinds : [];
     const x1 = num(value.x1), y1 = num(value.y1), x2 = num(value.x2, x1), y2 = num(value.y2, y1);
@@ -616,7 +645,8 @@
     if (domain === 'mobiles') return renderMobile(value);
     if (domain === 'items') return renderItem(value);
     if (domain === 'housing') return renderHousing(value);
-    if (domain === 'world') return renderWorld(value);
+    if (domain === 'world' && (!sourceFile || sourceFile==='world/xmlspawners.json')) return renderWorld(value);
+    if (domain === 'links' || domain === 'world') return renderPlacement(value,sourceFile);
     if (domain === 'vendors') return renderVendor(value);
     if (domain === 'spells') return sourceFile === 'config/reagents.json' ? renderReagent(value, recordKey) : renderSpell(value);
     if (domain === 'game-systems') return renderGameSystem(value);
@@ -971,6 +1001,10 @@
   }
 
   function wireProperties(ctx) {
+    if (!ctx.canEdit) {
+      ctx.root.querySelectorAll('[data-property] input, [data-remove-property], [data-add-property]').forEach(control=>{ control.disabled = true; });
+      return;
+    }
     const rows = [...ctx.root.querySelectorAll('[data-property]')];
     const rebuild = () => {
       const next = {};
@@ -1007,7 +1041,7 @@
   }
 
   function wireGump(ctx) {
-    const controls = ctx.value.controls ?? (ctx.value.controls = []);
+    const controls = ctx.value.controls ?? [];
     const rerender = () => ctx.mutated({ rerender: true });
     ctx.root.querySelectorAll('[data-select-control],[data-gump-control]').forEach((node) => node.addEventListener('click', (event) => {
       if (event.target.closest('[data-resize-handle]')) return;
@@ -1016,12 +1050,14 @@
     }));
     ctx.root.querySelectorAll('[data-add-control]').forEach((button) => button.onclick = () => {
       ctx.beforeMutate();
+      ctx.value.controls ??= controls;
       controls.push(defaultControl(button.dataset.addControl, ctx.value));
       local.selectedControl = controls.length - 1;
       rerender();
     });
     ctx.root.querySelector('[data-create-gump-override]')?.addEventListener('click', () => {
       ctx.beforeMutate();
+      ctx.value.controls ??= controls;
       controls.push(
         defaultControl('panel', ctx.value),
         { ...defaultControl('label', ctx.value), x: 18, y: 14, text: ctx.value.name ?? 'New visual layout' },
@@ -1081,9 +1117,8 @@
   }
 
   function wireGameSystem(ctx) {
-    const stages = ctx.value.stages ?? (ctx.value.stages = []);
-    const reward = ctx.value.reward ?? (ctx.value.reward = {});
-    const items = reward.items ?? (reward.items = []);
+    const stages = ctx.value.stages ?? [];
+    const items = ctx.value.reward?.items ?? [];
     const mutate = (fn) => {
       if (!ctx.canEdit) return;
       ctx.beforeMutate(); fn(); ctx.mutated({ rerender: true });
@@ -1111,6 +1146,7 @@
     ctx.root.querySelector('[data-stage-add]')?.addEventListener('click', () => mutate(() => {
       if (stages.length >= 12) return;
       const index = stages.length;
+      ctx.value.stages ??= stages;
       stages.push({ id: `stage-${Date.now().toString(36)}`, name: `Stage ${index + 1}`,
         description: 'Describe the authoritative player objective.', goal: 10,
         event: 'activity:action', skill: ctx.value.skill ?? 'Tactics', actions: ['attempt'],
@@ -1122,6 +1158,7 @@
     }));
     ctx.root.querySelector('[data-reward-add]')?.addEventListener('click', () => mutate(() => {
       if (items.length >= 16) return;
+      (ctx.value.reward ??= {}).items ??= items;
       items.push({ id: `${ctx.value.id ?? 'system'}-reward-${Date.now().toString(36)}`,
         name: 'Activity reward', artId: 5360, hue: 0, amount: 1,
         chancePermille: 1000, accountBound: true });
@@ -1133,9 +1170,11 @@
   }
 
   async function wireWorld(ctx) {
-    const kinds = ctx.value.kinds ?? (ctx.value.kinds = []);
+    const host = ctx.root.querySelector('[data-special-editor="world-spawner"]');
+    if (!host) return;
+    const kinds = ctx.value.kinds ?? [];
     const definitions = await loadMobileDefinitions(ctx).catch(() => []);
-    if (!ctx.root.isConnected) return;
+    if (!host.isConnected) return;
     const byId = new Map(definitions.map((entry) => [String(entry.definitionId ?? entry.kind).toLowerCase(), entry]));
     ctx.root.querySelectorAll('[data-spawn-kind]').forEach((row) => {
       const definition = byId.get(String(row.dataset.spawnName).toLowerCase());
@@ -1150,6 +1189,10 @@
     if (addButton) {
       addButton.disabled = !ctx.canEdit;
       addButton.addEventListener('click', () => { if (ctx.canEdit) showSpawnerMobilePicker(ctx); });
+    }
+    if (!ctx.canEdit) {
+      host.querySelectorAll('[data-spawn-kind-delete],[data-spawn-name-input],[data-spawn-max]').forEach(control=>{ control.disabled = true; });
+      return;
     }
     ctx.root.querySelectorAll('[data-spawn-kind-delete]').forEach((button) => button.onclick = () => {
       if (!ctx.canEdit) return;
@@ -1204,6 +1247,14 @@
     if (domain === 'items') return { definitionId: `new-item-${Date.now().toString(36)}`, artId: 0, name: 'New item', hue: 0, weight: 1, movable: true, script: null };
     if (domain === 'mobiles') return { definitionId: `new-mobile-${Date.now().toString(36)}`, name: 'New mobile', bodyId: 400, hue: 0, hp: 50, str: 50, dex: 50, int: 50, dmgMin: 1, dmgMax: 4, ai: 'wander', script: 'wander' };
     if (domain === 'game-systems') return { id: `new-system-${Date.now().toString(36)}`, version: 1, name: 'New game system', category: 'world', archetype: 'campaign', summary: 'Describe the complete player-facing loop.', difficulty: 3, skill: 'Tactics', durationMinutes: 60, cooldownSeconds: 2, staminaCost: 1, clientMode: 'hybrid', enhancedView: 'campaign', enabled: true, party: { min: 1, max: 8, teams: 1 }, entry: { gold: 0, tokens: 0 }, availability: { maps: [], regions: [], daysOfWeek: [], startHourUtc: 0, endHourUtc: 24, minAccountAgeDays: 0, requiredCompletions: {} }, antiExploit: { completionCooldownMinutes: 15, dailyCompletionLimit: 10, maxActionsPerMinute: 30, maxEventContribution: 100, minParticipationPercent: 10, requireUniqueEventTarget: false, accountWide: true }, reward: { gold: 300, tokens: 15, title: '', reputation: 6, unlocks: [], items: [{ id: 'activity-sigil', name: 'Activity Sigil', artId: 5360, hue: 0, amount: 1, chancePermille: 200, accountBound: true }] }, stages: [{ id: 'discover', name: 'Discover the objective', description: 'Find and validate the objective.', goal: 10, event: 'activity:action', skill: 'Tactics', actions: ['investigate'], allowManual: true, targetKinds: [], sourceKinds: [], regions: [], maps: [], uniqueTargets: 0, contributionCap: 100, nextStageByAction: {} }, { id: 'challenge', name: 'Complete the central challenge', description: 'Complete the authoritative gameplay objective.', goal: 20, event: 'activity:action', skill: 'Tactics', actions: ['engage'], allowManual: true, targetKinds: [], sourceKinds: [], regions: [], maps: [], uniqueTargets: 0, contributionCap: 100, nextStageByAction: {} }, { id: 'resolve', name: 'Resolve and claim the outcome', description: 'Resolve the activity and claim rewards.', goal: 10, event: 'activity:action', skill: 'Tactics', actions: ['resolve'], allowManual: true, targetKinds: [], sourceKinds: [], regions: [], maps: [], uniqueTargets: 0, contributionCap: 100, nextStageByAction: {} }] };
+    if (sourceFile==='world/decorations.json') return {type:'Static',itemId:99,x:1517,y:1670,z:20,map:1,hue:0};
+    if (sourceFile==='world/signs.json') return {type:'Sign',itemId:3032,x:1495,y:1635,z:0,map:1,hue:0,name:'New sign'};
+    if (sourceFile==='world/teleporters.json') return {x:1495,y:1635,z:0,map:1,destX:1495,destY:1636,destZ:0,destMap:1,back:false};
+    if (sourceFile==='world/regional-npcs.json') return {id:'citizen-'+Date.now().toString(36),name:'New citizen',body:400,hue:33770,title:'the citizen',region:'britain',vendorKind:'wanderer'};
+    if (sourceFile==='world/decoratives.json') return {id:0,tagId:'new-decoration',name:'New decoration'};
+    if (sourceFile==='world/addons.json') return {noDeed:true,servuoClasses:[],components:[]};
+    if (sourceFile==='world/spawns/champions.json') return {name:'new-champion',map:1,cx:1496,cy:1625,cz:0,radius:6,tiers:[],bossKind:'dragon'};
+    if (sourceFile==='world/peerless-arenas.json') return {name:'new-arena',requiredKeys:[],bossKind:'dragon',spawnAt:{x:1495,y:1635,z:0,map:1},teleportTo:{x:1496,y:1635,z:0,map:1},cooldownMs:3600000};
     if (domain === 'world') return { name: `new-spawner-${Date.now().toString(36)}`, map: 0, x1: 0, y1: 0, x2: 0, y2: 0, maxCount: 1, minDelayMs: 60_000, maxDelayMs: 180_000, proximityRange: -1, team: 0, isRunning: true, kinds: [] };
     return { name: 'New record' };
   }

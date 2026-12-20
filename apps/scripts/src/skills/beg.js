@@ -4,7 +4,7 @@
 // isn't spammable.
 
 import { adjustKarma } from '../_notoriety.js';
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { findBackpack, packItems } from '../_inventory.js';
 import { mobileBySerial } from '../_entities.js';
 import { destroyItemBySerial } from '../_items.js';
@@ -71,9 +71,7 @@ export default function register(api) {
         }
         cooldown.set(mob, now);
         perTarget.set(target.serial, now);
-        const skill = normalizeSkillValue(
-          mob.skills?.[SKILL_BEGGING] ?? mob.skills?.[String(SKILL_BEGGING)] ?? 0,
-        );
+        const skill = effectiveSkill(mob, SKILL_BEGGING);
         const chance = Math.min(0.85, Math.max(0.15, skill / 100));
         // ServUO Begging.cs:135-156 — bad-karma roll: 50%-karma/8570 chance
         // the NPC refuses outright + applies -40 karma penalty.

@@ -73,6 +73,7 @@ describe('ScriptRuntime dependency generations', () => {
       unregisterSpell: (id, def) => registry.get(id) === def && registry.delete(id),
     };
     const { dir, runtime, put } = fixture({ systems: { spells } });
+    put('_content-layers.js', `export { readContentJSON } from '${new URL('../../scripts/src/_content-layers.js', import.meta.url)}';`);
     const index = put('spells/index.js', fs.readFileSync(new URL('../../scripts/src/spells/index.js', import.meta.url)));
     put('spells/_helpers.js', 'export const SPELL_MANTRAS = {};');
     const config = 'data/config/spells.json';

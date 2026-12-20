@@ -1,7 +1,7 @@
 // The same item map drives character sheets and paperdolls. Network IDs
 // address the local static table directly, without the land art offset.
 import { FLAG_WEARABLE } from '../../apps/client/src/shared/tiledata-flags.js';
-import { hairStyle, headwearType } from '../../apps/client/src/renderer/diorama-hair-styles.js';
+import { beardStyle, hairStyle, headwearType } from '../../apps/client/src/renderer/diorama-hair-styles.js';
 
 // Use the client style catalogue: many hair graphics have no tile name.
 const hair = {
@@ -91,7 +91,7 @@ function shape(id, { layer, animId: anim, name: label }) {
       return anim === 568 ? 'coat' : 'tunic';
     case 18: return 'earring';
     case 19: return 'sleeves';
-    case 20: return anim === 1639 || /backpack/.test(name) ? null : 'cape';
+    case 20: return anim === 1639 ? 'travelPack' : 'cape';
     case 22:
       if (anim === 1522 || /tabard/.test(name)) return 'tabard';
       if (/apron/.test(name)) return 'apron';
@@ -108,8 +108,14 @@ const wornAs = [
   [24, 0x13cb, 'leatherLegs'], [12, 0x1541, 'sash'], [22, 0x153d, 'apron'], [5, 0x1f7b, 'tunic'],
   // Vendor outfits: animal trainer, armorer, smith, baker, innkeeper and tailor.
   [20, 0x152c, 'cape'], [22, 0x153b, 'apron'], [12, 0x1539, 'apron'], [4, 0x1f00, 'skirt'],
+  // Moonwell and Ember Yard add a full apron in the arms slot.
+  [19, 0x153d, 'apron'],
+  // Weaver's Shawl is a cloak even though the same graphic is also a dress.
+  [20, 0x230e, 'cape'],
   // The dock porter carries a parcel. Use the closest handheld silhouette.
   [2, 0x0e3c, 'book'],
+  // The legacy Silver Earrings script shares the Silver Necklace graphic.
+  [18, 0x1f08, 'earring'],
   // Race-specific jaw horns are sent as facial hair despite the static slot.
   [16, 0x42ad, 'beard'], [16, 0x42ae, 'beard'], [16, 0x42af, 'beard'], [16, 0x42b0, 'beard'],
   // Weapon definitions also equip these graphics in the opposite hand bank.
@@ -118,18 +124,106 @@ const wornAs = [
 ];
 
 /** @returns {Map<number, Map<number, string>>} layer → item ID → artwork */
-export function wardrobeItems(statics) {
+export function wardrobeItems(statics, itemTypes = {}) {
   const layers = new Map();
+  // Some artifacts and lights have a wearable animation and an explicit
+  // equipment definition, but their ground graphic lacks the wearable flag.
+  const declared = new Set();
+  for (const { artId, clothing, equipLayer } of Object.values(itemTypes)) {
+    if (clothing && equipLayer && statics[artId]?.layer === equipLayer) declared.add(artId);
+  }
   function add(layer, id, art) {
     if (!layers.has(layer)) layers.set(layer, new Map());
     layers.get(layer).set(id, art);
   }
   for (const [key, tile] of Object.entries(statics)) {
     const id = Number(key);
-    if (!(tile?.flags & FLAG_WEARABLE) || !Number.isInteger(id) || id < 1 || id > 0xffff) continue;
+    if (!(tile?.flags & FLAG_WEARABLE) && !declared.has(id)) continue;
+    if (!Number.isInteger(id) || id < 1 || id > 0xffff) continue;
     const art = shape(id, tile);
     if (art) add(tile.layer, id, art);
   }
   for (const [layer, id, art] of wornAs) if (statics[id]) add(layer, id, art);
+  return layers;
+}
+
+// Resolve the equipped layer first: vendors wear a few familiar graphics
+// on different parts of the body. The map and portrait use the same cuts.
+function plateFor(layer, id, art, tile) {
+  const name = (tile?.name ?? '').toLowerCase().replace(/[-_]+/g, ' ');
+  const anim = tile?.animId;
+  switch (layer) {
+    case 1: case 2:
+      if (art === 'bow' && (/crossbow/.test(name) || [616, 651, 939].includes(anim))) return 'crossbow';
+      if (art === 'shield') {
+        if (/buckler|small plate shield/.test(name) || anim === 579) return 'buckler';
+        if (/kite shield/.test(name) || [335, 580, 581].includes(anim)) return 'kiteShield';
+      }
+      if (art === 'torch') {
+        if (/lantern/.test(name) || [500, 503].includes(anim)) return 'lantern';
+        if (/candle/.test(name) || [502, 505].includes(anim)) return 'candle';
+        if (/orb/.test(name)) return 'orb';
+      }
+      if (art === 'staff') {
+        if (/wand/.test(name) || (anim >= 980 && anim <= 983)) return 'wand';
+        if (/fishing (?:rod|pole)/.test(name) || anim === 972) return 'fishingRod';
+      }
+      if (art === 'sword') {
+        if (/katana/.test(name) || anim === 627) return 'katana';
+        if (/scimitar/.test(name) || anim === 637) return 'scimitar';
+      }
+      if (art === 'axe') {
+        if (/pick/.test(name) || anim === 635) return 'pickaxe';
+        if (/bardich|halberd/.test(name) || [614, 624].includes(anim)) return 'halberd';
+      }
+      if (art === 'hammer') {
+        if (/mace/.test(name) || [631, 642, 667].includes(anim)) return 'mace';
+        if (/club|tetsubo|escrima/.test(name) || anim === 620) return 'club';
+      }
+      break;
+    case 6: {
+      if (anim === 560 || /leather cap/.test(name)) return 'leatherCap';
+      const style = headwearType({ id, name });
+      if (style === 'glasses') return 'glasses';
+      if (style === 'hood' || /ninja hood/.test(name)) return 'hood';
+      if (style === 'cap' && art === 'hat') return 'cap';
+      break;
+    }
+    case 9: return 'talisman';
+    case 12:
+      if (art === 'apron') return 'halfApron';
+      if (/first aid|reagent/.test(name)) return 'pouchBelt';
+      break;
+    case 16:
+      switch (beardStyle({ id, name })) {
+        case 'horns': return 'jawHorns';
+        case 'moustache': return 'moustache';
+        case 'goatee': case 'vandyke': return 'goatee';
+        case 'long': case 'full': return 'longBeard';
+      }
+      break;
+    case 18:
+      if (/glasses/.test(name) || [1063, 1064].includes(anim)) return 'glasses';
+      break;
+    case 20:
+      if (anim === 896 || /quiver/.test(name)) return 'quiver';
+      break;
+    case 22:
+      if (art === 'apron' && (anim === 466 || /half ?apron/.test(name))) return 'halfApron';
+      if (art === 'robe' && /plain dress|short dress/.test(name)) return 'shortDress';
+      if (art === 'robe' && (/dress/.test(name) || [447, 448].includes(anim))) return 'dress';
+      break;
+  }
+  return art;
+}
+
+/** Return a separate map so compiling variants never changes the base catalogue. */
+export function wardrobeVariants(items, statics) {
+  const layers = new Map();
+  for (const [layer, choices] of items) {
+    const plates = new Map();
+    for (const [id, art] of choices) plates.set(id, plateFor(layer, id, art, statics[id]));
+    layers.set(layer, plates);
+  }
   return layers;
 }

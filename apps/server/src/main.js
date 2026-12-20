@@ -33,6 +33,7 @@ import { AccountDB } from './net/accounts.js';
 import * as items from './world/items.js';
 import * as itemScriptRegistry from './world/item-scripts.js';
 import { pickNameForMob, pickMonsterName } from './world/npc-names.js';
+import { selectContentRoot } from './world/content-catalog.js';
 import { tickAllMobileScripts, rebuildTickingMobileIndex } from './world/mobile-scripts.js';
 import * as templates from './world/templates.js';
 import { bindWorldGeometry } from './world/live-geometry.js';
@@ -350,6 +351,7 @@ const commands = new CommandRegistry();
 // Load previous world state from disk, if present.
 const here = path.dirname(url.fileURLToPath(import.meta.url));
 const scriptsDir = labScripts(path.resolve(here, '../../scripts/src'));
+selectContentRoot(scriptsDir);
 const saveDir = resolveSaveDir({ here });
 const questDialogs = createDialogStore(saveDir);
 const { nodeUOSettings, protocolCosts, globalTrafficGovernor, featureRollouts, contentReleases } = createPerformanceDelivery({ saveDir, here, config });
@@ -899,6 +901,7 @@ ai.start();
 // stale commands (or "— no commands —") after hot-reload because the
 // only push site lived in `LoginComplete`.
 world.events?.on?.('scripts:reloaded', () => {
+  selectContentRoot(scriptsDir);
   verificationSuite.invalidateContent('scripts-reloaded');
   try { items.rehydrateWorldItemDefinitions(world); }
   catch (e) { console.warn('[item-script] definition rehydrate failed:', e?.message); }

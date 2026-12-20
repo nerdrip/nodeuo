@@ -13,7 +13,7 @@ import {
   nearbyMobiles,
   sendToClientsNear as sendSpatialToClientsNear,
 } from '../_spatial.js';
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill, equippedStat } from '../_rules.js';
 import { destroyItemBySerial } from '../_items.js';
 import { destroyMobileBySerial } from '../_mobiles.js';
 
@@ -371,7 +371,7 @@ export function broadcastBodyChange(api, world, mob) {
 
 export function magerySkill(mob) {
   if (!mob?.skills) return 0;
-  return normalizeSkillValue(mob.skills[SKILL_MAGERY] ?? mob.skills[String(SKILL_MAGERY)] ?? 0);
+  return effectiveSkill(mob, SKILL_MAGERY);
 }
 
 /** Read the cast-relevant skill value for a spell's school. Mirrors
@@ -379,12 +379,12 @@ export function magerySkill(mob) {
 export function castSkillFor(mob, spell) {
   if (!mob?.skills) return 0;
   const id = skillIdForSchool(spell?.school);
-  return normalizeSkillValue(mob.skills[id] ?? mob.skills[String(id)] ?? 0);
+  return effectiveSkill(mob, id);
 }
 
 export function skillValue(mob, id) {
   if (!mob?.skills) return 0;
-  return normalizeSkillValue(mob.skills[id] ?? mob.skills[String(id)] ?? 0);
+  return effectiveSkill(mob, id);
 }
 
 function _skillRaw(mob, id) {
@@ -482,7 +482,7 @@ export function applySpellDamage(api, target, baseDmg, caster, spell) {
   // Int-mage with 100 Inscription was missing ~20 % of expected
   // damage. Add post-bonus, pre-reduction.
   const inscribe = _skillRaw(caster, 24);
-  const flatBonus = Math.floor(Math.min(10, inscribe / 10) + (caster?.int ?? 0) / 10);
+  const flatBonus = Math.floor(Math.min(10, inscribe / 10) + equippedStat(caster, 'int') / 10);
   const reduction = Math.floor(resist / 10);
   const half = Math.max(1, Math.floor(baseDmg / 2));
   // Audit #38 P1 #2 — Evil Omen amplifies the NEXT harmful event by

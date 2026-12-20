@@ -368,6 +368,9 @@ export function normalizeUoHueIndex(hue) {
 export function artworkHueMode(hue, texture, partialHue = false) {
   if (normalizeUoHueIndex(hue) < 0) return 0;
   const dyeMode = texture?._uoDyeMode;
+  // Like the character's world sprite, a full-colour equipment plate has
+  // its own dye mask. Classic partial flags describe a different artwork.
+  if (texture?._uoCharacterEquipment && dyeMode === 'full') return 1;
   return partialHue || (texture?._uoGfxV2 && (hue & 0x4000)) || dyeMode === 'partial' || dyeMode === 'skin' ? 2 : 1;
 }
 

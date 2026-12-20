@@ -29,6 +29,8 @@
 // Scripts opt-in to ticking by setting `hasTick: true`. The world tick
 // loop polls only items with that flag, so most items pay zero cost.
 
+import { runStudioEvent } from './item-studio.js';
+
 /** @typedef {Object} ItemScript
  *  @property {string} name
  *  @property {boolean} [hasTick]
@@ -77,6 +79,27 @@ export function allItemScripts() { return [...REGISTRY.values()]; }
  * @param {...any} args        forwarded to the handler after `world`+`item`
  */
 export function dispatchItemEvent(world, item, eventName, ...args) {
+  if (eventName === 'onUse') {
+    const { handled, studio } = dispatchItemUse(world, item, ...args);
+    return studio || handled;
+  }
+  const studio = runStudioEvent(world, item, eventName, args[0], args[1]);
+  // The text command is declarative only. No reflection into native scripts.
+  if (eventName === 'onCommand') return studio;
+  if (studio && (args[0].ghost || args[0].dead || args[0].hp <= 0)) return true;
+  return dispatchScript(world, item, eventName, ...args);
+}
+
+// Keep the two signals separate. An authored effect should suppress the
+// "nothing special" message without blocking the existing template action.
+export function dispatchItemUse(world, item, user, ...args) {
+  const studio = runStudioEvent(world, item, 'onUse', user);
+  const handled = (studio && (user.ghost || user.dead || user.hp <= 0))
+    || dispatchScript(world, item, 'onUse', user, ...args);
+  return { handled, studio };
+}
+
+function dispatchScript(world, item, eventName, ...args) {
   const scriptName = item?.script;
   if (!scriptName) return undefined;
   const s = REGISTRY.get(scriptName);
@@ -114,6 +137,12 @@ export function dispatchItemEvent(world, item, eventName, ...args) {
  */
 export function dispatchTileWalkEvents(world, mob, from, to) {
   if (!world?.items) return;
+  // Native scripts retain their own vertical checks. A declarative floor
+  // trigger should not activate on another storey sharing this tile.
+  const fire = (item, hook, tile) => {
+    if (Math.abs((item.z ?? 0) - (tile.z ?? 0)) > 5) dispatchScript(world, item, hook, mob);
+    else dispatchItemEvent(world, item, hook, mob);
+  };
   // Use the sector index only when it's actively maintained. Test
   // fixtures bypass createItem and stuff values into world.items via
   // `.set()` — an empty index would silently drop walk-on/walk-off
@@ -128,14 +157,9 @@ export function dispatchTileWalkEvents(world, mob, from, to) {
     const visit = (tile, kind) => {
       for (const serial of world.sectors.itemSerialsAt(tile.map | 0, tile.x, tile.y)) {
         const it = world.items.get(serial);
-        if (!it || it.parent != null || !it.script) continue;
+        if (!it || it.parent != null) continue;
         if (it.x !== tile.x || it.y !== tile.y || it.map !== tile.map) continue;
-        const s = REGISTRY.get(it.script);
-        if (!s) continue;
-        const fn = kind === 'off' ? s.onWalkOff : s.onWalkOn;
-        if (!fn) continue;
-        try { fn(world, it, mob); }
-        catch (e) { console.error(`[item-script] ${it.script}.${kind === 'off' ? 'onWalkOff' : 'onWalkOn'} threw:`, e); }
+        fire(it, kind === 'off' ? 'onWalkOff' : 'onWalkOn', tile);
       }
     };
     visit(from, 'off');
@@ -144,16 +168,11 @@ export function dispatchTileWalkEvents(world, mob, from, to) {
   }
   for (const it of world.items.values()) {
     if (it.parent != null) continue;
-    if (!it.script) continue;
-    const s = REGISTRY.get(it.script);
-    if (!s) continue;
-    if (s.onWalkOff && it.map === from.map && it.x === from.x && it.y === from.y) {
-      try { s.onWalkOff(world, it, mob); }
-      catch (e) { console.error(`[item-script] ${it.script}.onWalkOff threw:`, e); }
+    if (it.map === from.map && it.x === from.x && it.y === from.y) {
+      fire(it, 'onWalkOff', from);
     }
-    if (s.onWalkOn && it.map === to.map && it.x === to.x && it.y === to.y) {
-      try { s.onWalkOn(world, it, mob); }
-      catch (e) { console.error(`[item-script] ${it.script}.onWalkOn threw:`, e); }
+    if (it.map === to.map && it.x === to.x && it.y === to.y) {
+      fire(it, 'onWalkOn', to);
     }
   }
 }

@@ -82,10 +82,11 @@ import {
   canCarry, encumbrance, maxWeight, pileWeight, totalContainerWeight,
 } from '../world/weight.js';
 import { assignRace, isPaperdollBody } from '../systems/race.js';
-import { dispatchItemEvent, dispatchTileWalkEvents } from '../world/item-scripts.js';
+import { dispatchItemEvent, dispatchItemUse, dispatchTileWalkEvents } from '../world/item-scripts.js';
+import { equippedStat, studioForItem } from '../world/item-studio.js';
 import {
   hitChance, swingOutcome, rollDamage, swingDelayMs, damageRiders, onHitProcs,
-  effectiveSkill, effectiveWeaponSkill, primaryWeaponSkillId,
+  baseSkill, effectiveSkill, effectiveWeaponSkill, primaryWeaponSkillId,
   applyConfidenceParryStamina,
   Race, raceOf, WEAPON_SKILLS, SKILL_TACTICS, SKILL_ANATOMY, SKILL_PARRYING,
 } from '../combat-formulas.js';
@@ -288,8 +289,8 @@ export function buildHandlers() {
     0xC8: (state, pkt) => handleClientViewRange(state, pkt, streamVisibilityDelta),
     0xC9: handleTripTime,
     0xCA: handleTripTime,
-    0xEC: (state, pkt) => handleEquipMacro(state, pkt, handleWearItem),
-    0xED: handleUnequipMacro,
+    0xEC: (state, pkt) => handleEquipMacro(state, pkt, equipFromBackpack),
+    0xED: (state, pkt) => handleUnequipMacro(state, pkt, unequipToBackpack),
     // Audit 2026-05-15 — protocol gaps closed.
     // P1 real handlers — log/enqueue with side-effects.
     0xF4: handleCrashReport,        // crash telemetry → server log
@@ -1065,10 +1066,6 @@ function handleAssistVersion() { /* no-op */ }
 const SKILL_LOCK_FROM_WIRE = ['up', 'down', 'locked'];
 const SKILL_LOCK_TO_WIRE = Object.freeze({ up: 0, down: 1, locked: 2 });
 
-function skillValueRaw(mob, skillId) {
-  return effectiveSkill(mob, skillId);
-}
-
 function skillCapRaw(mob, skillId) {
   const v = mob?.skillCaps?.[skillId] ?? mob?.skillCaps?.[String(skillId)] ?? 100;
   return Number.isFinite(Number(v)) ? Number(v) : 100;
@@ -1082,6 +1079,33 @@ function skillLockToWire(lock) {
 function skillLockFor(mob, skillId) {
   // An absent lock defaults to Up, independently of adjacent skills.
   return skillLockToWire(mob?.skillLocks?.[skillId]);
+}
+
+function skillSnapshot(mob, id) {
+  return {
+    id, value: effectiveSkill(mob, id), base: baseSkill(mob, id),
+    lock: skillLockFor(mob, id), cap: skillCapRaw(mob, id),
+  };
+}
+
+function refreshEquipmentBonuses(state, changed) {
+  let skills;
+  let stats = false;
+  for (const piece of changed) {
+    const config = studioForItem(piece);
+    if (!config) continue;
+    if (config.statBonuses) stats = true;
+    if (Array.isArray(config.skillBonuses)) {
+      for (const entry of config.skillBonuses.slice(0, 8)) {
+        const id = entry?.skill;
+        if (Number.isInteger(id) && id > 0 && id <= 58) (skills ??= new Set()).add(id);
+      }
+    }
+  }
+  if (stats) sendMobileStatus(state, state.mobile, true);
+  if (skills) {
+    for (const id of skills) state.send(sendSkills({ type: 0xDF, skills: [skillSnapshot(state.mobile, id)] }));
+  }
 }
 
 // 0x3A — skill lock change. ServUO `Mobile.OnSkillLock`. The client
@@ -1106,17 +1130,7 @@ function handleSkillLockChange(state, pkt) {
   // Echo back a 0x3A "single skill update" (type 0xDF, with cap) so the client
   // resyncs from authoritative state. The builder translates our
   // canonical id back to the zero-based index of a single update.
-  const value = skillValueRaw(mob, skillId);
-  state.send(sendSkills({
-    type: 0xDF,
-    skills: [{
-      id: skillId,
-      value,
-      base: value,
-      lock: newLock,
-      cap: skillCapRaw(mob, skillId),
-    }],
-  }));
+  state.send(sendSkills({ type: 0xDF, skills: [skillSnapshot(mob, skillId)] }));
 }
 
 function handleProfileReq(state, pkt) {
@@ -1845,6 +1859,8 @@ function finishEnterWorld(state, mob) {
     state.send(extExtendedStats(mob.serial, sl.str | 0, sl.dex | 0, sl.int | 0));
   }
   state.send(loginComplete());
+  // Restore the display without replaying onEquip (e.g. instant healing).
+  refreshEquipmentBonuses(state, mob._equipment);
   restoreStatusIcons(state, mob);
   // Private features are offered only to a browser transport that selected
   // `nodeuo.json.v2`. Desktop/OSI/ServUO-compatible sessions stay on the
@@ -2268,18 +2284,8 @@ function handleExtendedCommand(state, pkt) {
     // for each (silently skips ones not in the player's pack).
     if (r.remaining < 1) return;
     const count = r.readU8();
-    const mob = state.mobile;
-    if (!mob) return;
-    for (let i = 0; i < count; i++) {
-      if (r.remaining < 4) break;
-      const itemSerial = r.readU32() >>> 0;
-      const item = state.ctx.world.items.get(itemSerial);
-      if (item && item.parent === mob.serial && item.layer != null) {
-        // Existing wear-item path — mob equips the layer.
-        try { handleWearItemForce?.(state, item); }
-        catch { /* fallback: stamp parent + layer */ setItemParent(state.ctx.world, item, mob.serial); }
-      }
-    }
+    if (!state.mobile || r.remaining < count * 4) return;
+    for (let i = 0; i < count; i++) equipFromBackpack(state, r.readU32());
     return;
   }
   if (sub === 0x002F) {
@@ -2287,19 +2293,8 @@ function handleExtendedCommand(state, pkt) {
     // layers + drops them into the player's pack.
     if (r.remaining < 1) return;
     const count = r.readU8();
-    const mob = state.mobile;
-    if (!mob) return;
-    const pack = mob.equipment?.get?.(21);
-    for (let i = 0; i < count; i++) {
-      if (r.remaining < 1) break;
-      const layer = r.readU8();
-      const worn = mob.equipment?.get?.(layer);
-      if (worn && pack) {
-        setItemParent(state.ctx.world, worn, pack.serial >>> 0);
-        worn.layer = null;
-        mob.equipment.delete(layer);
-      }
-    }
+    if (!state.mobile || r.remaining < count) return;
+    for (let i = 0; i < count; i++) unequipToBackpack(state, r.readU8());
     return;
   }
   if (sub === 0x0030) {
@@ -2414,11 +2409,59 @@ function handleExtendedCommand(state, pkt) {
   }
 }
 
-// EquipMacro path: optional helper that wraps the standard wear-item
-// handler when one is exported. Defensive bind — if the project ever
-// stops exporting `handleWearItem`, the EquipMacro call falls back to
-// just stamping the layer.
-const handleWearItemForce = null;
+// Both macro encodings follow the normal lift/equip checks, equipment
+// lifecycle and bonus refresh. A repeated serial cannot re-fire onEquip.
+function liftForMacro(state, item) {
+  const packet = Buffer.alloc(7);
+  packet[0] = 0x07;
+  packet.writeUInt32BE(item.serial, 1);
+  packet.writeUInt16BE(Math.min(65535, item.amount ?? 1), 5);
+  handlePickUp(state, packet);
+  return state.heldItem === item;
+}
+
+// A studio item may deliberately use the graphic of clothing for an
+// inventory-only object. Its current definition also wins over a stale
+// equipLayer on an instance saved before the slot was edited.
+function equipmentLayerFor(item, legacyLayer = 0) {
+  const template = getTemplate(item.definitionId) ?? getTemplate(item.template) ?? getTemplate(item.tagId);
+  const templateLayer = Number(template?.equipLayer ?? 0) | 0;
+  if (template?.studioDefinition) return templateLayer;
+  const runtimeLayer = Number(item.equipLayer) | 0;
+  const layer = (runtimeLayer > 0 ? runtimeLayer : templateLayer) || (item.spellbook ? 1 : 0);
+  return layer >= 1 && layer <= 29 ? layer : legacyLayer;
+}
+
+function equipFromBackpack(state, serial) {
+  const { mobile, ctx: { world } } = state;
+  if (state.heldItem || mobile.ghost || mobile.hp <= 0) return;
+  const item = world.items.get(serial);
+  const pack = backpackOf(world, mobile);
+  if (!item || !pack || item.parent !== pack.serial) return;
+  const layer = equipmentLayerFor(item);
+  if (!Number.isInteger(layer) || layer < 1 || layer > 24 || layer === 21 || !liftForMacro(state, item)) return;
+  const packet = Buffer.alloc(10);
+  packet[0] = 0x13;
+  packet.writeUInt32BE(item.serial, 1);
+  packet[5] = layer;
+  packet.writeUInt32BE(mobile.serial, 6);
+  handleWearItem(state, packet);
+}
+
+function unequipToBackpack(state, layer) {
+  const { mobile, ctx: { world } } = state;
+  if (state.heldItem || mobile.ghost || mobile.hp <= 0 || layer < 1 || layer > 24 || layer === 21) return;
+  const pack = backpackOf(world, mobile);
+  if (!pack) return;
+  const item = [...childrenOf(world, mobile)].find(piece => piece.layer === layer);
+  if (!item || !liftForMacro(state, item)) return;
+  setItemParent(world, item, pack.serial);
+  state.heldItem = null;
+  const items = [...containerChildren(world, pack.serial)];
+  if (!trySendNodeUOContainer(state, { container: pack.serial, snapshot: true, items })) {
+    state.send(containerContents(pack.serial, items));
+  }
+}
 
 function pushMovementHint(state, load = null) {
   if (!state?.mobile || !state.supportsNodeUO?.(NodeUOFeature.MovementHints)) return;
@@ -3438,9 +3481,11 @@ function handlePickUp(state, pkt) {
     // PHASE BN: dispatch onUnequip BEFORE clearing the layer so the
     // script can still see what slot it left from.
     dispatchItemEvent(state.ctx.world, item, 'onUnequip', state.mobile);
+    if (state.mobile.ghost || state.mobile.hp <= 0) return;
     removeEquippedIndexItem(state.mobile, item);
     // Strip layer so it stops showing on the paperdoll/in-world overlay.
     item.layer = 0;
+    refreshEquipmentBonuses(state, [item]);
   }
   // setItemParent maintains the _childrenByParent reverse index — A5.
   setItemParent(state.ctx.world, item, state.mobile.serial);
@@ -4139,9 +4184,10 @@ function handleUseSerial(state, serial) {
   // A definition-owned lifecycle script is the item's behaviour. The art id
   // is not part of dispatch, so two definitions sharing one graphic remain
   // completely independent.
-  if (item.script && dispatchItemEvent(state.ctx.world, item, 'onUse', state.mobile)) {
-    return;
-  }
+  // Untyped legacy rewards acquire their script in useTemplateItem below.
+  const use = item.script || studioForItem(item)?.effects?.onUse?.length
+    ? dispatchItemUse(state.ctx.world, item, state.mobile) : null;
+  if (use?.handled) return;
   if (bookRegistry.has(item.serial)) {
     books.open(state, item.serial);
     return;
@@ -4162,16 +4208,9 @@ function handleUseSerial(state, serial) {
     spellbooks.sendContent(state, item.serial);
     return;
   }
-  // Container items still need their lifecycle script before the generic
-  // gump-open path. Treasure chests, quest reward bags and trapped
-  // containers are containers visually, but behaviorally they may need to
-  // reject/open/seed contents first.
-  if (item.gumpId && dispatchItemEvent(state.ctx.world, item, 'onUse', state.mobile)) {
-    return;
-  }
   if (!item.gumpId) {
     // Not a container — dispatch to template onUse if any, else no-op reply.
-    const used = useTemplateItem(state.ctx.world, item, state.mobile);
+    const used = useTemplateItem(state.ctx.world, item, state.mobile, use);
     if (!used) state.sendSystemMessage(`You see nothing special about that.`);
     return;
   }
@@ -4342,18 +4381,9 @@ function openContainerFor(state, container) {
     }));
   }
   state.send(displayContainer(container.serial, container.gumpId));
-  const entries = [];
-  for (const child of containerChildren(state.ctx.world, container.serial)) {
-    entries.push({
-      serial: child.serial,
-      itemId: child.itemId,
-      amount: child.amount,
-      gridX: child.gridX ?? 0,
-      gridY: child.gridY ?? 0,
-      gridLocation: child.gridLocation ?? 0,
-      hue: child.hue ?? 0,
-    });
-  }
+  // Both writers select their own public fields. The modern one also
+  // needs the declared wear slot and paperdoll art for drag previews.
+  const entries = [...containerChildren(state.ctx.world, container.serial)];
   if (!trySendNodeUOContainer(state, { container: container.serial, snapshot: true, items: entries })) {
     state.send(containerContents(container.serial, entries));
   }
@@ -4396,14 +4426,7 @@ function handleStatusReq(state, pkt) {
     // we wrote raw `id` (0..57) and the client interpreted `id - 1` as
     // -1 → skill misalignment + Alchemy missing from the gump.
     for (let id = 1; id <= 58; id++) {
-      const v = skillValueRaw(mob, id);
-      skills.push({
-        id,
-        value: v,
-        base: v,
-        lock: skillLockFor(mob, id),
-        cap: skillCapRaw(mob, id),
-      });
+      skills.push(skillSnapshot(mob, id));
     }
     state.send(sendSkills({ skills, type: 0x02 }));
     return;
@@ -4447,7 +4470,7 @@ function sendMobileStatus(state, mob, isSelf) {
     // pass for self.
     mana: mob.mana ?? 50, manaMax: mob.manaMax ?? 50,
     stam: mob.stam ?? 50, stamMax: mob.stamMax ?? 50,
-    str: mob.str ?? 50, dex: mob.dex ?? 50, int: mob.int ?? 50,
+    str: equippedStat(mob, 'str', 50), dex: equippedStat(mob, 'dex', 50), int: equippedStat(mob, 'int', 50),
     gold: mob.gold ?? 0, sex: mob.sex ?? 0,
     ar: mob.ar ?? 0,
     weight: statusLoad?.weight ?? (mob.weight | 0),
@@ -4817,15 +4840,9 @@ function handleWearItem(state, pkt) {
     held.gridX = Number.isFinite(held.gridX) ? held.gridX : 24 + ((held.serial >>> 0) % 96);
     held.gridY = Number.isFinite(held.gridY) ? held.gridY : 32 + (((held.serial >>> 8) >>> 0) % 80);
     held.gridLocation = held.gridLocation ?? 0;
-    state.send(containerContentUpdate({
-      serial: held.serial,
-      itemId: held.itemId,
-      amount: held.amount ?? 1,
-      gridX: held.gridX,
-      gridY: held.gridY,
-      gridLocation: held.gridLocation,
-      hue: held.hue ?? 0,
-    }, pack.serial));
+    if (!trySendNodeUOContainer(state, { container: pack.serial, upserted: [held] })) {
+      state.send(containerContentUpdate(held, pack.serial));
+    }
     return true;
   };
   const rejectEquip = (message = '') => {
@@ -4848,15 +4865,15 @@ function handleWearItem(state, pkt) {
   // < StrRequirement` (cliloc 500213 "You are not strong enough to use
   // this."). The armor templates ship with `strReq` fields (e.g.
   // plate=95) but no equip-time check enforced them.
-  if (Number.isFinite(item.strReq) && (mob.str | 0) < (item.strReq | 0)) {
+  if (Number.isFinite(item.strReq) && equippedStat(mob, 'str') < (item.strReq | 0)) {
     rejectEquip('You are not strong enough to use this.');
     return;
   }
-  if (Number.isFinite(item.dexReq) && (mob.dex | 0) < (item.dexReq | 0)) {
+  if (Number.isFinite(item.dexReq) && equippedStat(mob, 'dex') < (item.dexReq | 0)) {
     rejectEquip('You are not dexterous enough to use this.');
     return;
   }
-  if (Number.isFinite(item.intReq) && (mob.int | 0) < (item.intReq | 0)) {
+  if (Number.isFinite(item.intReq) && equippedStat(mob, 'int') < (item.intReq | 0)) {
     rejectEquip('You are not intelligent enough to use this.');
     return;
   }
@@ -4873,17 +4890,7 @@ function handleWearItem(state, pkt) {
   // below put an equipped spellbook back into the backpack. Prefer the
   // runtime/template declaration whenever one exists and use the packet only
   // for legacy emulator items which do not carry metadata.
-  const namedTemplate = getTemplate(item.definitionId)
-    ?? getTemplate(item.template)
-    ?? getTemplate(item.tagId);
-  const templateLayer = Number(namedTemplate?.equipLayer ?? 0) | 0;
-  const runtimeLayer = Number(item.equipLayer) | 0;
-  const declaredLayer = runtimeLayer > 0 ? runtimeLayer : templateLayer;
-  const spellbookLayer = item.spellbook ? 1 : 0;
-  const authoritativeLayer = declaredLayer || spellbookLayer;
-  const targetLayer = authoritativeLayer >= 1 && authoritativeLayer <= 29
-    ? authoritativeLayer
-    : parsed.layer;
+  const targetLayer = equipmentLayerFor(item, parsed.layer);
   if (targetLayer < 1 || targetLayer > 29) {
     rejectEquip('That item cannot be equipped.');
     return;
@@ -4905,6 +4912,12 @@ function handleWearItem(state, pkt) {
       popQueue.push(it);
       continue;
     }
+    // An explicitly two-handed model needs both grips, in either equip
+    // order. Legacy hand-slot weapons still allow a shield or spellbook.
+    if (otherLayer && it.layer === otherLayer && (it.twoHanded || item.twoHanded)) {
+      popQueue.push(it);
+      continue;
+    }
     // Hand-mutex — equipping a 2-handed weapon pops the 1-handed slot
     // and vice-versa. Spellbooks (item.spellbook) and shields
     // (item.shield) coexist with a weapon in the other hand, so we
@@ -4916,6 +4929,13 @@ function handleWearItem(state, pkt) {
   }
   for (const popped of popQueue) {
     if (!pack) { rejectEquip('You need a backpack before changing equipment.'); return; }
+    dispatchItemEvent(world, popped, 'onUnequip', mob);
+    if (mob.ghost || mob.hp <= 0) {
+      // Lethal removal may have moved the cursor item to the corpse.
+      if (item.parent === mob.serial) moveToPackAndPush(item);
+      state.heldItem = null;
+      return;
+    }
     removeEquippedIndexItem(mob, popped);
     const off = removeEntity({ serial: popped.serial });
     for (const c of nearbyClients(world, mob)) c.client.send(off);
@@ -4933,7 +4953,9 @@ function handleWearItem(state, pkt) {
   // we still broadcast the equip-update so observers see the layer
   // change — the script can't gate paperdoll display.
   dispatchItemEvent(world, item, 'onEquip', mob);
+  if (mob.ghost || mob.hp <= 0) return;
   syncMobileEquipmentIndex(world, mob);
+  refreshEquipmentBonuses(state, [...popQueue, item]);
   nudgeItemProperties(state, item);
   // PHASE FM: when the equipped item is a weapon, copy its combat
   // descriptor onto the mob so combat-formulas / ranged-arrow consume
@@ -5855,12 +5877,12 @@ function awardSkill(mob, skillId, difficulty, rngOrMax) {
   } catch { /* huedEffect optional */ }
   // 0xDF carries exactly one skill. Send the reduction first so the client
   // never shows a total above the cap between updates.
-  const sendChange = (id, value) => mob.client.send(sendSkills({
+  const sendChange = id => mob.client.send(sendSkills({
     type: 0xDF,
-    skills: [{ id, value, base: value, lock: skillLockFor(mob, id), cap: skillCapRaw(mob, id) }],
+    skills: [skillSnapshot(mob, id)],
   }));
-  if (result.decay) sendChange(result.decay.id, result.decay.value);
-  sendChange(skillId, result.value);
+  if (result.decay) sendChange(result.decay.id);
+  sendChange(skillId);
   if (entry?.primary) {
     const gain = tryGainStat(mob, entry.primary);
     if (gain) {
@@ -6039,7 +6061,7 @@ export const combat = {
   // (monster AI, custom abilities) can roll a swing without importing from
   // server internals. Treat these as the canonical implementation — the
   // built-in player auto-attack and aggressive AI both go through them.
-  hitChance,
+  hitChance, effectiveSkill, equippedStat,
   // Resolve once for players, AI and pets. The private animation feature
   // is negotiated per recipient. Classic groups 18/19 are archery, so
   // use the stock guarded stance, wince or seated pose for 0x6E instead.
@@ -6415,17 +6437,15 @@ export const combat = {
       const owner = world.mobiles.get(item.parent >>> 0);
       const rm = removeEntity(item.serial);
       if (owner) {
+        dispatchItemEvent(world, item, 'onUnequip', owner);
+        removeEquippedIndexItem(owner, item);
         owner.client?.send?.(rm);
         owner.client?.sendSystemMessage?.('Your gear has worn out and broken!');
         for (const c of nearbyClients(world, owner)) c.client.send(rm);
-        if (owner.equipment?.delete) owner.equipment.delete(item.layer);
-        if (owner._weaponSerial === item.serial) {
-          owner._weapon = null;
-          owner._weaponSerial = 0;
-        }
       }
       try { itemsMod.destroyItem(world, item.serial); }
       catch { /* item already gone */ }
+      if (owner?.client?.mobile === owner) refreshEquipmentBonuses(owner.client, [item]);
     };
     if (Math.random() < 0.25 && attacker._weaponSerial) {
       decay(world.items.get(attacker._weaponSerial >>> 0));
@@ -7386,7 +7406,9 @@ function returnHeldToPack(state, item, message) {
   state.heldItem = null;
   state.send(dropAck(false));
   state.send(bounce(0x00));
-  state.send(containerContentUpdate(item, pack.serial));
+  if (!trySendNodeUOContainer(state, { container: pack.serial, upserted: [item] })) {
+    state.send(containerContentUpdate(item, pack.serial));
+  }
   state.sendSystemMessage?.(message);
   nudgeItemProperties(state, item);
 }

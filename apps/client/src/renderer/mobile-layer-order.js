@@ -1,4 +1,5 @@
 import { paperdollBodyGump } from '../shared/bodies.js';
+import { animationItemId, validModelId } from '../assets/equipment-presentation.js';
 import { paperdollLayerOrder, LAYER_ARMS, LAYER_BRACELET, LAYER_CLOAK, LAYER_GLOVES, LAYER_HELM, LAYER_HAIR,
   LAYER_LEGS, LAYER_NECK, LAYER_ONE_HANDED, LAYER_PANTS, LAYER_ROBE, LAYER_SHOES, LAYER_SKIRT,
   LAYER_TORSO, LAYER_TUNIC, LAYER_TWO_HANDED } from '../shared/layers.js';
@@ -8,19 +9,24 @@ const CLASSIC_BOOKS = new Set([
   0x0e3b, 0x0efa, 0x2252, 0x2253, 0x2254, 0x225a, 0x225b, 0x238c, 0x23a0, 0x2d50, 0x2d9d,
 ]);
 
+function animationTrack(item, statics, graphicsVersion) {
+  if (graphicsVersion === 'classic' && validModelId(item?.classicAnimationId)) return item.classicAnimationId;
+  return statics?.[animationItemId(item, graphicsVersion)]?.animId | 0;
+}
+
 // The world uses the paperdoll's item-dependent order, except the cloak
 // depends on the original UO facing. North and west share animation bank 3
 // but paint the cloak on opposite sides of the helmet.
 export function worldLayerOrder(direction, body, equipment, statics, fittedPerson = false, graphicsVersion = 'classic') {
   const anatomy = paperdollBodyGump(body);
   const altTorso = anatomy === 0x000d || anatomy === 0x000f || anatomy === 0x0299 || anatomy === 0x029a;
-  const order = paperdollLayerOrder(layer => statics?.[equipment?.get(layer)?.itemId]?.animId | 0, altTorso);
+  const order = paperdollLayerOrder(layer => animationTrack(equipment?.get(layer), statics, graphicsVersion), altTorso);
   order.splice(order.indexOf(LAYER_CLOAK), 1);
   const insert = direction === 0 ? order.length : direction === 3 ? 0 : order.indexOf(LAYER_HELM);
   order.splice(insert, 0, LAYER_CLOAK);
   // North already draws the cloak last. Classic books also cross the cape
   // in the west and straight-back views. Let the cloak's alpha mask them.
-  const held = equipment?.get(LAYER_ONE_HANDED)?.itemId;
+  const held = animationItemId(equipment?.get(LAYER_ONE_HANDED), graphicsVersion);
   const bookBehind = fittedPerson ? direction === 6 && held === 0x0efa
     : graphicsVersion === 'classic' && (direction === 6 || direction === 7) && CLASSIC_BOOKS.has(held);
   if (bookBehind && equipment.has(LAYER_CLOAK)) {
@@ -34,19 +40,20 @@ export function worldLayerOrder(direction, body, equipment, statics, fittedPerso
 // These fitted sheets keep continuous sword handles and separate gloves.
 // The mirrored views use the same occlusion as their source animation bank.
 function placeHeldItems(order, direction, equipment) {
-  const arms = equipment.get(LAYER_ARMS)?.itemId;
-  const offhand = equipment.get(LAYER_TWO_HANDED)?.itemId;
-  const blade = equipment.get(LAYER_ONE_HANDED)?.itemId;
+  const arms = animationItemId(equipment.get(LAYER_ARMS));
+  const offhand = animationItemId(equipment.get(LAYER_TWO_HANDED));
+  const blade = animationItemId(equipment.get(LAYER_ONE_HANDED));
+  const gloves = animationItemId(equipment.get(LAYER_GLOVES));
   const watch = arms === 0x1410 && offhand === 0x1b76;
   const leaf = arms === 0x2fc8 && offhand === 0x1b7a;
-  const ranged = arms === 0x2fc8 && equipment.get(LAYER_GLOVES)?.itemId === 0x2fc6
+  const ranged = arms === 0x2fc8 && gloves === 0x2fc6
     && (offhand === 0x26c3 || offhand === 0x2d1e);
   if (!watch && !leaf && !ranged) return;
 
   const back = direction === 0 || direction === 6 || direction === 7;
   const profile = direction === 1 || direction === 5;
-  const sword = (watch && blade === 0x0f61 && equipment.get(LAYER_GLOVES)?.itemId === 0x1414)
-    || (leaf && blade === 0x2d22 && equipment.get(LAYER_GLOVES)?.itemId === 0x2fc6);
+  const sword = (watch && blade === 0x0f61 && gloves === 0x1414)
+    || (leaf && blade === 0x2d22 && gloves === 0x2fc6);
 
   // The vest hides the hands reaching forward, including the hand on
   // the bowstring. Watch pauldrons instead sit outside the cuirass.
@@ -83,10 +90,11 @@ export function robeCoversHead(robe, body) {
 }
 
 /** A robe's raw graphic and an equipment animation ID belong to different banks. */
-export function isLayerCovered(mob, layer, statics, available = -1, fittedPerson = false) {
+export function isLayerCovered(mob, layer, statics, available = -1, fittedPerson = false, graphicsVersion = null) {
   const get = l => (available & (1 << l)) ? mob?.equipment?.get?.(l) : undefined;
-  const graphic = l => get(l)?.itemId | 0;
-  const animation = l => statics?.[get(l)?.itemId]?.animId | 0;
+  // Paperdolls pass their own item view and leave world models disabled.
+  const graphic = l => animationItemId(get(l), graphicsVersion) | 0;
+  const animation = l => animationTrack(get(l), statics, graphicsVersion);
   const robe = graphic(LAYER_ROBE);
   const robeAnim = animation(LAYER_ROBE);
   const openRobe = [0x9985, 0x9986, 0xa2ca, 0xa2cb, 0xa412, 0xb1de].includes(robe);

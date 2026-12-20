@@ -13,7 +13,9 @@
 import { createItem, destroyItem } from './items.js';
 import { getItem as contentItem } from '../content/items/index.js';
 import { removeEntity as _removeEntityBuilder } from '@uo/protocol';
-import { dispatchItemEvent } from './item-scripts.js';
+import { dispatchItemEvent, dispatchItemUse } from './item-scripts.js';
+import { setAuthoredType, clearAuthoredTypes } from './item-types.js';
+import { clearItemStudio, setItemStudio } from './item-studio.js';
 import { consumeScroll, describeScrollEffect } from '../systems/power-scrolls.js';
 
 /**
@@ -28,6 +30,9 @@ import { consumeScroll, describeScrollEffect } from '../systems/power-scrolls.js
  * @property {number} [paperdollGumpId] explicit unisex equipped gump override
  * @property {number} [paperdollMaleGumpId] explicit male equipped gump override
  * @property {number} [paperdollFemaleGumpId] explicit female equipped gump override
+ * @property {number} [classicAnimationId] Classic equipment animation track
+ * @property {number} [originalsAnimationItemId] Originals world model on the same layer
+ * @property {number} [originalsPaperdollItemId] Originals portrait model on the same layer
  * @property {boolean} [movable]
  * @property {boolean} [stackable]
  * @property {number} [light]          light source radius (0 = none)
@@ -42,11 +47,14 @@ const registry = new Map();
 const aliases = new Map();
 /** @type {Map<string, Set<string>>} */
 const aliasesByName = new Map();
+const local = new Map();
+const localAliases = new Map();
 
 const TEMPLATE_RUNTIME_KEYS = [
   'servuoClass', 'servuoClasses', 'servuoPath',
   'kind', 'category', 'school', 'firstSpellId', 'spellbookOffset',
   'paperdollGumpId', 'paperdollMaleGumpId', 'paperdollFemaleGumpId',
+  'classicAnimationId', 'originalsAnimationItemId', 'originalsPaperdollItemId',
   'container', 'capacity', 'maxWeight', 'stackable', 'labelNumber',
   'weapon', 'shield', 'ar', 'strReq', 'twoHanded', 'skill', 'minDamage', 'maxDamage', 'speed', 'range', 'ammoId',
   'bandageHealingBonus',
@@ -61,8 +69,7 @@ const TEMPLATE_RUNTIME_KEYS = [
   'recipeUnlock', 'spellcraftUnlock', 'spellcraftXp',
 ];
 
-/** Register (or replace) a template. Hot-reload friendly. */
-export function registerTemplate(tmpl) {
+function normalizeTemplate(tmpl) {
   if (!tmpl || typeof tmpl !== 'object') throw new Error('template must be an object');
   const definitionId = String(tmpl.definitionId ?? tmpl.id ?? tmpl.name ?? '').trim();
   if (!definitionId) throw new Error('template must have definitionId (or legacy name)');
@@ -75,9 +82,8 @@ export function registerTemplate(tmpl) {
   // (silent miss → `unknown item template` throw). Lowercase the
   // registry key here too.
   const key = definitionId.toLowerCase();
-  unregisterTemplate(key);
   const canonical = tmpl.definitionId != null || tmpl.id != null || tmpl.artId != null;
-  const normalized = {
+  return {
     ...tmpl,
     id: definitionId,
     definitionId,
@@ -89,11 +95,29 @@ export function registerTemplate(tmpl) {
     name: key,
     label: tmpl.label ?? (canonical ? tmpl.name : undefined),
   };
-  registry.set(key, normalized);
-  const templateAliases = new Set([
+}
+
+function templateAliasesFor(normalized) {
+  return new Set([
     normalized.servuoClass,
     ...(Array.isArray(normalized.servuoClasses) ? normalized.servuoClasses : []),
   ].filter(Boolean));
+}
+
+function refreshTemplate(key) {
+  const active = local.get(key) ?? registry.get(key);
+  setItemStudio(key, active?.itemStudio);
+  setAuthoredType(key, active, registry.get(key));
+}
+
+/** Register (or replace) a native template. Hot-reload friendly. */
+export function registerTemplate(tmpl) {
+  const normalized = normalizeTemplate(tmpl);
+  const key = normalized.name;
+  unregisterTemplate(key);
+  registry.set(key, normalized);
+  refreshTemplate(key);
+  const templateAliases = templateAliasesFor(normalized);
   for (const alias of templateAliases) {
     aliases.set(String(alias), normalized);
     aliases.set(String(alias).toLowerCase(), normalized);
@@ -114,17 +138,55 @@ export function unregisterTemplate(name) {
     aliasesByName.delete(key);
   }
   registry.delete(key);
+  refreshTemplate(key);
 }
 
-/** Get a template by name or `undefined`. */
-export function getTemplate(name) {
+/** Native scripts can register the same template after data.js. Their
+ * lifecycle hooks remain live without replacing the local appearance. */
+export function installLocal(rows) {
+  const templates = rows.map(normalizeTemplate);
+  for (const row of templates) {
+    local.set(row.name, row);
+    for (const alias of templateAliasesFor(row)) localAliases.set(String(alias).toLowerCase(), row);
+    refreshTemplate(row.name);
+  }
+  return () => {
+    for (const row of templates) {
+      if (local.get(row.name) !== row) continue;
+      local.delete(row.name);
+      for (const alias of templateAliasesFor(row)) {
+        const key = String(alias).toLowerCase();
+        if (localAliases.get(key) === row) localAliases.delete(key);
+      }
+      refreshTemplate(row.name);
+    }
+  };
+}
+
+export function defaultItemTemplates() {
+  return [...registry.values()].map(row => ({ ...row, name: row.label ?? row.definitionId }));
+}
+
+export function getDefaultTemplate(name) {
   const key = String(name ?? '');
   return registry.get(key.toLowerCase()) ?? aliases.get(key) ?? aliases.get(key.toLowerCase());
 }
 
+/** Get a template by name or `undefined`. */
+export function getTemplate(name) {
+  const base = getDefaultTemplate(name);
+  if (!local.size) return base;
+  const key = String(name ?? '').toLowerCase();
+  const row = local.get(key) ?? (base ? local.get(base.name) : localAliases.get(key));
+  if (!row) return base;
+  const native = registry.get(row.name);
+  if (!native?.onCreate && !native?.onUse) return row;
+  return { ...row, onCreate: native.onCreate, onUse: native.onUse };
+}
+
 /** List registered template names. */
 export function templateNames() {
-  return [...registry.keys()].sort();
+  return [...new Set([...registry.keys(), ...local.keys()])].sort();
 }
 
 /**
@@ -228,7 +290,7 @@ export function clearUseItemHooks() { _useItemHooks.length = 0; }
  * @param {import('./items.js').Item} item
  * @param {import('./world.js').Mobile} user
  */
-export function useItem(world, item, user) {
+export function useItem(world, item, user, priorUse = null) {
   // Pre-template hook chain (PHASE LA). Scripts opt-in via
   // `api.templates.addUseItemHook(fn)` — see boat.js / door.js.
   for (const hook of _useItemHooks) {
@@ -330,13 +392,14 @@ export function useItem(world, item, user) {
   // PHASE BN: lifecycle script onUse (per-item, declared in items.json
   // via the `script` field). Runs BEFORE template path so a script
   // override always wins; returning truthy means handled.
-  if (dispatchItemEvent(world, item, 'onUse', user)) return true;
+  const use = priorUse ?? dispatchItemUse(world, item, user);
+  if (use.handled) return true;
 
   // Path 1: template onUse (bespoke script per template).
   // @ts-expect-error — template tag stored at spawn time.
   const name = item.template;
   if (name) {
-    const t = registry.get(name);
+    const t = getTemplate(name);
     if (t?.onUse) {
       try { t.onUse(world, item, user); return true; }
       catch (e) { console.error(`[items] template ${name} onUse threw:`, e); }
@@ -363,12 +426,16 @@ export function useItem(world, item, user) {
       return true;
     }
   }
-  return false;
+  return use.studio;
 }
 
 /** Clear all templates (for test isolation). */
 export function _resetTemplatesForTest() {
+  clearItemStudio();
+  clearAuthoredTypes();
   registry.clear();
   aliases.clear();
   aliasesByName.clear();
+  local.clear();
+  localAliases.clear();
 }

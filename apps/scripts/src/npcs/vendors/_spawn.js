@@ -1,6 +1,9 @@
 // Shared clothing and first appearance for NPC commands, shops and spawners.
 
-import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { readDefinitionRows } from '../../_definition-layers.js';
+import { studioEquipLayer } from '../../_item-types.js';
+import { chooseOutfitVariant, hasStudioProfile } from '../../_studio-outfits.js';
 import { CLOTHING_PRESETS } from '../../items/behaviors/clothing-presets.js';
 import { equipped } from '../../_inventory.js';
 import { nearbyClients } from '../../_spatial.js';
@@ -62,8 +65,8 @@ function gargishOutfit(body) {
 let fallbackClothing;
 function fallbackDefinition(name) {
   if (!fallbackClothing) {
-    const file = new URL('../../data/config/items.json', import.meta.url);
-    const rows = JSON.parse(readFileSync(file, 'utf8'));
+    const dir = fileURLToPath(new URL('../../data/config', import.meta.url));
+    const rows = readDefinitionRows(dir, 'items');
     fallbackClothing = new Map(rows.filter(row => row.clothing).map(row => [row.definitionId, row]));
   }
   return fallbackClothing.get(name);
@@ -88,14 +91,27 @@ export function hasNpcClothing(api, mob) {
 
 /** Fill vacant layers only. Both creation and save repair use this path.
  * The caller sends one mobileIncoming after all layers have been created. */
-export function applyNpcOutfit(api, mob, requestedPreset) {
-  if (!mob || mob.isPlayer || requestedPreset === 'none' || requestedPreset === 'naked') return;
+export function applyNpcOutfit(api, mob, requestedPreset, { cosmetic = false, authored = false, restoring = false } = {}) {
+  if (!mob || mob.isPlayer || mob._outfitChosen) return;
+  // Loading an old save is not a spawn. In particular a newly added pool
+  // must never be sampled to fill holes in another, already worn outfit.
+  if (restoring && requestedPreset?.variants) return;
+  if (requestedPreset === 'none' || requestedPreset === 'naked') {
+    if (authored) mob._outfitChosen = true;
+    return;
+  }
   const body = mob.bodyId ?? mob.body;
-  let pieces = requestedPreset;
+  const gargoyle = body === 666 || body === 667;
+  if (requestedPreset?.variants && !HUMAN_OR_ELF.has(body) && !gargoyle) return;
+  const variant = chooseOutfitVariant(requestedPreset);
+  let pieces = variant?.items ?? requestedPreset;
   // Explicit art lists are already tailored to the creature. The human
   // templates used by shopkeepers must not be put on animals or gargoyles.
-  if (!HUMAN_OR_ELF.has(body) && (!Array.isArray(pieces) || pieces.some(piece => piece.template))) {
-    if (body !== 666 && body !== 667) return;
+  const chosen = !!variant || (authored && Array.isArray(pieces));
+  const explicit = chosen || (Array.isArray(pieces) && !pieces.some(piece => piece.template));
+  if (chosen) mob._outfitChosen = true;
+  if (!HUMAN_OR_ELF.has(body) && !explicit) {
+    if (!gargoyle) return;
     pieces = gargishOutfit(body);
   } else if (!Array.isArray(pieces)) {
     const key = String(requestedPreset ?? 'peasant').replace(/^elf-/, '');
@@ -106,23 +122,28 @@ export function applyNpcOutfit(api, mob, requestedPreset) {
   for (const piece of pieces) {
     try {
       const live = piece.template && (api.templates?.getTemplate?.(piece.template) ?? api.templates?.get?.(piece.template));
-      const def = live ?? (piece.template && fallbackDefinition(piece.template));
+      const def = live ?? (piece.template && (api.catalog?.items?.getItem?.(piece.template)
+        ?? api.itemTypes?.resolve?.(piece.template) ?? fallbackDefinition(piece.template)));
       if (piece.template && !def) throw new Error('unknown clothing template');
-      const layer = def?.equipLayer ?? piece.layer;
+      const layer = (def && studioEquipLayer(def)) || piece.layer;
       if (!Number.isInteger(layer) || layer < 1 || layer > 24 || layer === 21 || occupied.has(layer)) continue;
       const data = {
         parent: mob.serial, layer, movable: false,
         x: mob.x, y: mob.y, z: mob.z, map: mob.map,
         hue: piece.hue ?? def?.defaultHue ?? def?.hue ?? 0,
       };
-      const item = live && api.templates?.spawn
+      // Short-lived actors only need the visual. A blessed, untyped item
+      // contributes no armour or scripts and is deleted with the wearer.
+      const item = !cosmetic && live && api.templates?.spawn
         ? api.templates.spawn(api.world, piece.template, data)
         : createItem(api, {
-          ...data, definitionId: def?.definitionId, itemId: def?.artId ?? def?.itemId ?? piece.artId ?? piece.itemId,
+          ...data, ...(cosmetic ? { blessed: true } : { definitionId: def?.definitionId, contentDef: def }),
+          ...(!cosmetic && def ? { equipLayer: layer } : {}),
+          itemId: def?.artId ?? def?.itemId ?? piece.artId ?? piece.itemId,
         });
       if (!item) continue;
       occupied.add(layer);
-      api.itemScripts?.dispatch?.(api.world, item, 'onEquip', mob);
+      if (!cosmetic) api.itemScripts?.dispatch?.(api.world, item, 'onEquip', mob);
     } catch (e) {
       api.log?.(`NPC outfit: ${piece?.template ?? piece?.itemId} failed: ${e.message}`);
     }
@@ -158,7 +179,7 @@ export function broadcastNpc(api, mob) {
  * @param {number}  [opts.notoriety]   default 7 (Invulnerable yellow)
  * @param {boolean} [opts.invulnerable]   default true
  * @param {string}  [opts.kind]        for default-outfit lookup
- * @param {string|Array<{itemId:number, layer:number, hue?:number}>} [opts.outfit]
+ * @param {string|Array|{variants:Array<{name:string, weight:number, items:Array}>}} [opts.outfit]
  * @param {string[]} [opts.keywords]   speech-listen keywords; sets _listensToSpeech
  * @param {string}  [opts.behavior]    AI behavior name to attach via api.ai.attach
  * @param {string}  [opts.title]       role suffix, e.g. "the banker"
@@ -167,6 +188,22 @@ export function broadcastNpc(api, mob) {
  */
 export function spawnNPC(api, sender, opts) {
   const world = api.world;
+  // Service shortcuts (e.g. [banker) predate the catalogue. An explicit
+  // local definition uses the same factory and speech wiring as [spawnnpc.
+  // Keep named quest actors' own appearance and mission fields intact.
+  let studioOutfit;
+  if (!opts.definitionId && opts.kind) {
+    const key = opts.kind === 'crier' ? 'town-crier' : opts.kind;
+    const template = api.npcs?.get?.(key);
+    if (api.vendors?.spawnAt && hasStudioProfile(api.npcs, template)) {
+      const { x, y, z, map } = sender;
+      return api.vendors.spawnAt(key, { x, y, z, map });
+    }
+    if (template?.studioDefinition) studioOutfit = template.outfit;
+  } else if (opts.definitionId && opts.outfit == null) {
+    const template = api.npcs?.get?.(opts.definitionId);
+    if (template?.studioDefinition) studioOutfit = template.outfit;
+  }
   // Personal name: if the caller passed a generic article-name
   // ("a banker") or omitted name entirely, pick from the human pool.
   // Named callers (regional NPCs, Lord British, quest-givers) win.
@@ -211,7 +248,7 @@ export function spawnNPC(api, sender, opts) {
     mob._speechKeywords = opts.keywords;
   }
 
-  applyNpcOutfit(api, mob, opts.outfit ?? KIND_OUTFIT[opts.kind]);
+  applyNpcOutfit(api, mob, studioOutfit ?? opts.outfit ?? KIND_OUTFIT[opts.kind], { authored: studioOutfit != null });
 
   // Attach AI.
   if (opts.behavior && api.ai) {

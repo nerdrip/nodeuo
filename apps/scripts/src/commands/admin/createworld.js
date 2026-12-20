@@ -2,26 +2,19 @@
 // the normal spawner tick gate. Explicit stage selection also supports
 // repairing individual facets without recreating the whole world.
 
-import { readFileSync, existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
-import { applyDecorations,  deleteDecorations  } from './decorate.js';
-import { applySigns,        deleteSigns        } from './signgen.js';
-import { applyDoors,        deleteDoors        } from './doorgen.js';
-import { applyTeleporters,  deleteTeleporters  } from './telgen.js';
-import { applyXmlSpawners, deleteXmlSpawners, primeVendorSpawners } from './xmlload.js';
-import { applyMoongates,    deleteMoongates    } from '../../spawns/moongates.js';
-import { deleteRegionalNpcs, placeRegionalNpcs } from '../../spawns/regional-npcs.js';
-import { deleteStandardSigils, registerStandardSigils } from '../../items/scripts/functional/sigil.js';
-import { deleteCanonicalShrines, placeCanonicalShrines } from '../../items/behaviors/shrines.js';
+import { applyDecorations,  deleteDecorations, decorationSources } from './decorate.js';
+import { applySigns,        deleteSigns, loadCatalog as signSources } from './signgen.js';
+import { applyDoors,        deleteDoors, loadDoorEntries } from './doorgen.js';
+import { applyTeleporters,  deleteTeleporters, loadCatalog as teleporterSources } from './telgen.js';
+import { applyXmlSpawners, deleteXmlSpawners, primeVendorSpawners, loadCatalog as xmlSources } from './xmlload.js';
+import { applyMoongates,    deleteMoongates, MOONGATE_LOCATIONS } from '../../spawns/moongates.js';
+import { deleteRegionalNpcs, placeRegionalNpcs, regionalNpcSources } from '../../spawns/regional-npcs.js';
+import { deleteStandardSigils, registerStandardSigils, STANDARD_SIGILS } from '../../items/scripts/functional/sigil.js';
+import { deleteCanonicalShrines, placeCanonicalShrines, SHRINES } from '../../items/behaviors/shrines.js';
 import { allMobiles } from '../../_spatial.js';
+import { clearWorldCatalogs } from '../../_world-catalog.js';
 import { applyRegisteredWorldContent, removeRegisteredWorldContent } from '../../_world-content.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-// admin → commands → src, then data/world/. Used by the gump's
-// estimateStageCounts() preview; the actual apply functions resolve
-// their own DECO_PATH/SIGNS_PATH/etc inside each sub-command module.
-const DATA_DIR  = resolve(__dirname, '..', '..', 'data', 'world');
 // Bump whenever a full population pass changes its deterministic stages.
 // Stored in world metadata so operators can distinguish an already-current
 // shard from one that needs a fresh population pass.
@@ -105,15 +98,23 @@ function queueWorldSave(api, state) {
   try {
     const r = api.persistence?.requestSave?.(api.world, api.persistence.saveDir);
     if (r?.then) {
-      r.then(({ bytes, ms }) => {
+      return r.then(({ bytes, ms }) => {
         state.sendSystemMessage(`  Saved: ${(bytes / 1024) | 0} KB in ${ms} ms`);
-      }).catch((e) => api.log?.(`[createworld] save threw: ${e.message}`));
+        return { saved: true, bytes, ms };
+      }).catch((e) => {
+        api.log?.(`[createworld] save threw: ${e.message}`);
+        return { saved: false, error: e.message };
+      });
     }
-  } catch (e) { api.log?.(`[createworld] save trigger threw: ${e.message}`); }
+    return { saved: false, error: 'World save unavailable' };
+  } catch (e) {
+    api.log?.(`[createworld] save trigger threw: ${e.message}`);
+    return { saved: false, error: e.message };
+  }
 }
 
 function runStages(api, state, opts, enabled = 0xffff, priorFailures = 0) {
-  const totals = { added: 0, ran: 0, failed: priorFailures };
+  const totals = { added: 0, ran: 0, failed: priorFailures, stages: [] };
   let populateNpcs = false;
   state.sendSystemMessage('CreateWorld: starting bulk population…');
   for (let i = 0; i < STAGES.length; i++) {
@@ -130,9 +131,12 @@ function runStages(api, state, opts, enabled = 0xffff, priorFailures = 0) {
       totals.added += n;
       totals.failed += stageFailures;
       totals.ran++;
+      const { repaired, items, itemGroups, chests } = r;
+      totals.stages.push({ id: stage.name, added: n, failed: stageFailures, repaired, items, itemGroups, chests });
       state.sendSystemMessage(`  ${stage.name}: +${n}` + (stageFailures ? `, failed=${stageFailures}` : ''));
     } catch (e) {
       totals.failed++;
+      totals.stages.push({ id: stage.name, added: 0, failed: 1, error: e.message });
       state.sendSystemMessage(`  ${stage.name}: FAILED — ${e.message}`);
       api.log?.(`[createworld] ${stage.name} threw: ${e.stack ?? e.message}`);
     }
@@ -143,6 +147,7 @@ function runStages(api, state, opts, enabled = 0xffff, priorFailures = 0) {
     try {
       let deferred = 0;
       const count = primeVendorSpawners(api, { ...opts, onMiss: () => { deferred++; } });
+      totals.vendors = { added: count, deferred };
       state.sendSystemMessage(`  XmlSpawner NPCs: +${count}` + (deferred ? `, retry pending for ${deferred} groups` : ''));
     } catch (e) {
       totals.failed++;
@@ -160,39 +165,46 @@ function runStages(api, state, opts, enabled = 0xffff, priorFailures = 0) {
     const refreshed = refreshConnectedClients(api);
     if (refreshed > 0) state.sendSystemMessage(`  Visibility refreshed for ${refreshed} client(s)`);
   } catch (e) { api.log?.(`[createworld] mob refresh: ${e.message}`); }
-  queueWorldSave(api, state);
+  const save = queueWorldSave(api, state);
   const npcCount = countNonPlayerMobs(api.world);
   state.sendSystemMessage(
     `CreateWorld ${totals.failed ? `finished with ${totals.failed} failure(s)` : 'done'}. ` +
     `Total content records added: ${totals.added}. NPCs in world: ${npcCount}.`,
   );
+  state.reportWorldCommand?.({ ...totals, npcCount, fullWorldRun }, save);
   return totals;
 }
 
-/** Cheap estimate of "how many items this stage will produce". Reads
- *  the JSON catalogs the bulk apply functions consume — fires only when
- *  the gump opens, never at boot. Missing files leave the count at 0
- *  which the gump renders as a no-suffix label. */
-function estimateStageCounts() {
-  /** @type {Record<string, number>} */
-  const out = {};
-  for (const s of STAGES) out[s.name] = 0;
-  const safeCount = (name) => {
-    try {
-      const p = join(DATA_DIR, name);
-      if (!existsSync(p)) return 0;
-      const json = JSON.parse(readFileSync(p, 'utf8'));
-      return Array.isArray(json) ? json.length : 0;
-    } catch { return 0; }
+// Share the command's actual stage order and source rows with both previews.
+// A row can expand to several items, be delegated, or be present already.
+// Only the live apply pass can report the actual change count.
+let catalogue;
+function worldSetup() {
+  if (catalogue) return catalogue;
+  const counts = (rows, mapOf = row => row.map) => {
+    const byFacet = [0,0,0,0,0,0];
+    for (const row of rows) {
+      const facet = mapOf(row);
+      if (byFacet[facet] != null) byFacet[facet]++;
+    }
+    return byFacet;
   };
-  out.Decorations = safeCount('decorations.json');
-  out.Signs       = safeCount('signs.json');
-  out.Doors       = safeCount('doors.json');
-  out.Teleporters = safeCount('teleporters.json');
-  // XmlSpawners / Moongates / Sigils have small fixed counts
-  // or are runtime-derived; leave at 0 so the gump shows the stage name
-  // without a misleading number.
-  return out;
+  const sources = {
+    Decorations: counts(decorationSources()),
+    Signs: counts(signSources()),
+    Doors: counts(loadDoorEntries().entries),
+    Teleporters: counts(teleporterSources()),
+    Moongates: counts(MOONGATE_LOCATIONS),
+    Shrines: counts(SHRINES, () => 1),
+    Sigils: counts(STANDARD_SIGILS, row => row[3]),
+    XmlSpawners: counts(xmlSources().filter(row => row.isRunning)),
+    RegionalNPCs: counts(regionalNpcSources()),
+  };
+  catalogue = {
+    version: WORLD_CONTENT_VERSION,
+    stages: STAGES.map(({name}) => ({ id:name, counts:sources[name] ?? null })),
+  };
+  return catalogue;
 }
 
 /** Build the create-world preview gump (resizepic + 1 toggle button per
@@ -204,7 +216,7 @@ function estimateStageCounts() {
  *  We re-render the gump after every toggle so the checkboxes update.
  */
 function openCreateWorldGump(api, state, enabledMask) {
-  const counts = estimateStageCounts();
+  const { stages } = worldSetup();
   const W = 460;
   const headerH = 48;
   const rowH = 26;
@@ -229,8 +241,8 @@ function openCreateWorldGump(api, state, enabledMask) {
     const upArt   = on ? 4023 : 4017;
     const downArt = on ? 4024 : 4018;
     lines.push(`{ button 20 ${y} ${upArt} ${downArt} 1 0 ${100 + i} }`);
-    const c = counts[STAGES[i].name];
-    const cTxt = (c != null && c > 0) ? `  (~${c} items)` : '';
+    const c = stages[i].counts?.reduce((sum,n) => sum+n, 0);
+    const cTxt = (c != null && c > 0) ? `  (${c} source rows)` : '';
     texts.push(`${on ? '[x]' : '[ ]'}  ${STAGES[i].name}${cTxt}`);
     lines.push(`{ text 52 ${y + 4} ${on ? 70 : 904} ${texts.length - 1} }`);
   }
@@ -263,13 +275,13 @@ function popcount(n) { let c = 0; while (n) { c += n & 1; n >>>= 1; } return c; 
 export default function register(api) {
   if (!api.commands || !api.items) return () => {};
 
-  // Logical sigil ownership/carrier state is intentionally runtime-only.
-  // Rebind it to persisted physical sigil items when a populated shard
-  // restarts; an explicitly clean shard keeps the registry empty.
-  if (api.world._createWorldDone !== false) registerStandardSigils(api);
+  // A partial import also needs its saved sigils rebound after a restart.
+  // Only fully populated shards recreate missing physical items on boot.
+  registerStandardSigils(api, { restoreOnly: api.world._createWorldDone === false });
 
   api.commands.register({
     name: 'createworld',
+    worldSetup,
     help: '[createworld [facet... | gump | force] — populate the world with ServUO decorations, travel routes and NPCs. Use [createworld gump to preview stages or [createworld force to fill missing content without a wipe.',
     access: 'Admin',
     run(ctx) {
@@ -292,7 +304,8 @@ export default function register(api) {
       // logged "skipped" silently — the operator couldn't tell it had
       // already run. Use a single explicit guard so the message is loud
       // and easy to recover from.
-      const force = args[0] === 'force';
+      const plan = ctx.worldPlan;
+      const force = plan?.repair || args[0] === 'force';
       if (api.world._createWorldDone && !force && !args.length) {
         const applied = api.world._createWorldVersion | 0;
         const versionHint = applied < WORLD_CONTENT_VERSION
@@ -305,9 +318,9 @@ export default function register(api) {
         return;
       }
       const facetArgs = force ? args.slice(1) : args;
-      const facets = facetArgs.length ? facetArgs.map((s) => parseInt(s, 10)).filter(Number.isFinite) : null;
+      const facets = plan ? plan.facets : facetArgs.length ? facetArgs.map((s) => parseInt(s, 10)).filter(Number.isFinite) : null;
       const opts = facets ? { facets } : {};
-      runStages(api, ctx.state, opts);
+      runStages(api, ctx.state, opts, plan?.mask);
     },
   });
 
@@ -369,7 +382,11 @@ export default function register(api) {
       }
       const despawned = despawnSelectedGroups(api, facets);
       for (const stage of STAGES) {
-        try { removed += stage.remove(api, opts).removed ?? 0; }
+        try {
+          const result = stage.remove(api, opts);
+          removed += result.removed ?? 0;
+          removeFailures += result.failed ?? 0;
+        }
         catch (e) {
           removeFailures++;
           ctx.state.sendSystemMessage(`  ${stage.name} remove FAILED — ${e.message}`);
@@ -388,5 +405,8 @@ export default function register(api) {
     },
   });
 
-  return () => {};
+  return () => {
+    catalogue = null;
+    clearWorldCatalogs();
+  };
 }

@@ -211,7 +211,9 @@ export function validateStudioDraft(domain, data, catalogs = {}) {
       if (finite(record.dmgMin) && finite(record.dmgMax) && Number(record.dmgMin) > Number(record.dmgMax)) errors.push(`${id}: dmgMin cannot exceed dmgMax.`);
       if (finite(record.hp) && Number(record.hp) < 0) errors.push(`${id}: hp cannot be negative.`);
     } else {
-      duplicate(record.definitionId ?? record.id ?? record.kind ?? record.type, index);
+      // Types and kinds are categories, often shared by thousands of
+      // placements (for example Static). Only IDs identify a record.
+      duplicate(record.definitionId ?? record.tagId ?? record.id, index);
     }
     for (const [key, value] of Object.entries(record)) {
       if (typeof value === 'number' && !Number.isFinite(value)) errors.push(`Record ${index + 1}.${key}: value is not finite.`);

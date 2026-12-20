@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/admin-assets/admin.css" />
 <link rel="stylesheet" href="/admin-assets/performance-lab.css" />
 <link rel="stylesheet" href="/admin-assets/world-inspector.css" />
+<link rel="stylesheet" href="/admin-assets/world-setup.css" />
 <link rel="stylesheet" href="/admin-assets/director.css" />
 <link rel="stylesheet" href="/admin-assets/gm-land.css" />
 <link rel="stylesheet" href="/admin-assets/atelier.css" />
@@ -151,14 +152,18 @@
   <button data-tab="characters">Characters</button>
   <button data-tab="studio" data-min-rank="3" style="color:#f0c878">Content Studio</button>
   <button data-tab="assets" data-min-rank="3" style="color:#7ed39a">Assets</button>
+  <button data-tab="npcstudio" data-min-rank="4" style="color:#f0c878">NPC Studio</button>
+  <button data-tab="dressingroom" data-min-rank="4">Fitting room</button>
+  <button data-tab="itemstudio" data-min-rank="4" style="color:#f0c878">Item Studio</button>
   <button data-tab="scriptstudio" data-min-rank="4" style="color:#f0c878">Script Studio</button>
   <button data-tab="modelstudio" data-min-rank="4" style="color:#f0c878">3D Studio</button>
+  <button data-tab="world" data-min-rank="4">World setup</button>
   <button data-tab="isoeditor" data-min-rank="3" style="color:#80ff80">World Editor</button>
   <button data-tab="director" data-min-rank="4">Director</button>
   <button data-tab="atelier" data-min-rank="4">Atelier</button>
   <button data-tab="gmland" data-min-rank="3">GM Land</button>
   <button data-tab="ai-graphs" data-min-rank="3" style="color:#80d8ff">AI Graphs</button>
-  <button data-tab="simulators" style="color:#ffd080">Simulators</button>
+  <button data-tab="simulators" data-min-rank="3" style="color:#ffd080">Simulators</button>
   <button data-tab="platform" data-min-rank="3" style="color:#9de5c6">Platform</button>
   <button data-tab="operations" style="color:#6fe7ff">Operations</button>
   <button data-tab="performance" data-min-rank="4">Performance</button>
@@ -232,32 +237,61 @@ window.logout = logout;
 const tabs = new Map();
 let activeView;
 let directorDirty;
+let atelierDirty;
 function registerTab(name, render) {
   if (typeof render !== 'function') throw new TypeError('Tab renderer must be a function');
-  const external = ['studio', 'scriptstudio', 'modelstudio', 'docs'].includes(name);
-  tabs.set(name, Object.freeze({ name, render, external }));
+  const external = ['studio', 'npcstudio', 'dressingroom', 'itemstudio', 'scriptstudio', 'modelstudio', 'docs'].includes(name);
+  const legacy = { data: 4, scripts: 4, 'data-editor': 3, 'world-design': 3, spawners: 3, 'game-systems': 3 };
+  const button = [...document.querySelectorAll('#tabs [data-tab]')].find(item => item.dataset.tab === name);
+  const rank = Number(button?.dataset.minRank ?? legacy[name] ?? 0);
+  tabs.set(name, Object.freeze({ name, render, external, rank }));
 }
 function activate(requested) {
   const tab = tabs.get(requested);
   if (!tab) return;
   const { name } = tab;
-  if(activeView==='director' && directorDirty?.() && !confirm('Leave Director and discard unsaved drafts?')) {
+  if (tab.rank && tab.rank > Number(document.documentElement.dataset.adminRank ?? 0)) {
+    history.replaceState(null, '', '#' + (activeView || 'dashboard'));
+    AdminCore.toast('Your account does not have access to that section.', 'warning');
+    if (!activeView) return activate('dashboard');
+    return;
+  }
+  if (activeView === 'atelier' && !tab.external && atelierDirty?.()
+      && !confirm('Leave Atelier and discard the unsaved draft?')) {
+    history.replaceState(null, '', '#atelier');
+    return;
+  }
+  if(activeView==='director' && !tab.external && directorDirty?.() && !confirm('Leave Director and discard unsaved drafts?')) {
     history.replaceState(null,'','#director');
     return;
   }
-  if (activeView === 'scripts' && name !== 'scripts' && scriptDirty()
-      && !confirm('Discard unsaved script changes?')) {
-    history.replaceState(null, '', '#scripts');
+  if ((activeView === 'scripts' || activeView === 'data') && !tab.external &&
+      !canLeaveFileEditor()) {
+    history.replaceState(null, '', '#' + activeView);
+    return;
+  }
+  if ((activeView === 'isoeditor' || activeView === 'data-editor') && !tab.external &&
+      embeddedDraft() && !confirm('Leave this editor with unpublished changes?')) {
+    history.replaceState(null, '', '#' + activeView);
+    return;
+  }
+  if (activeView === 'operations' && !tab.external && document.querySelector('#ops-panel-settings[data-edited]') &&
+      !confirm('Leave Operations and discard unpublished client settings?')) {
+    history.replaceState(null, '', '#operations');
     return;
   }
   // External workbenches have their own history entry. Retain the current
   // shell location so that Back does not immediately redirect again.
-  if (tab.external) return tab.render();
+  if (tab.external) {
+    if (location.hash === '#' + name) history.replaceState(null, '', '#' + (activeView || 'dashboard'));
+    return tab.render();
+  }
   activeView = name;
-  if (name !== 'logs' && logTimer) { clearInterval(logTimer); logTimer = null; }
+  document.getElementById('modal-host')?.replaceChildren();
+  if (logTimer) { logTimer(); logTimer = null; }
   if (name !== 'animations' && animTimer) { clearInterval(animTimer); animTimer = null; }
   stopLiveFollow();
-  if (name !== 'operations' && opsTestPoll) { clearInterval(opsTestPoll); opsTestPoll = null; }
+  if (opsTestPoll) { opsTestPoll(); opsTestPoll = null; }
   const viewSignal = AdminCore.beginView();
   for (const b of document.querySelectorAll('nav button')) {
     b.classList.toggle('active', b.dataset.tab === name);
@@ -290,12 +324,26 @@ const timeFormat = new Intl.DateTimeFormat([], { timeStyle: 'medium' });
 function showIdentity(me) {
   const ranks = { Player:0, Counselor:1, Counsellor:1, Seer:2, GameMaster:3, GM:3, Admin:4 };
   const rank = ranks[me?.accessLevel] ?? 0;
+  document.documentElement.dataset.adminRank = String(rank);
   document.querySelectorAll('[data-min-rank]').forEach((element) => {
     element.hidden = rank < Number(element.dataset.minRank);
   });
   const count = me?.characters?.length ?? 0;
   document.getElementById('hd-who').textContent = me
     ? `${me.displayName || me.account} · ${me.accessLevel} · ${count} char${count === 1 ? '' : 's'}` : '…';
+}
+
+async function refreshIdentity() {
+  try {
+    const me = await AdminCore.requestBroker.request('GET', '/api/auth/me', null,
+      { cacheTtlMs: 0, retries: 1, timeoutMs: 4500 });
+    dashboard.identity = me;
+    dashboard.identityAt = Date.now();
+    showIdentity(me);
+  } catch {
+    dashboard.identity = null;
+    showIdentity(null);
+  }
 }
 
 async function refreshDashboard() {
@@ -306,13 +354,7 @@ async function refreshDashboard() {
   const read = url => AdminCore.requestBroker.request('GET', url, null, {
     cacheTtlMs: 0, retries: 1, timeoutMs: 4500,
   });
-  if (!dashboard.identity || Date.now() - dashboard.identityAt >= 60_000) {
-    read('/api/auth/me').then(me => {
-      dashboard.identity = me;
-      dashboard.identityAt = Date.now();
-      showIdentity(me);
-    }).catch(() => { dashboard.identity = null; showIdentity(null); });
-  }
+  if (!dashboard.identity || Date.now() - dashboard.identityAt >= 60_000) refreshIdentity();
   try {
     const stats = await read('/api/world/stats');
     if (!Number.isFinite(stats?.uptime)) throw new Error('Invalid shard response');
@@ -503,6 +545,7 @@ registerTab('accounts', async () => {
       `<button onclick="openAccount('${escJS(a.username)}')">view</button><button onclick="editAccount('${escJS(a.username)}','${escJS(a.accessLevel)}',${a.banned?'true':'false'})">edit</button><button class="danger" onclick="deleteAccount('${escJS(a.username)}')">del</button>`,
     ],
   });
+  AdminCore.viewSignal().addEventListener('abort', () => table.destroy(), { once: true });
   table.setItems(data.accounts); AdminCore.reportClientMetrics({accountsTable:table.snapshot()});
 });
 
@@ -514,7 +557,7 @@ async function openAccount(username) {
       <div class="preview">${renderMobileKV(c.live)}</div>
     </details>
   ` : '').join('');
-  showModal(`Account: ${esc(username)}`, `
+  showModal(`Account: ${username}`, `
     <div class="row"><b>Access:</b> ${esc(a.accessLevel)}  <b>Banned:</b> ${a.banned ? 'yes' : 'no'}</div>
     <div class="row"><b>Created:</b> ${esc(a.created ?? '?')}</div>
     <div class="row"><b>Last login:</b> ${esc(a.lastLogin ?? '?')}</div>
@@ -525,6 +568,7 @@ async function openAccount(username) {
 
 async function editAccount(username, level, banned) {
   const levels = ['Player', 'Counselor', 'Seer', 'GameMaster', 'GM', 'Admin'];
+  if (level === 'Counsellor') level = 'Counselor';
   showModal(`Edit account: ${username}`, `
     <label style="display:grid;gap:5px;margin-bottom:12px">Access level
       <select id="account-level" style="width:100%">
@@ -562,6 +606,7 @@ let mobileSelection = 0;
 let mobileListRequest = 0;
 const MOB_PAGE = 200;
 registerTab('characters', async () => {
+  mobOffset = 0;
   document.getElementById('main').innerHTML = `
     <div class="card">
       <h2>Characters / mobiles</h2>
@@ -591,6 +636,9 @@ registerTab('characters', async () => {
     </div>
     <div class="card" id="mob-detail" style="display:none"></div>
   `;
+  const result = document.getElementById('mobs-result');
+  AdminCore.viewSignal().addEventListener('abort', () => result.table?.destroy(), { once: true });
+  AdminCore.wirePersistentFilters();
   document.querySelectorAll('.kindbtn').forEach((b) => b.addEventListener('click', () => {
     mobsKind = b.dataset.kind;
     mobOffset = 0;
@@ -613,6 +661,7 @@ async function loadMobiles() {
     return;
   }
   if (!result.isConnected || request !== mobileListRequest) return;
+  result.table?.destroy();
   result.innerHTML = `
     <div id="mobiles-table"></div>
     <div class="row" style="justify-content:flex-end;margin-top:8px">
@@ -621,10 +670,10 @@ async function loadMobiles() {
       <button ${mobOffset + r.mobiles.length >= r.count ? 'disabled' : ''} onclick="mobOffset+=MOB_PAGE;loadMobiles()">Next →</button>
     </div>
   `;
-  const table=new AdminCore.VirtualTable(document.getElementById('mobiles-table'),{
+  const table=result.table=new AdminCore.VirtualTable(document.getElementById('mobiles-table'),{
     key:m=>m.serial,
     columns:[{label:'Serial',width:'120px'},{label:'Name',width:'minmax(130px,1fr)'},{label:'Body',width:'70px'},{label:'Position',width:'130px'},{label:'HP',width:'90px'},{label:'Status',width:'90px'},{label:'Actions',width:'280px'}],
-    renderCells:m=>[m.serial,esc(m.name??'?'),m.body,`${m.x},${m.y},${m.z}`,`${m.hp}/${m.hpMax}`,m.online?'<span class="pill online">ONLINE</span>':'',`<button onclick="viewMob('${m.serial}')">view</button><button onclick="tpMyselfHere('${m.serial}')" title="Teleport your character here">tp here</button><button onclick="followLive('${m.serial}')">follow</button>${m.online?`<button class="danger" onclick="kickMob('${m.serial}')">kick</button>`:''}`],
+    renderCells:m=>[m.serial,esc(m.name??'?'),m.body,`${m.x},${m.y},${m.z}`,`${m.hp}/${m.hpMax}`,m.online?'<span class="pill online">ONLINE</span>':'',`<button onclick="viewMob('${m.serial}')">view</button><button data-min-rank="2" onclick="tpMyselfHere('${m.serial}')" title="Teleport your character here">tp here</button><button onclick="followLive('${m.serial}')">follow</button>${m.online?`<button class="danger" data-min-rank="2" onclick="kickMob('${m.serial}')">kick</button>`:''}`],
   });
   table.setItems(r.mobiles); AdminCore.reportClientMetrics({mobilesTable:table.snapshot()});
   const cnt = document.getElementById('m-count');
@@ -667,6 +716,7 @@ async function viewMob(serial) {
   panel.style.display = '';
   panel.innerHTML = `
     <h2>${esc(m.name ?? '?')} (${m.serial})  <button class="small" onclick="(async()=>{const r=await api('GET','/api/mobiles/'+'${m.serial}');alert(JSON.stringify(r,null,2));})()">raw</button></h2>
+    ${!m.isPlayer ? definitionLink('npc', m.definitionId ?? m.vendorKind, !!m.vendorKind) : ''}
     <div class="mob-detail-layout">
       <div>
         <div style="background:#000;border:1px solid #4a3818;padding:4px;text-align:center">
@@ -674,15 +724,15 @@ async function viewMob(serial) {
                onerror="this.replaceWith(Object.assign(document.createElement('div'),{textContent:'paperdoll unavailable',style:'opacity:.6;padding:30px'}))" />
         </div>
         <div style="margin-top:6px">
-          <button class="small" onclick="setTpTarget('${m.serial}')">use as tp target</button>
+          <button class="small" data-min-rank="2" onclick="setTpTarget('${m.serial}')">use as tp target</button>
           <button class="small" onclick="loadAiDebug('${m.serial}')">AI debug</button>
           <button class="small" onclick="followLive('${m.serial}')">follow</button>
           <button class="small" id="stop-follow" hidden onclick="stopLiveFollow()">Stop following</button>
           <button class="small" onclick="loadEntityEvents('${m.serial}')">events</button>
-          <button class="small" onclick="liveHue('${m.serial}',${m.hue??0})">hue</button>
-          <button class="small" onclick="liveMove('${m.serial}',${m.x},${m.y},${m.z},${m.map})">move</button>
-          ${!m.isPlayer?`<button class="small danger" onclick="liveKill('${m.serial}')">kill</button><button class="small danger" onclick="liveDelete('${m.serial}')">delete</button>`:''}
-          ${m.online ? `<button class="small danger" onclick="kickMob('${m.serial}')">kick</button>` : ''}
+          <button class="small" data-min-rank="3" onclick="liveHue('${m.serial}',${m.hue??0})">hue</button>
+          <button class="small" data-min-rank="3" onclick="liveMove('${m.serial}',${m.x},${m.y},${m.z},${m.map})">move</button>
+          ${!m.isPlayer?`<button class="small danger" data-min-rank="3" onclick="liveKill('${m.serial}')">kill</button><button class="small danger" data-min-rank="3" onclick="liveDelete('${m.serial}')">delete</button>`:''}
+          ${m.online ? `<button class="small danger" data-min-rank="2" onclick="kickMob('${m.serial}')">kick</button>` : ''}
         </div>
       </div>
       <div>
@@ -712,7 +762,9 @@ function renderInventoryTree(items, depth = 0) {
   return (items ?? []).map((item) => renderInventoryItem(item, depth)
     + (item.children?.length ? renderInventoryTree(item.children, depth + 1) : '')).join('');
 }
-async function locateCharacterItems() {
+let itemLookup = 0;
+async function locateCharacterItems(offset = 0) {
+  const request = ++itemLookup;
   const input = document.getElementById('character-item-filter');
   const host = document.getElementById('character-item-results');
   if (!input || !host) return;
@@ -721,7 +773,8 @@ async function locateCharacterItems() {
   host.innerHTML = '<div class="admin-state">Resolving owners and containers…</div>';
   const owned = document.getElementById('character-item-owned')?.checked ? '1' : '';
   try {
-    const result = await api('GET', `/api/items?filter=${encodeURIComponent(query)}&owned=${owned}&limit=200&offset=0`);
+    const result = await api('GET', `/api/items?filter=${encodeURIComponent(query)}&owned=${owned}&limit=200&offset=${offset}`);
+    if (!host.isConnected || request !== itemLookup) return;
     if (!result.items?.length) { host.innerHTML = '<div class="admin-state">No matching items.</div>'; return; }
     host.innerHTML = `<div class="item-locator-grid">${result.items.map((item) => {
       const artId = Number(item.artId ?? item.itemId ?? 0);
@@ -730,8 +783,14 @@ async function locateCharacterItems() {
         : '<span class="muted">No character owner</span>';
       const path = (item.containerPath ?? []).map((entry) => entry.name).join(' › ');
       return `<article class="item-locator-card"><img src="/api/studio/art/${artId}" alt="" loading="lazy"><div><b>${esc(item.name ?? '?')}</b><small>${esc(item.definitionId ?? 'untyped')} · ${esc(item.serial)} · art 0x${artId.toString(16)}</small><div>${owner}<span class="location-pill">${esc(item.location)}</span></div>${path ? `<small>${esc(path)}</small>` : ''}</div><button onclick="inspectItem('${escJS(item.serial)}')">Inspect</button></article>`;
-    }).join('')}</div><p class="muted">${result.items.length} of ${result.count} matching runtime items.</p>`;
-  } catch (error) { host.innerHTML = `<p class="admin-inline-error">${esc(error.message)}</p>`; }
+    }).join('')}</div><div class="row">
+      <button ${offset ? '' : 'disabled'} onclick="locateCharacterItems(${Math.max(0,offset-200)})">← Previous</button>
+      <span>${offset+1}–${offset+result.items.length} of ${result.count} matching runtime items</span>
+      <button ${offset+result.items.length < result.count ? '' : 'disabled'} onclick="locateCharacterItems(${offset+200})">Next →</button>
+    </div>`;
+  } catch (error) {
+    if (request === itemLookup && error.name !== 'AbortError') host.innerHTML = `<p class="admin-inline-error">${esc(error.message)}</p>`;
+  }
 }
 Object.assign(window, { locateCharacterItems, renderInventoryTree });
 function stopLiveFollow() {
@@ -784,10 +843,57 @@ async function followLive(serial) {
   await refresh();
 }
 async function loadEntityEvents(serial){const host=document.getElementById('live-events');host.innerHTML='<p class="muted">Loading entity events…</p>';const r=await api('GET',`/api/live/entity/${serial}/events?limit=100`);host.innerHTML=`<h3>Packets / events for ${esc(serial)}</h3><pre>${esc(JSON.stringify({packets:r.packets,events:r.structured,audit:r.audit},null,2))}</pre>`}
-async function liveHue(serial,current){const hue=prompt('Hue (0..65535)',String(current));if(hue==null)return;await api('POST','/api/live/mutate',{serial,action:'hue',hue:+hue});await viewMob(serial)}
-async function liveMove(serial,x,y,z,map){const value=prompt('x,y,z,map',`${x},${y},${z},${map}`);if(!value)return;const parts=value.split(',').map(Number);if(parts.length<2||parts.some(n=>!Number.isFinite(n))){alert('Invalid coordinates');return}await api('POST','/api/live/mutate',{serial,action:'move',x:parts[0],y:parts[1],z:parts[2]??z,map:parts[3]??map});await viewMob(serial)}
-async function liveKill(serial){if(!await AdminCore.confirmDanger({title:'Kill mobile',message:`Kill ${serial} through the canonical corpse/death path?`,phrase:'KILL',actionLabel:'Kill'}))return;await api('POST','/api/live/mutate',{serial,action:'kill'});await loadMobiles()}
-async function liveDelete(serial){if(!await AdminCore.confirmDanger({title:'Delete mobile',message:`Permanently remove ${serial} from the live world?`,phrase:'DELETE',actionLabel:'Delete'}))return;await api('POST','/api/live/mutate',{serial,action:'delete'});await loadMobiles()}
+async function mutateLive(serial, changes, item = false) {
+  const panel = document.getElementById('mob-detail');
+  try {
+    await api('POST','/api/live/mutate',{serial, ...changes});
+    if (item) {
+      await inspectItem(serial);
+      return;
+    }
+    if (panel?.dataset.serial === String(Number(serial))) {
+      if (changes.action === 'kill' || changes.action === 'delete') {
+        stopLiveFollow();
+        panel.replaceChildren();
+        panel.style.display='none';
+        delete panel.dataset.serial;
+      } else await viewMob(serial);
+    }
+    await loadMobiles();
+  } catch (error) {
+    if (error.name !== 'AbortError') AdminCore.toast(error.message, 'error');
+  }
+}
+function liveHue(serial, current, item) {
+  const hue = prompt('Hue (0..65535)', String(current));
+  if (hue == null) return;
+  const error = AdminCore.AdminValidators.required(hue) || AdminCore.AdminValidators.hue(hue);
+  if (error) return AdminCore.toast(error, 'error');
+  return mutateLive(serial, { action:'hue', hue:Number(hue) }, item);
+}
+function liveMove(serial, x, y, z, map, item) {
+  const value = prompt('x,y,z,map', [x,y,z,map].join(','));
+  if (value == null) return;
+  const parts = value.split(',');
+  if (parts.length < 2 || parts.length > 4 || parts.some(n => !n.trim())) {
+    return AdminCore.toast('Enter x and y, optionally followed by z and map.', 'error');
+  }
+  const [nextX,nextY,nextZ=z,facet=map] = parts.map(Number);
+  const check = AdminCore.AdminValidators;
+  const error = check.facet(facet) || check.x(nextX,{facet}) || check.y(nextY,{facet}) || check.z(nextZ);
+  if (error) return AdminCore.toast(error, 'error');
+  return mutateLive(serial, { action:'move', x:nextX, y:nextY, z:nextZ, map:facet }, item);
+}
+async function liveKill(serial) {
+  if (await AdminCore.confirmDanger({title:'Kill mobile',message:`Kill ${serial} through the canonical corpse/death path?`,phrase:'KILL',actionLabel:'Kill'})) {
+    await mutateLive(serial,{action:'kill'});
+  }
+}
+async function liveDelete(serial) {
+  if (await AdminCore.confirmDanger({title:'Delete mobile',message:`Permanently remove ${serial} from the live world?`,phrase:'DELETE',actionLabel:'Delete'})) {
+    await mutateLive(serial,{action:'delete'});
+  }
+}
 Object.assign(window,{followLive,loadEntityEvents,liveHue,liveMove,liveKill,liveDelete});
 async function loadAiDebug(serial) {
   const host = document.getElementById(`ai-debug-${serial}`);
@@ -887,7 +993,7 @@ async function loadItems() {
   const table=new AdminCore.VirtualTable(document.getElementById('items-table'),{
     key:it=>it.serial,
     columns:[{label:'Serial',width:'120px'},{label:'ItemId',width:'90px'},{label:'Name',width:'minmax(140px,1fr)'},{label:'Amount',width:'80px'},{label:'Where',width:'150px'},{label:'Actions',width:'230px'}],
-    renderCells:it=>[it.serial,`0x${it.itemId.toString(16)}`,esc(it.name??'?'),it.amount??1,it.parent??`${it.x},${it.y},${it.z}`,`<button onclick="inspectItem('${it.serial}')">inspect</button><button onclick="tpToItem('${it.serial}')">tp here</button><button class="danger" onclick="deleteItem('${it.serial}')">del</button>`],
+    renderCells:it=>[it.serial,`0x${it.itemId.toString(16)}`,esc(it.name??'?'),it.amount??1,it.parent??`${it.x},${it.y},${it.z}`,`<button onclick="inspectItem('${it.serial}')">inspect</button><button data-min-rank="2" onclick="tpToItem('${it.serial}')">tp here</button><button class="danger" data-min-rank="3" onclick="deleteItem('${it.serial}')">del</button>`],
   });
   table.setItems(r.items); AdminCore.reportClientMetrics({itemsTable:table.snapshot()});
 }
@@ -935,7 +1041,47 @@ function showCharacterPicker(chars, originalPayload) {
 function flashToast(text) {
   AdminCore.toast(text, 'success');
 }
-async function inspectItem(serial){const [ctx,events]=await Promise.all([api('GET',`/api/live/entity/${serial}`),api('GET',`/api/live/entity/${serial}/events?limit=50`)]);const it=ctx.entity,links=ctx.quickLinks??{},artId=it.artId??it.itemId;showModal(`Item ${serial}`,`<div style="display:grid;grid-template-columns:130px 1fr;gap:12px"><div class="preview-art"><img src="/api/studio/art/${artId}" alt="item art" style="max-width:100%;max-height:100%;image-rendering:pixelated"></div><div class="kv"><b>Definition</b><div>${esc(it.definitionId??'—')}</div><b>Name</b><div>${esc(it.name??'—')}</div><b>Art/hue</b><div>0x${(+artId).toString(16)} / ${it.hue??0}</div><b>Position</b><div>${it.x},${it.y},${it.z} map ${it.map}</div><b>Parent/layer</b><div>${esc(it.parent??'ground')} / ${it.layer??0}</div><b>Regions</b><div>${esc(ctx.regions.map(x=>x.name).join(', ')||'none')}</div><b>Spawners</b><div>${esc(ctx.spawners.join(', ')||'none')}</div></div></div><div class="toolbar"><button onclick="closeModal();liveHue('${serial}',${it.hue??0})">Hue</button><button onclick="closeModal();liveMove('${serial}',${it.x},${it.y},${it.z},${it.map})">Move</button>${links.owner?`<button onclick="closeModal();adminQuickLink('entity','${links.owner.serial}')">Owner</button>`:''}${(links.regions??[]).slice(0,1).map(link=>`<button onclick="closeModal();adminQuickLink('region','${escJS(link.name)}')">Region</button>`).join('')}${links.template?`<button onclick="closeModal();adminQuickLink('template','${escJS(links.template.name)}')">Template</button>`:''}</div><details><summary>Events</summary><pre>${esc(JSON.stringify({packets:events.packets,events:events.structured,audit:events.audit},null,2))}</pre></details>`)}
+function definitionLink(kind, id, service = false) {
+  if (!id) return '';
+  const query = new URLSearchParams({ id });
+  if (service) query.set('kind','npcs');
+  const label = kind === 'item' ? 'Item Studio' : 'NPC Studio';
+  return `<a data-min-rank="4" class="definition-link" target="_blank" rel="noopener"
+    href="/${kind}-studio?${esc(query)}" title="Open the definition in a new tab">${label} · ${esc(id)} ↗</a>`;
+}
+let itemInspection = 0;
+async function inspectItem(serial) {
+  const request = ++itemInspection;
+  try {
+    const [ctx, events] = await Promise.all([
+      api('GET', `/api/live/entity/${serial}`),api('GET', `/api/live/entity/${serial}/events?limit=50`),
+    ]);
+    if (request !== itemInspection) return;
+    const it = ctx.entity, links = ctx.quickLinks ?? {}, artId = Number(it.artId ?? it.itemId);
+    showModal(`Item ${serial}`, `<div class="item-inspection">
+      <div class="preview-art"><img src="/api/studio/art/${artId}" alt="item art"></div>
+      <div class="kv">
+        <b>Definition</b><div>${esc(it.definitionId ?? '—')}</div>
+        <b>Name</b><div>${esc(it.name ?? '—')}</div>
+        <b>Art/hue</b><div>0x${artId.toString(16)} / ${it.hue ?? 0}</div>
+        <b>Position</b><div>${it.x},${it.y},${it.z} map ${it.map}</div>
+        <b>Parent/layer</b><div>${esc(it.parent ?? 'ground')} / ${it.layer ?? 0}</div>
+        <b>Regions</b><div>${esc(ctx.regions.map(x => x.name).join(', ') || 'none')}</div>
+        <b>Spawners</b><div>${esc(ctx.spawners.join(', ') || 'none')}</div>
+      </div>
+    </div>
+    ${definitionLink('item',links.template?.name)}
+    <div class="row">
+      <button data-min-rank="3" onclick="liveHue('${it.serial}',${it.hue ?? 0},true)">Change this item's hue</button>
+      ${!it.parent ? `<button data-min-rank="3" onclick="liveMove('${it.serial}',${it.x},${it.y},${it.z},${it.map},true)">Move this item</button>` : ''}
+      ${links.owner ? `<button onclick="closeModal();adminQuickLink('entity','${links.owner.serial}')">Parent</button>` : ''}
+      ${(links.regions ?? []).slice(0,1).map(link => `<button data-min-rank="3" onclick="closeModal();adminQuickLink('region','${escJS(link.name)}')">Region</button>`).join('')}
+    </div>
+    <details><summary>Events</summary><pre>${esc(JSON.stringify({packets:events.packets,events:events.structured,audit:events.audit},null,2))}</pre></details>`);
+  } catch (error) {
+    if (error.name !== 'AbortError') AdminCore.toast(error.message, 'error');
+  }
+}
 async function adminQuickLink(type, value) {
   if (type === 'entity') {
     const ctx = await api('GET', `/api/live/entity/${encodeURIComponent(value)}`);
@@ -943,26 +1089,114 @@ async function adminQuickLink(type, value) {
   }
   if (type === 'region') {
     await activate('world-design');
+    if (activeView !== 'world-design') return;
     const index = wdRegions.findIndex(region => region.name === value);
     const select = document.getElementById('wd-region-select');
     if (index >= 0 && select) { select.value = String(index); wdPickRegion(index); }
-  }
-  if (type === 'template') {
-    AdminCore.openPalette();
-    const input = document.querySelector('.admin-palette input');
-    if (input) { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); }
   }
 }
 window.inspectItem=inspectItem;
 window.flashToast = flashToast;
 
 // ---------------------------- Scripts (file editor) -----------------------
-let currentScriptPath = null;
-let currentScriptPristine = '';
-let currentScriptMtime = null;
-function scriptDirty() {
-  const editor = document.getElementById('s-editor');
-  return !!currentScriptPath && !!editor && editor.value !== currentScriptPristine;
+// The legacy raw editors share a single document at a time. Bind the path
+// and its revision only after the load succeeds. A failed or slow read must
+// never associate the previous file's text with the newly selected path.
+let openFile;
+function canLeaveFileEditor() {
+  if (!openFile?.editor.isConnected) return true;
+  if (openFile.saving) {
+    AdminCore.toast('Wait for the save to finish.', 'warning');
+    return false;
+  }
+  return !openFile.dirty() || confirm('Discard unsaved edits to ' + openFile.path + '?');
+}
+window.addEventListener('beforeunload', event => {
+  if ((openFile?.editor.isConnected && (openFile.saving || openFile.dirty())) ||
+      document.querySelector('#ops-panel-settings[data-edited]') || (activeView === 'isoeditor' && embeddedDraft())) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
+function setupFileEditor(isData) {
+  const id = isData ? 'd' : 's';
+  const editor = document.getElementById(id + '-editor');
+  const save = document.getElementById(id + '-save');
+  const status = document.getElementById(id + '-status');
+  const file = openFile = {
+    editor, path: null, request: 0, pristine: '', readOnly: true, isData, status,
+    dirty: () => !!file.path && editor.value !== file.pristine,
+    refresh() {
+      editor.readOnly = file.readOnly || !!file.loading || !!file.saving;
+      save.disabled = editor.readOnly || !file.dirty();
+    },
+  };
+  editor.addEventListener('input', () => file.refresh());
+  editor.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      if (!save.disabled) save.click();
+    }
+  });
+  AdminCore.viewSignal().addEventListener('abort', () => { if (openFile === file) openFile = null; }, { once: true });
+  file.refresh();
+}
+async function openEditorFile(el) {
+  const file = openFile;
+  if (!file || !canLeaveFileEditor()) return;
+  const path = file.isData ? el.dataset.rel : el.dataset.path;
+  const url = (file.isData ? '/api/data/file?rel=' : '/api/scripts/file?path=') + encodeURIComponent(path);
+  const request = ++file.request;
+  file.loading = true;
+  file.refresh();
+  try {
+    const r = await api('GET', url);
+    if (openFile !== file || request !== file.request) return;
+    if (r.error || typeof r.content !== 'string') throw new Error(r.error || 'Invalid document.');
+    file.path = path;
+    file.url = url;
+    file.revision = r.revision;
+    file.mtime = r.mtime;
+    file.readOnly = !!r.readOnly;
+    file.editor.value = r.content;
+    file.pristine = file.editor.value;
+    file.status.textContent = path + (file.readOnly ? ' · read only' : file.isData ? ' · local changes' : ' · script source');
+    el.parentElement.closest('.script-tree').querySelector('.active')?.classList.remove('active');
+    el.classList.add('active');
+  } catch (error) {
+    if (request === file.request && error.name !== 'AbortError') AdminCore.toast(error.message, 'error');
+  } finally {
+    if (request === file.request) { file.loading = false; file.refresh(); }
+  }
+}
+async function saveEditorFile() {
+  const file = openFile;
+  if (!file?.path || file.editor.readOnly || !file.dirty()) return;
+  const content = file.editor.value;
+  file.saving = true;
+  file.refresh();
+  try {
+    const r = file.isData
+      ? await api('POST', '/api/data/file', {
+        rel: file.path, content, expectedRevision: file.revision,
+        expectedMtime: file.mtime, reload: dataReloadOnSave,
+      })
+      : await api('PUT', file.url, {
+        content, expectedMtime: file.mtime, reload: document.getElementById('s-live').checked,
+      });
+    if (!r.ok) throw new Error(r.error || 'No confirmation received.');
+    file.pristine = content;
+    file.mtime = r.mtime;
+    file.revision = r.revision;
+    file.status.textContent = file.path + (file.isData ? ' · local changes saved' : ' · script saved')
+      + (r.reloaded ? ' · reloaded in ' + r.reloaded.ms + ' ms' : '');
+  } catch (error) {
+    file.status.textContent = file.path + ' · save failed · ' + error.message;
+    AdminCore.toast(error.message, 'error');
+  } finally {
+    file.saving = false;
+    file.refresh();
+  }
 }
 registerTab('scripts', async () => {
   const data = await api('GET', '/api/scripts');
@@ -970,7 +1204,7 @@ registerTab('scripts', async () => {
     <div class="card">
       <div class="row" style="margin-bottom:6px">
         <button class="primary" onclick="newScript()">+ new file</button>
-        <button onclick="saveScript()">💾 save (Ctrl+S)</button>
+        <button id="s-save" onclick="saveEditorFile()">💾 save (Ctrl+S)</button>
         <button onclick="reloadScripts()">↻ reload runtime</button>
         <label style="display:flex;align-items:center;gap:4px;font-size:11px"><input id="s-live" type="checkbox" checked> reload changed script after save</label>
         <span style="margin-left:auto;opacity:.6">root: ${esc(data.root)}</span>
@@ -986,9 +1220,7 @@ registerTab('scripts', async () => {
     </div>
   `;
   document.getElementById('s-tree').innerHTML = renderTree(data.tree);
-  document.getElementById('s-editor').addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) { e.preventDefault(); saveScript(); }
-  });
+  setupFileEditor(false);
 });
 function renderTree(nodes, depth = 0) {
   return nodes.map((n) => {
@@ -997,43 +1229,15 @@ function renderTree(nodes, depth = 0) {
       return `<div class="item dir" onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==='none'?'':'none'">${indent}▸ ${esc(n.name)}/</div>
               <div>${renderTree(n.children, depth + 1)}</div>`;
     }
-    return `<div class="item file" data-path="${esc(n.path)}" onclick="openScript('${esc(n.path)}', this)">${indent}${esc(n.name)}</div>`;
+    return `<div class="item file" data-path="${esc(n.path)}" onclick="openEditorFile(this)">${indent}${esc(n.name)}</div>`;
   }).join('');
 }
-async function openScript(path, el) {
-  if (scriptDirty() && !confirm('Discard unsaved script changes?')) return;
-  currentScriptPath = path;
-  const r = await api('GET', `/api/scripts/file?path=${encodeURIComponent(path)}`);
-  if (r.error) { alert(r.error); return; }
-  document.getElementById('s-editor').value = r.content;
-  currentScriptPristine = r.content;
-  currentScriptMtime = r.mtime;
-  document.getElementById('s-status').textContent =
-    `${r.path} — ${r.size} bytes — modified ${new Date(r.mtime).toISOString()}`;
-  document.querySelectorAll('.script-tree .item').forEach((e) => e.classList.remove('active'));
-  el?.classList?.add('active');
-}
-async function saveScript() {
-  if (!currentScriptPath) { alert('no file open'); return; }
-  const content = document.getElementById('s-editor').value;
-  try {
-    const r = await api('PUT', `/api/scripts/file?path=${encodeURIComponent(currentScriptPath)}`, {
-      content,
-      expectedMtime: currentScriptMtime,
-      reload: document.getElementById('s-live')?.checked ?? true,
-    });
-    if (r.error) throw new Error(r.error);
-    currentScriptPristine = content;
-    currentScriptMtime = r.mtime;
-    const live = r.reloaded ? ` · reload ${r.reloaded.ok ? 'ok' : 'failed'} (${r.reloaded.ms}ms)` : '';
-    document.getElementById('s-status').textContent = `${r.path} — saved ${r.size} bytes${live}`;
-  } catch (e) { alert('save failed: ' + e.message); }
-}
 async function newScript() {
+  if (!canLeaveFileEditor()) return;
   const path = prompt('New file path (relative to scripts/src/, e.g. items/my-script.js):');
   if (!path) return;
   try {
-    await api('PUT', `/api/scripts/file?path=${encodeURIComponent(path)}`, { content: '// new script\n' });
+    await api('PUT', `/api/scripts/file?path=${encodeURIComponent(path)}`, { content: '// new script\n', expectedMtime: -1 });
     activate('scripts');
   } catch (e) { alert('failed: ' + e.message); }
 }
@@ -1045,14 +1249,13 @@ async function reloadScripts() { await doReload(); }
 // content, POST `/api/data/file` to save. Save can optionally trigger
 // a full script reload (`?reload=1`) so the change goes live without
 // touching .js files (since the hot-watcher only catches .js).
-let currentDataPath = null;
 let dataReloadOnSave = true;
 registerTab('data', async () => {
   const data = await api('GET', '/api/data/files');
   document.getElementById('main').innerHTML = `
     <div class="card">
       <div class="row" style="margin-bottom:6px">
-        <button class="primary" onclick="saveDataFile()">💾 save (Ctrl+S)</button>
+        <button class="primary" id="d-save" onclick="saveEditorFile()">💾 save (Ctrl+S)</button>
         <button onclick="reloadDataFile()">↻ reload this file's script</button>
         <button onclick="doReload()">↻ reload ALL scripts</button>
         <label style="margin-left:8px;font-size:11px;display:flex;align-items:center;gap:4px">
@@ -1065,6 +1268,7 @@ registerTab('data', async () => {
       <div class="script-split">
         <div class="script-tree" id="d-tree"></div>
         <div class="script-pane">
+          <p class="muted">Shipped files stay intact. Changes become local overrides. New records stay separate. Use Content Studio to review or restore defaults.</p>
           <div id="d-status" style="font-size:11px;opacity:.7">click a file in the tree to open</div>
           <textarea id="d-editor" spellcheck="false"
             placeholder="// pick a JSON file from the tree on the left to edit"></textarea>
@@ -1075,9 +1279,7 @@ registerTab('data', async () => {
   // The file list is flat (rel paths like "config/npcs.json"); group by
   // first segment for a tree-ish view.
   document.getElementById('d-tree').innerHTML = renderDataTree(data.files);
-  document.getElementById('d-editor').addEventListener('keydown', (e) => {
-    if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); saveDataFile(); }
-  });
+  setupFileEditor(true);
 });
 function renderDataTree(files) {
   // Group by the first path segment (config / world / world/spawns / etc.)
@@ -1093,33 +1295,11 @@ function renderDataTree(files) {
       const name = f.rel.split('/').pop();
       const kb   = (f.size / 1024).toFixed(1);
       return `<div class="item file" data-rel="${esc(f.rel)}"
-                   onclick="openDataFile('${esc(f.rel)}', this)">  ${esc(name)}
+                   onclick="openEditorFile(this)">  ${esc(name)}
                 <span style="opacity:.5;font-size:10px">  ${kb}kb</span></div>`;
     }).join('');
     return `<div class="item dir">▾ ${esc(dir)}/</div>${items}`;
   }).join('');
-}
-async function openDataFile(rel, el) {
-  currentDataPath = rel;
-  const r = await api('GET', `/api/data/file?rel=${encodeURIComponent(rel)}`);
-  if (r.error) { alert(r.error); return; }
-  document.getElementById('d-editor').value = r.content;
-  document.getElementById('d-status').textContent = `${rel} — ${r.content.length} bytes`;
-  document.querySelectorAll('#d-tree .item').forEach((e) => e.classList.remove('active'));
-  el?.classList?.add('active');
-}
-async function saveDataFile() {
-  if (!currentDataPath) { alert('no file open'); return; }
-  const content = document.getElementById('d-editor').value;
-  try {
-    const r = await api('POST', '/api/data/file', {
-      rel: currentDataPath, content, reload: dataReloadOnSave,
-    });
-    if (r.error) throw new Error(r.error);
-    const tail = r.reloaded ? ` · scripts reloaded (${r.reloaded.loaded} files, ${r.reloaded.ms}ms)` : '';
-    document.getElementById('d-status').textContent =
-      `${currentDataPath} — saved ${r.bytes} bytes${tail}`;
-  } catch (e) { alert('save failed: ' + e.message); }
 }
 async function reloadDataFile() {
   // Heuristic: each data JSON has one canonical loader script. Map
@@ -1139,6 +1319,7 @@ async function reloadDataFile() {
     'world/spawns/tokuno-sky-garden.json':     'spawns/tokuno-sky-garden.js',
     'world/spawns/magincia-bazaar.json':       'spawns/magincia-bazaar-seed.js',
   };
+  const currentDataPath = openFile?.path;
   const target = currentDataPath && map[currentDataPath];
   if (!target) {
     // Unknown mapping → fall back to full reload so the operator's edit
@@ -1160,7 +1341,7 @@ registerTab('world-design', async () => {
   document.getElementById('main').innerHTML = `
     <div class="card"><h2>World Design</h2><p class="muted">Validated live editors. Changes affect the running shard; script reload can still replace script-owned definitions.</p></div>
     <div class="card"><h2>Regions</h2><div class="toolbar"><select id="wd-region-select" aria-label="Region" onchange="wdPickRegion(this.value)"><option value="-1">New region…</option></select><button onclick="wdNewRegion()">New</button><button class="primary" onclick="wdSaveRegion()">Validate & save</button><button class="danger" onclick="wdDeleteRegion()">Delete</button></div>
-      <div id="wd-region-form" style="display:grid;grid-template-columns:repeat(4,minmax(120px,1fr));gap:7px"></div><div id="wd-region-diagnostics"></div></div>
+      <div id="wd-region-form"></div><div id="wd-region-diagnostics"></div></div>
     <div class="card"><h2>Spawner coverage heatmap</h2><div class="toolbar"><label>Map <input id="wd-heat-map" type="number" value="1" min="0" max="5"></label><label>Cell <input id="wd-heat-cell" type="number" value="64" min="8" max="512"></label><button onclick="wdLoadHeatmap()">Refresh</button></div><div id="wd-heatmap"></div></div>
     <div class="card"><h2>Loot table editor</h2><div class="toolbar"><select id="wd-loot-select" aria-label="Loot table" onchange="wdPickLoot(this.value)"></select><button class="primary" onclick="wdSaveLoot()">Validate & apply</button></div><textarea id="wd-loot-json" aria-label="Loot table JSON" style="width:100%;height:220px;font-family:monospace"></textarea><div id="wd-loot-status"></div></div>
     <div class="card"><h2>Quest + dialogue editor</h2><div class="toolbar"><select id="wd-quest-select" aria-label="Quest" onchange="wdPickQuest(this.value)"></select><button class="primary" onclick="wdSaveQuest()">Validate & apply</button><button onclick="wdDebugQuest()">Analyze draft</button><label>Choice indices (comma separated)<input id="wd-dialog-choices" aria-label="Dialogue choice indices" placeholder="0,1,0"></label><button onclick="wdDebugQuest(true)">Simulate dialogue</button><button onclick="wdAuditChains()">Audit chain stages</button></div><textarea id="wd-quest-json" aria-label="Quest JSON" style="width:100%;height:260px;font-family:monospace"></textarea><div id="wd-quest-status" role="status"></div><div id="wd-quest-debug" aria-live="polite"></div></div>`;
@@ -1339,7 +1520,7 @@ function renderSpawnerCards() {
   const rows=(window.__spawnerRows??[]).filter((row)=>(map===''||String(row.map)===map)&&(!q||`${row.id} ${(row.kinds??[]).flat().join(' ')}`.toLowerCase().includes(q)));
   const pageSize=18,pages=Math.max(1,Math.ceil(rows.length/pageSize));window.__spawnerPage=Math.min(window.__spawnerPage??0,pages-1);
   const visible=rows.slice(window.__spawnerPage*pageSize,(window.__spawnerPage+1)*pageSize);
-  host.innerHTML=`<div class="spawner-grid">${visible.map((row)=>`<article class="spawner-card ${row.enabled===false?'off':''}"><div class="spawner-card-head"><input type="checkbox" data-spawner-select value="${esc(row.id)}" aria-label="Select ${esc(row.id)}"><div><b>${esc(row.id)}</b><small>Map ${row.map} · ${row.rect?`${row.rect.x1},${row.rect.y1} → ${row.rect.x2},${row.rect.y2}`:'no area'}</small></div><span class="pill ${row.enabled===false?'':'online'}">${row.enabled===false?'paused':'active'}</span></div><div class="spawner-population">${(row.kinds??[]).map((kind)=>{const id=Array.isArray(kind)?kind[0]:kind,weight=Array.isArray(kind)?kind[1]:1;return`<span class="spawn-kind-pill">${esc(window.__spawnerKindMap?.get(id)?.name??id)}${weight>1?` ×${weight}`:''}</span>`}).join('')}</div><div class="spawner-card-foot"><b>${row.active??0}/${row.maxCount??'?'} alive</b><span class="grow"></span><button onclick="tpToSpawner('${escJS(row.id)}')">TP</button><button onclick="respawnSpawner('${escJS(row.id)}')">Respawn</button><button onclick="toggleEditor('${escJS(row.id)}')">Edit</button><button class="danger" onclick="deleteSpawner('${escJS(row.id)}')">×</button></div></article>`).join('')}</div><div class="gs-pager"><button ${window.__spawnerPage<=0?'disabled':''} onclick="window.__spawnerPage--;renderSpawnerCards()">← Previous</button><span>${rows.length?window.__spawnerPage*pageSize+1:0}–${Math.min(rows.length,(window.__spawnerPage+1)*pageSize)} / ${rows.length}</span><button ${window.__spawnerPage>=pages-1?'disabled':''} onclick="window.__spawnerPage++;renderSpawnerCards()">Next →</button></div>`;
+  host.innerHTML=`<div class="spawner-grid">${visible.map((row)=>`<article class="spawner-card ${row.enabled===false?'off':''}"><div class="spawner-card-head"><input type="checkbox" data-spawner-select value="${esc(row.id)}" aria-label="Select ${esc(row.id)}"><div><b>${esc(row.id)}</b><small>Map ${row.map} · ${row.rect?`${row.rect.x1},${row.rect.y1} → ${row.rect.x2},${row.rect.y2}`:'no area'}</small></div><span class="pill ${row.enabled===false?'':'online'}">${row.enabled===false?'paused':'active'}</span></div><div class="spawner-population">${(row.kinds??[]).map((kind)=>{const id=Array.isArray(kind)?kind[0]:kind,weight=Array.isArray(kind)?kind[1]:1;return`<span class="spawn-kind-pill">${esc(window.__spawnerKindMap?.get(id)?.name??id)}${weight>1?` ×${weight}`:''}</span>`}).join('')}</div><div class="spawner-card-foot"><b>${row.active??0}/${row.maxCount??'?'} alive</b><span class="grow"></span><button data-min-rank="2" onclick="tpToSpawner('${escJS(row.id)}')">TP</button><button onclick="respawnSpawner('${escJS(row.id)}')">Respawn</button><button onclick="toggleEditor('${escJS(row.id)}')">Edit</button><button class="danger" onclick="deleteSpawner('${escJS(row.id)}')">×</button></div></article>`).join('')}</div><div class="gs-pager"><button ${window.__spawnerPage<=0?'disabled':''} onclick="window.__spawnerPage--;renderSpawnerCards()">← Previous</button><span>${rows.length?window.__spawnerPage*pageSize+1:0}–${Math.min(rows.length,(window.__spawnerPage+1)*pageSize)} / ${rows.length}</span><button ${window.__spawnerPage>=pages-1?'disabled':''} onclick="window.__spawnerPage++;renderSpawnerCards()">Next →</button></div>`;
 }
 
 registerTab('spawners', async () => {
@@ -1440,10 +1621,10 @@ function watchAiGraph(button) {
     return;
   }
   const signal=AdminCore.viewSignal();
-  let timer;
+  let cancel;
   const cards=[...document.querySelectorAll('.aig-node')];
   const stop=button.stopFollow=()=>{
-    clearTimeout(timer);
+    cancel?.();
     button.textContent='Follow NPC';
     button.stopFollow=null;
     signal.removeEventListener('abort',stop);
@@ -1471,11 +1652,11 @@ function watchAiGraph(button) {
         if(card) card.style.outline='2px solid '+tag.style.color;
         host.append(tag);
       }
-      timer=setTimeout(poll,1000);
+
     }catch(error){if(button.stopFollow===stop){host.textContent=error.message;stop();}}
   }
   function stopIfDetached(){if(button.stopFollow===stop)stop();}
-  poll();
+  cancel = AdminCore.watchVisible(poll, 1000);
 }
 function renderAiNode(node,index,graph) {
   const ids=[''].concat(graph.nodes.map((n)=>n.id));
@@ -1508,7 +1689,7 @@ Object.assign(window,{newAiGraph,renderAiGraphEditor,selectAiGraph,addAiNode,rem
 registerTab('simulators', async () => {
   const loot = await api('GET','/api/simulate/loot');
   document.getElementById('main').innerHTML = `
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+    <div class="simulator-grid">
       <div class="card"><h2>Combat simulator</h2>
         <p class="muted">Uses cloned live mobiles; the world is not mutated.</p>
         <label>Attacker serial<input id="sim-atk" placeholder="0x…"></label>
@@ -1533,14 +1714,14 @@ let animTimer = null, animBodyData = null, animFrame = 0;
 registerTab('animations', async () => {
   document.getElementById('main').innerHTML = `<div class="card"><h2>Body / action / direction preview</h2>
     <div class="toolbar"><label>Body <input id="anim-body" value="0xD7"></label><button onclick="loadAnimationBody()">Load</button><button onclick="validateAnimations()">Validate all monster definitions</button></div>
-    <div style="display:grid;grid-template-columns:280px 1fr;gap:16px"><div style="height:300px;background:#090d14;display:grid;place-items:center;border:1px solid #35435a"><img id="anim-img" alt="Selected body animation frame" style="max-width:260px;max-height:280px;image-rendering:pixelated"></div>
+    <div class="animation-preview-grid"><div style="height:300px;background:#090d14;display:grid;place-items:center;border:1px solid #35435a"><img id="anim-img" alt="Selected body animation frame" style="max-width:260px;max-height:280px;image-rendering:pixelated"></div>
     <div><label>Action<select id="anim-action" onchange="restartAnimation()"></select></label><label>Direction<select id="anim-dir" onchange="restartAnimation()"></select></label><div id="anim-meta"></div></div></div>
     <div id="anim-validation"></div><div id="anim-catalog" style="height:360px;min-height:220px"></div></div>`;
   await loadAnimationBody();
 });
 async function loadAnimationBody(){const body=document.getElementById('anim-body').value;animBodyData=await api('GET',`/api/animations/body/${encodeURIComponent(body)}`);const action=document.getElementById('anim-action');action.innerHTML=(animBodyData.actions??[]).map((a)=>`<option value="${a.action}">${a.action}</option>`).join('');document.getElementById('anim-meta').innerHTML=`<div class="kv"><b>Requested</b><div>${animBodyData.requested}</div><b>Resolved body</b><div>${animBodyData.resolved}${animBodyData.alias?' (body.def alias)':''}</div><b>Type</b><div>${esc(animBodyData.info?.type??'unknown')}</div><b>Status</b><div>${animBodyData.ok?'OK':animBodyData.errors.length+' error(s)'}</div></div>${animBodyData.errors?.length?`<pre style="color:#ff7777">${esc(animBodyData.errors.join('\n'))}</pre>`:''}`;restartAnimation();}
 function restartAnimation(){if(animTimer)clearInterval(animTimer);animFrame=0;const actionId=+document.getElementById('anim-action').value;const action=animBodyData?.actions?.find((a)=>a.action===actionId);const dir=document.getElementById('anim-dir');const previous=dir.value;dir.innerHTML=(action?.directions??[]).map((d)=>`<option value="${d.direction}">${d.direction} (${d.frames} frames)</option>`).join('');if([...dir.options].some((o)=>o.value===previous))dir.value=previous;drawAnimationFrame();animTimer=setInterval(drawAnimationFrame,120);}
-function drawAnimationFrame(){const body=document.getElementById('anim-body')?.value,action=+document.getElementById('anim-action')?.value,dir=+document.getElementById('anim-dir')?.value;if(body==null)return;const entry=animBodyData?.actions?.find((a)=>a.action===action)?.directions?.find((d)=>d.direction===dir);if(!entry?.frames)return;document.getElementById('anim-img').src=`/api/animations/frame/${encodeURIComponent(body)}/${action}/${dir}/${animFrame++%entry.frames}`;}
+function drawAnimationFrame(){if(document.hidden)return;const body=document.getElementById('anim-body')?.value,action=+document.getElementById('anim-action')?.value,dir=+document.getElementById('anim-dir')?.value;if(body==null)return;const entry=animBodyData?.actions?.find((a)=>a.action===action)?.directions?.find((d)=>d.direction===dir);if(!entry?.frames)return;document.getElementById('anim-img').src=`/api/animations/frame/${encodeURIComponent(body)}/${action}/${dir}/${animFrame++%entry.frames}`;}
 async function validateAnimations(){const host=document.getElementById('anim-validation');host.textContent='Validating…';const r=await api('GET','/api/animations/validate');host.innerHTML=`<h3>Definitions: ${r.total} · invalid ${r.invalid} · warnings ${r.warnings}</h3>`;const catalog=document.getElementById('anim-catalog');const table=new AdminCore.VirtualTable(catalog,{columns:[{label:'Kind',width:'minmax(160px,1fr)'},{label:'Body',width:'150px'},{label:'Status',width:'minmax(220px,2fr)'}],rowHeight:38,overscan:8,maxDomNodes:120,key:(row,index)=>`${row.kind??'body'}:${row.body??index}`,renderCells:(row)=>[esc(row.kind??'body'),`${row.body} → ${row.resolved}`,row.ok?'OK':esc((row.errors??[]).join('; '))]});table.setItems(r.results??[]);AdminCore.reportClientMetrics({animationCatalogRows:r.results?.length??0,animationCatalogDom:table.snapshot().domNodes});}
 Object.assign(window,{loadAnimationBody,restartAnimation,validateAnimations});
 
@@ -1615,8 +1796,8 @@ registerTab('platform', async () => {
   <div class="grid2">
     <div class="card"><h2>Moderation case inbox</h2><p class="muted">Cases are durable across restarts and keep an immutable activity timeline.</p><div class="toolbar"><input id="pf-case-query" placeholder="Search cases"><select id="pf-case-status" aria-label="Moderation case status"><option value="">All states</option><option>open</option><option>investigating</option><option>resolved</option><option>dismissed</option></select><button onclick="platformRefresh()">Filter</button></div><div id="pf-cases"></div><h3>Create staff case</h3><label>Category<input id="pf-case-category" value="operations"></label><label>Summary<textarea id="pf-case-summary" rows="3"></textarea></label><button class="primary" onclick="platformCreateCase()">Create case</button></div>
     <div class="card"><h2>Isolated content preview</h2><p class="muted">Mutations and event simulations remain inside a time-limited shadow session. They never alter the live world.</p><label>Content graph resources, one per line<textarea id="pf-preview-resources" rows="5" placeholder="script:authored/events/example.js"></textarea></label><div class="toolbar"><button class="primary" onclick="platformStartPreview()">Start preview</button><button onclick="platformEndPreview()">End preview</button><span id="pf-preview-state" class="muted">inactive</span></div><label>Draft mutation JSON<textarea id="pf-preview-mutation" rows="4">{"resource":"draft:example","operation":"merge","value":{"enabled":true}}</textarea></label><button onclick="platformMutatePreview()">Stage mutation</button><label>Event<input id="pf-preview-event" value="player:login"></label><label>Payload JSON<textarea id="pf-preview-payload" rows="3">{}</textarea></label><button onclick="platformSimulatePreview()">Simulate event</button><div id="pf-preview-result"></div></div>
-    <div class="card"><h2>Change approvals</h2><p class="muted">A requester cannot approve their own change. Enforcement may be enabled after teams have enrolled a second administrator.</p><div id="pf-policy"></div><label>Operation<select id="pf-approval-kind"><option value="content.release.activate">Activate content release</option><option value="content.release.rollback">Rollback content release</option><option value="protocol.rollout.publish">Publish protocol rollout</option><option value="protocol.rollout.rollback">Rollback protocol rollout</option><option value="protocol.kill-switch">Change protocol kill switch</option><option value="protocol.settings.update">Update protocol settings</option></select></label><label>Exact resource<input id="pf-approval-resource" placeholder="release:id, revision:12, feature:name, or global"></label><label>Summary<textarea id="pf-approval-summary" rows="2"></textarea></label><button onclick="platformRequestApproval()">Request approval</button><div id="pf-approvals"></div></div>
-    <div class="card"><h2>Script event contracts</h2><p class="muted">Static inventory of event producers and consumers. Unconnected hooks are highlighted so generated scripts do real work.</p><div class="toolbar"><input id="pf-contract-query" placeholder="Event or script"><button onclick="platformLoadContracts(true)">Rescan</button><a href="/script-studio">Open Script Studio</a></div><div id="pf-contracts"></div></div>
+    <div class="card"><h2>Change approvals</h2><p class="muted">A requester cannot approve their own change. Enforcement may be enabled after teams have enrolled a second administrator.</p><div id="pf-policy"></div><label>Operation<select id="pf-approval-kind"><option value="content.release.activate">Activate content release</option><option value="content.release.rollback">Rollback content release</option><option value="protocol.rollout.publish">Publish protocol rollout</option><option value="protocol.rollout.rollback">Rollback protocol rollout</option><option value="protocol.kill-switch">Change protocol kill switch</option><option value="protocol.settings.update">Update protocol settings</option></select></label><label>Exact resource<input id="pf-approval-resource" placeholder="release:id, revision:12, feature:name, or global"></label><label>Summary<textarea id="pf-approval-summary" rows="2"></textarea></label><button data-min-rank="4" onclick="platformRequestApproval()">Request approval</button><div id="pf-approvals"></div></div>
+    <div class="card"><h2>Script event contracts</h2><p class="muted">Static inventory of event producers and consumers. Unconnected hooks are highlighted so generated scripts do real work.</p><div class="toolbar"><input id="pf-contract-query" placeholder="Event or script"><button onclick="platformLoadContracts(true)">Rescan</button><a data-min-rank="4" href="/script-studio">Open Script Studio</a></div><div id="pf-contracts"></div></div>
     <div class="card"><h2>Live Event Director</h2><p class="muted">Edit a phased server-authoritative event. Enhanced clients receive the rich contract; classic clients continue to receive ordinary world state and messages.</p><label>Event definition JSON<textarea id="pf-live-event" rows="12">{"id":"weekend-invasion","title":"Weekend invasion","status":"draft","phases":[{"id":"warning","label":"Warning","objectives":["Defend the city"]},{"id":"assault","label":"Assault","objectives":["Defeat the commander"]}]}</textarea></label><button class="primary" onclick="platformSaveLiveEvent()">Validate and save</button><div id="pf-live-events"></div></div>
   </div><div class="card"><h2>Operational timeline</h2><div id="pf-incidents"></div></div>`;
   await platformRefresh();
@@ -1624,9 +1805,9 @@ registerTab('platform', async () => {
 async function platformRefresh(){
   const query=document.getElementById('pf-case-query')?.value??'',status=document.getElementById('pf-case-status')?.value??'';
   const [overview,cases,approvals,incidents,events]=await Promise.all([api('GET','/api/platform/overview'),api('GET',`/api/platform/moderation?query=${encodeURIComponent(query)}&status=${encodeURIComponent(status)}`),api('GET','/api/platform/approvals'),api('GET','/api/platform/incidents?limit=100'),api('GET','/api/platform/live-events?completed=true')]);
-  const pf=document.getElementById('pf-policy');if(pf)pf.innerHTML=`<label><input id="pf-policy-required" type="checkbox" ${overview.policy?.approvalsRequired?'checked':''}> require approved change request</label><label>Approvers<input id="pf-policy-count" type="number" min="1" max="3" value="${overview.policy?.requiredApprovers??1}"></label><button onclick="platformSavePolicy()">Save policy</button>`;
+  const pf=document.getElementById('pf-policy');if(pf)pf.innerHTML=`<label><input id="pf-policy-required" type="checkbox" ${overview.policy?.approvalsRequired?'checked':''}> require approved change request</label><label>Approvers<input id="pf-policy-count" type="number" min="1" max="3" value="${overview.policy?.requiredApprovers??1}"></label><button data-min-rank="4" onclick="platformSavePolicy()">Save policy</button>`;
   const list=document.getElementById('pf-cases');if(list)list.innerHTML=`<table><thead><tr><th>Case</th><th>Summary</th><th>Status / owner</th><th>Action</th></tr></thead><tbody>${(cases.cases??[]).map(row=>`<tr><td>${esc(row.id.slice(0,12))}<br><span class="muted">${esc(row.category)} · ${new Date(row.updatedAt).toLocaleString()}</span></td><td>${esc(row.summary)}</td><td>${esc(row.status)}<br>${esc(row.owner||'unassigned')}</td><td><button onclick="platformCase('${esc(row.id)}','investigating',${row.revision})">Take</button> <button onclick="platformCase('${esc(row.id)}','resolved',${row.revision})">Resolve</button> <details><summary>Timeline</summary><pre>${esc(JSON.stringify(row.timeline??[],null,2))}</pre></details></td></tr>`).join('')||'<tr><td colspan="4">No matching cases.</td></tr>'}</tbody></table>`;
-  const ap=document.getElementById('pf-approvals');if(ap)ap.innerHTML=`<table><thead><tr><th>Request</th><th>Status</th><th>Review</th></tr></thead><tbody>${(approvals.approvals??[]).map(row=>`<tr><td>${esc(row.kind)} · ${esc(row.resource)}<br><span class="muted">${esc(row.requestedBy)} · ${esc(row.summary)}</span></td><td>${esc(row.status)} · ${(row.approvals??[]).length}/${row.requiredApprovers}</td><td>${row.status==='pending'?`<button onclick="platformDecide('${esc(row.id)}','approve')">Approve</button> <button class="danger" onclick="platformDecide('${esc(row.id)}','reject')">Reject</button>`:''}</td></tr>`).join('')||'<tr><td colspan="3">No approval requests.</td></tr>'}</tbody></table>`;
+  const ap=document.getElementById('pf-approvals');if(ap)ap.innerHTML=`<table><thead><tr><th>Request</th><th>Status</th><th>Review</th></tr></thead><tbody>${(approvals.approvals??[]).map(row=>`<tr><td>${esc(row.kind)} · ${esc(row.resource)}<br><span class="muted">${esc(row.requestedBy)} · ${esc(row.summary)}</span></td><td>${esc(row.status)} · ${(row.approvals??[]).length}/${row.requiredApprovers}</td><td>${row.status==='pending'?`<button data-min-rank="4" onclick="platformDecide('${esc(row.id)}','approve')">Approve</button> <button class="danger" data-min-rank="4" onclick="platformDecide('${esc(row.id)}','reject')">Reject</button>`:''}</td></tr>`).join('')||'<tr><td colspan="3">No approval requests.</td></tr>'}</tbody></table>`;
   const timeline=document.getElementById('pf-incidents');if(timeline)timeline.innerHTML=`<table><thead><tr><th>Time</th><th>Kind</th><th>Summary</th><th>Actor</th></tr></thead><tbody>${(incidents.incidents??[]).map(row=>`<tr><td>${new Date(row.at).toLocaleString()}</td><td>${esc(row.kind)}</td><td>${esc(row.summary)}</td><td>${esc(row.actor||'system')}</td></tr>`).join('')||'<tr><td colspan="4">No platform events yet.</td></tr>'}</tbody></table>`;
   const live=document.getElementById('pf-live-events');if(live)live.innerHTML=`<table><thead><tr><th>Event</th><th>Phase</th><th>Status</th><th>Control</th></tr></thead><tbody>${(events.events??[]).map(row=>`<tr><td>${esc(row.title)}<br><span class="muted">${esc(row.id)} · r${row.revision}</span></td><td>${esc(row.currentPhase||'—')}</td><td>${esc(row.status)}</td><td><button onclick="platformTransitionLiveEvent('${esc(row.id)}','active','${esc(row.currentPhase||row.phases?.[0]?.id||'')} ',${row.revision})">Activate</button> <button onclick="platformTransitionLiveEvent('${esc(row.id)}','paused','',${row.revision})">Pause</button> <button onclick="platformTransitionLiveEvent('${esc(row.id)}','completed','',${row.revision})">Complete</button></td></tr>`).join('')||'<tr><td colspan="4">No authored live events.</td></tr>'}</tbody></table>`;
   await platformLoadContracts(false);
@@ -1645,60 +1826,182 @@ async function platformSaveLiveEvent(){try{const value=JSON.parse(document.getEl
 async function platformTransitionLiveEvent(eventId,status,phase,expectedRevision){const r=await api('POST','/api/platform/live-events/transition',{eventId,status,phase:phase.trim(),expectedRevision});flashToast(r.ok?'Live event transitioned':r.error);await platformRefresh()}
 Object.assign(window,{platformRefresh,platformCreateCase,platformCase,platformStartPreview,platformMutatePreview,platformSimulatePreview,platformEndPreview,platformRequestApproval,platformDecide,platformSavePolicy,platformLoadContracts,platformSaveLiveEvent,platformTransitionLiveEvent});
 
+// Keep costly checks, release state and audit queries on their own panels.
+// A section retains loaded values and drafts while the operator compares it
+// with another section. Refresh affects only the selected panel.
 registerTab('operations', async () => {
-  document.getElementById('main').innerHTML=`<div class="card"><h2>Operational readiness</h2><div class="toolbar"><button class="primary" onclick="opsReadiness()">Run readiness check</button><button onclick="opsIntegrity()">Deep world integrity</button><button onclick="opsSaveCheck(false)">Verify saves</button><button onclick="opsSaveCheck(true)">Save + verify</button><button onclick="opsRefresh()">Refresh metrics</button></div><div id="ops-ready"></div></div>
-  <div class="card"><h2>Runtime · tick / event-loop / memory / queues</h2><div id="ops-runtime"></div></div>
-  <div class="card"><h2>Profiler · GC / ELU / traffic replay</h2><div id="ops-profiler"></div></div>
-  <div class="card"><h2>Protocol + client compatibility</h2><div id="ops-network"></div></div>
-  <div class="card"><h2>Scripts · AI / pathfinding</h2><div id="ops-scripts"></div><div id="ops-ai"></div></div>
-  <div class="card"><h2>Measured optimization intelligence</h2><p class="muted">Machine-specific history, world and atlas heatmaps, capacity estimates and evidence-backed drafts. Recommendations are never applied automatically.</p><div id="ops-intelligence"></div></div>
-  <div class="card"><h2>Command health</h2><div id="ops-commands"></div></div>
-  <div class="card"><h2>Feature boundary</h2><div id="ops-features"></div></div>
-  <div class="card"><h2>NodeUO delivery cockpit</h2><p class="muted">Per-feature costs, fair global traffic, session compatibility, safe rollout, content releases and script quarantine. These controls affect negotiated NodeUO v2 only; classic UO binary traffic is unchanged.</p><div id="ops-nodeuo-delivery"></div></div>
-  <div class="card"><h2>State, content and economy verification</h2><p class="muted">Deterministic world fingerprints, invariant scanning, content impact analysis, causal traces and a tamper-evident balanced economy ledger.</p><div id="ops-verification"></div></div>
-  <div class="card"><h2>Alerts & performance budgets</h2><div id="ops-alerts"></div><div id="ops-budgets"></div></div>
-  <div class="card"><h2>Dependency & asset health</h2><div id="ops-health"></div></div>
-  <div class="card"><h2>Storage & controlled backups</h2><div id="ops-storage"></div><div id="ops-backups"></div></div>
-  <div class="card"><h2>Snapshot migrations</h2><div id="ops-migrations"></div></div>
-  <div class="card"><h2>NodeUO feature rollout</h2><div id="ops-flags"></div></div>
-  <div class="card"><h2>NodeUO JSON v2 settings</h2><p class="muted">Text-JSON features are negotiated independently. Classic UO clients and proxy sessions remain on the original binary protocol. Changes are validated, stored atomically and published live where possible.</p><label>Default client feature profile<select id="ops-nodeuo-profile"><option value="full">Full</option><option value="enhanced">Enhanced</option><option value="gameplay">Gameplay</option><option value="minimal">Minimal</option><option value="editor">Editor</option><option value="staff">Staff</option></select></label><label>WebTransport HTTPS endpoint<input id="ops-nodeuo-transport" placeholder="https://h3.example.invalid/nodeuo"></label><label>Feature overrides (JSON; false disables an advertised feature)<textarea id="ops-nodeuo-features" rows="7"></textarea></label><label>Theme variables (JSON)<textarea id="ops-nodeuo-theme" rows="6"></textarea></label><label>Localization dictionaries (JSON)<textarea id="ops-nodeuo-localization" rows="10"></textarea></label><label>Advanced services, network budgets and classic-client notices (JSON: ai, voice, instances, cinematics, network, compatibility)<textarea id="ops-nodeuo-advanced" rows="16"></textarea></label><div class="toolbar"><button class="primary" onclick="opsSaveNodeUOSettings()">Save and publish</button><span id="ops-nodeuo-status" class="muted"></span></div></div>
-  <div class="card"><h2>Approved test runner</h2><div id="ops-tests"></div><pre id="ops-test-output"></pre></div>
-  <div class="card"><h2>Recent audit events</h2><div class="toolbar"><input id="ops-audit-filter" aria-label="Filter audit trail" placeholder="kind, actor, target or correlation ID"><button onclick="opsRefresh()">Filter</button></div><div id="ops-audit"></div></div>`;
-  await opsRefresh();await opsLoadNodeUOSettings();await opsReadiness();
+  const root = document.getElementById('main');
+  root.innerHTML = `
+  <div class="ops-controls">
+  <select id="ops-select" aria-label="Operations section"></select>
+  <div id="ops-navigation" class="toolbar" role="group" aria-label="Operations">
+    <button data-ops-tab="runtime" aria-controls="ops-panel-runtime">Runtime</button>
+    <button data-ops-tab="network" aria-controls="ops-panel-network">Protocol</button>
+    <button data-ops-tab="checks" aria-controls="ops-panel-checks">Health checks</button>
+    <button data-ops-tab="insights" aria-controls="ops-panel-insights">Performance</button>
+    <button data-ops-tab="alerts" aria-controls="ops-panel-alerts">Alerts & budgets</button>
+    <button data-ops-tab="storage" aria-controls="ops-panel-storage">Storage</button>
+    <button data-ops-tab="delivery" aria-controls="ops-panel-delivery">Releases</button>
+    <button data-ops-tab="settings" aria-controls="ops-panel-settings">Client settings</button>
+    <button data-ops-tab="tests" aria-controls="ops-panel-tests">Test runner</button>
+    <button data-ops-tab="audit" aria-controls="ops-panel-audit">Audit log</button>
+  </div>
+  <div class="toolbar ops-update">
+    <button id="ops-refresh" onclick="opsRefresh()">Refresh section</button>
+    <span id="ops-status" role="status" class="muted"></span>
+  </div>
+  </div>
+  <section id="ops-panel-runtime" data-ops-panel="runtime" hidden>
+    <div class="card"><h2>Runtime · tick / event-loop / memory / queues</h2><div id="ops-runtime"></div></div>
+    <div class="card"><h2>Profiler · GC / ELU / traffic replay</h2><div id="ops-profiler"></div></div>
+    <div class="card"><h2>Scripts · AI / pathfinding</h2><div id="ops-scripts"></div><div id="ops-ai"></div></div>
+  </section>
+  <section id="ops-panel-network" data-ops-panel="network" hidden>
+    <div class="card"><h2>Protocol + client compatibility</h2><div id="ops-network"></div></div>
+    <div class="card"><h2>Command health</h2><div id="ops-commands"></div></div>
+    <div class="card"><h2>Feature boundary</h2><div id="ops-features"></div></div>
+  </section>
+  <section id="ops-panel-checks" data-ops-panel="checks" hidden>
+    <div class="card"><h2>Operational readiness</h2><div class="toolbar"><button class="primary" onclick="opsReadiness()">Run readiness check</button><button data-min-rank="3" onclick="opsIntegrity()">Deep world integrity</button><button data-min-rank="3" onclick="opsSaveCheck(false)">Verify saves</button><button data-min-rank="3" onclick="opsSaveCheck(true)">Save + verify</button></div><div id="ops-ready" class="muted">Run a readiness check to scan the world and verify saves.</div></div>
+    <div class="card"><h2>Dependency & asset health</h2><div id="ops-health"></div></div>
+    <div class="card"><h2>State, content and economy verification</h2><p class="muted">Deterministic world fingerprints, invariant scanning, content impact analysis, causal traces and a tamper-evident balanced economy ledger.</p><div id="ops-verification"></div></div>
+  </section>
+  <section id="ops-panel-insights" data-ops-panel="insights" hidden>
+    <div class="card"><h2>Measured optimization intelligence</h2><p class="muted">Machine-specific history, world and atlas heatmaps, capacity estimates and evidence-backed drafts. Recommendations are never applied automatically.</p><div id="ops-intelligence"></div></div>
+  </section>
+  <section id="ops-panel-alerts" data-ops-panel="alerts" hidden>
+    <div class="card"><h2>Alerts & performance budgets</h2><div id="ops-alerts"></div><div id="ops-budgets"></div></div>
+  </section>
+  <section id="ops-panel-storage" data-ops-panel="storage" hidden>
+    <div class="card"><h2>Storage & controlled backups</h2><div id="ops-storage"></div><div id="ops-backups"></div></div>
+    <div class="card"><h2>Snapshot migrations</h2><div id="ops-migrations"></div></div>
+  </section>
+  <section id="ops-panel-delivery" data-ops-panel="delivery" hidden>
+    <div class="card"><h2>NodeUO delivery cockpit</h2><p class="muted">Per-feature costs, fair global traffic, session compatibility, safe rollout, content releases and script quarantine. These controls affect negotiated NodeUO v2 only; classic UO binary traffic is unchanged.</p><div id="ops-nodeuo-delivery"></div></div>
+    <div class="card"><h2>NodeUO feature rollout</h2><div id="ops-flags"></div></div>
+  </section>
+  <section id="ops-panel-settings" data-ops-panel="settings" hidden>
+    <div class="card"><h2>NodeUO JSON v2 settings</h2><p class="muted">Text-JSON features are negotiated independently. Classic UO clients and proxy sessions remain on the original binary protocol. Changes are validated, stored atomically and published live where possible.</p><label>Default client feature profile<select id="ops-nodeuo-profile"><option value="full">Full</option><option value="enhanced">Enhanced</option><option value="gameplay">Gameplay</option><option value="minimal">Minimal</option><option value="editor">Editor</option><option value="staff">Staff</option></select></label><label>WebTransport HTTPS endpoint<input id="ops-nodeuo-transport" placeholder="https://h3.example.invalid/nodeuo"></label><label>Feature overrides (JSON; false disables an advertised feature)<textarea id="ops-nodeuo-features" rows="7"></textarea></label><label>Theme variables (JSON)<textarea id="ops-nodeuo-theme" rows="6"></textarea></label><label>Localization dictionaries (JSON)<textarea id="ops-nodeuo-localization" rows="10"></textarea></label><label>Advanced services, network budgets and classic-client notices (JSON: ai, voice, instances, cinematics, network, compatibility)<textarea id="ops-nodeuo-advanced" rows="16"></textarea></label><div class="toolbar"><button class="primary" disabled data-min-rank="3" onclick="opsSaveNodeUOSettings()">Save and publish</button><span id="ops-nodeuo-status" class="muted"></span></div></div>
+  </section>
+  <section id="ops-panel-tests" data-ops-panel="tests" hidden>
+    <div class="card"><h2>Approved test runner</h2><div id="ops-tests"></div><pre id="ops-test-output"></pre></div>
+  </section>
+  <section id="ops-panel-audit" data-ops-panel="audit" hidden>
+    <div class="card"><h2>Recent audit events</h2><form class="toolbar" onsubmit="event.preventDefault();opsRefresh('audit')"><input id="ops-audit-filter" aria-label="Filter audit trail" placeholder="kind, actor, target or correlation ID"><button type="submit">Filter</button></form><div id="ops-audit"></div></div>
+  </section>`;
+  const selector = document.getElementById('ops-select');
+  selector.onchange = () => showOpsPanel(selector.value);
+  root.querySelectorAll('[data-ops-tab]').forEach(button => {
+    selector.add(new Option(button.textContent, button.dataset.opsTab));
+    button.addEventListener('click', () => showOpsPanel(button.dataset.opsTab));
+  });
+  const panels = root.querySelectorAll('[data-ops-panel]');
+  panels.forEach(panel => panel.addEventListener('input', event => {
+    if (event.target.id !== 'ops-audit-filter') panel.dataset.edited = 'true';
+  }));
+  function showOpsPanel(key) {
+    selector.value = key;
+    for (const panel of panels) panel.hidden = panel.dataset.opsPanel !== key;
+    root.querySelectorAll('[data-ops-tab]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.opsTab === key));
+    });
+    const panel = document.getElementById('ops-panel-' + key);
+    AdminCore.wirePersistentFilters();
+    AdminCore.applyViewPreferences();
+    if (!panel.dataset.updated && !panel.dataset.loading) return opsRefresh(key);
+    showOpsStatus(panel);
+  }
+  await showOpsPanel('runtime');
 });
-function opsBytes(n){if(n<1024)return n+' B';if(n<1048576)return(n/1024).toFixed(1)+' KiB';return(n/1048576).toFixed(1)+' MiB';}
-async function opsRefresh(){const auditFilter=document.getElementById('ops-audit-filter')?.value??'';const [net,compat,cmd,features,audit,overview,alerts,health,backups,migrations,flags,tests,budgets,replay,insights]=await Promise.all([api('GET','/api/operations/protocol'),api('GET','/api/operations/compatibility'),api('GET','/api/operations/commands'),api('GET','/api/operations/features'),api('GET',`/api/operations/audit?limit=100&q=${encodeURIComponent(auditFilter)}`),api('GET','/api/operations/overview'),api('GET','/api/operations/alerts'),api('GET','/api/operations/health'),api('GET','/api/backups'),api('GET','/api/migrations/plan').catch(e=>({error:e.message})),api('GET','/api/feature-flags'),api('GET','/api/test-jobs'),api('GET','/api/operations/budgets'),api('GET','/api/operations/replay?limit=20'),api('GET','/api/operations/insights')]);
-  document.getElementById('ops-network').innerHTML=`<div class="stats"><div><b>${net.rxPackets}</b><span>RX packets</span></div><div><b>${opsBytes(net.rxBytes)}</b><span>RX bytes</span></div><div><b>${net.txPackets}</b><span>TX packets</span></div><div><b>${opsBytes(net.txBytes)}</b><span>TX bytes</span></div><div><b>${net.protocolErrors}</b><span>framing errors</span></div><div><b>${net.handlerErrors}</b><span>handler errors</span></div></div><p class="muted">Clients: ${compat.connected} · ${Object.entries(compat.byTransport).map(([k,v])=>`${esc(k)} ${v}`).join(' · ')||'none'} · classic fallback notices: ${compat.notices?.shown??0} shown / ${compat.notices?.suppressed??0} cooldown-suppressed</p><table><thead><tr><th>RX opcode</th><th>Packets</th><th>Bytes</th><th>Avg handler</th><th>Errors</th></tr></thead><tbody>${net.rxOpcodes.slice(0,20).map(o=>`<tr><td>0x${o.opcode.toString(16).padStart(2,'0')}</td><td>${o.packets}</td><td>${opsBytes(o.bytes)}</td><td>${o.averageHandlerMs} ms</td><td>${o.errors}</td></tr>`).join('')}</tbody></table><details><summary>Fallback notices by feature</summary><pre>${esc(JSON.stringify(compat.notices?.byFeature??{},null,2))}</pre></details>`;
-  document.getElementById('ops-commands').innerHTML=`<p class="muted">Unknown: ${cmd.unknownCount??0} · registration collisions: ${(cmd.collisions??[]).length}</p><table><thead><tr><th>Command</th><th>Calls</th><th>Denied</th><th>Errors</th><th>Avg/max</th></tr></thead><tbody>${(cmd.commands??[]).slice(0,100).map(c=>`<tr><td>[${esc(c.name)}</td><td>${c.calls}</td><td>${c.denied}</td><td>${c.errors}</td><td>${c.averageMs}/${c.maxMs.toFixed?.(2)??c.maxMs} ms</td></tr>`).join('')}</tbody></table>`;
-  document.getElementById('ops-features').innerHTML=`<p><b>${esc(features.protocol)}</b></p><p class="muted">Manifest ${esc(features.manifest?.fingerprint??'-')} · schema ${features.manifest?.version??'-'} · ${(features.features??[]).length} independently versioned features · no global capability mask</p><div class="row">${(features.features??[]).map(f=>`<span class="pill ${f.enabled?'online':''}" title="v${f.minimum}–${f.maximum} · ${esc(f.channel)} · ${esc(f.lifecycle?.status??'stable')}${f.dependencies?.length?` · requires ${esc(f.dependencies.join(', '))}`:''}">${esc(f.id)}</span>`).join('')}</div><details><summary>Feature profiles, lifecycle and schemas</summary><pre>${esc(JSON.stringify({profiles:features.profiles,features:(features.features??[]).map(({id,dependencies,schema,lifecycle})=>({id,dependencies,schema,lifecycle}))},null,2))}</pre></details><pre>${esc(JSON.stringify({transport:features.transportSeparation,server:features.server},null,2))}</pre>`;
-  const rt=overview.runtime,mem=rt.memory??{};document.getElementById('ops-runtime').innerHTML=`<div class="stats"><div><b>${rt.eventLoop.currentLagMs} ms</b><span>event loop</span></div><div><b>${rt.eventLoop.p95LagMs} ms</b><span>p95 lag</span></div><div><b>${opsBytes(mem.rss??0)}</b><span>RSS</span></div><div><b>${opsBytes(mem.heapUsed??0)}</b><span>heap</span></div><div><b>${rt.scheduler?.activeJobs??0}</b><span>scheduled jobs</span></div></div><table><thead><tr><th>Tick</th><th>Calls</th><th>Avg</th><th>Max</th><th>Slow</th></tr></thead><tbody>${rt.ticks.slice(0,30).map(t=>`<tr><td>${esc(t.name)}</td><td>${t.calls}</td><td>${t.averageMs} ms</td><td>${t.maxMs} ms</td><td>${t.slow}</td></tr>`).join('')}</tbody></table><details><summary>Deadline scheduler / queues / active resources</summary><pre>${esc(JSON.stringify({scheduler:rt.scheduler,queues:rt.queues,activeResources:rt.activeResources},null,2))}</pre></details>`;
-  const profiler=rt.profiler??{},elu=profiler.eventLoopUtilizationPercent??{},gc=profiler.gcPauseMs??{},admission=rt.admission??{};document.getElementById('ops-profiler').innerHTML=`<div class="stats"><div><b>${elu.p95??0}%</b><span>ELU p95</span></div><div><b>${gc.p99??0} ms</b><span>GC p99</span></div><div><b>${admission.active??0}</b><span>admitted</span></div><div><b>${Math.round((admission.pressure??0)*100)}%</b><span>pressure</span></div><div><b>${replay.entriesCount??0}</b><span>replay rows</span></div></div><div class="toolbar"><button onclick="opsCpuProfile()">Capture 1s CPU profile</button><label><input id="ops-replay-enabled" type="checkbox" ${replay.enabled?'checked':''}> replay enabled</label><label><input id="ops-replay-payloads" type="checkbox" ${replay.capturePayloads?'checked':''}> capture non-sensitive payloads</label><button onclick="opsReplayConfigure()">Apply replay mode</button><button onclick="opsReplayExport()">Export replay</button><button class="danger" onclick="opsReplayClear()">Clear replay</button></div><details><summary>Tail latency / hottest systems / admission</summary><pre>${esc(JSON.stringify({profiler,admission,replay:{...replay,entries:undefined}},null,2))}</pre></details>`;
-  const scriptProfile=overview.scripts.profile??{};document.getElementById('ops-scripts').innerHTML=`<div class="stats"><div><b>${overview.scripts.loaded}</b><span>loaded</span></div><div><b>${scriptProfile.totalMs??0} ms</b><span>last load</span></div><div><b>${scriptProfile.failed??0}</b><span>failed</span></div><div><b>${overview.scripts.collisions}</b><span>collisions</span></div></div><details><summary>Load phases / slowest / errors</summary><pre>${esc(JSON.stringify({profile:scriptProfile,reloads:overview.scripts.reloadHistory},null,2))}</pre></details>`;
-  document.getElementById('ops-ai').innerHTML=`<h3>AI/pathfinding budget</h3><table><thead><tr><th>Tick</th><th>Avg</th><th>Max</th><th>Total</th></tr></thead><tbody>${overview.ai.expensive.map(t=>`<tr><td>${esc(t.name)}</td><td>${t.averageMs}</td><td>${t.maxMs}</td><td>${t.totalMs}</td></tr>`).join('')||'<tr><td colspan="4">No measured AI tick yet.</td></tr>'}</tbody></table><h3>Most expensive entities</h3><table><thead><tr><th>Serial</th><th>Name / behavior</th><th>Last tick</th><th>Status</th><th>Errors</th></tr></thead><tbody>${overview.ai.expensiveEntities.map(entity=>`<tr><td><button onclick="followLive('${esc(entity.serial)}')">${esc(entity.serial)}</button></td><td>${esc(entity.name)} · ${esc(entity.behavior)}</td><td>${entity.lastTickMs??0} ms</td><td>${esc(entity.status??'—')}</td><td>${esc(entity.lastError??'')}</td></tr>`).join('')||'<tr><td colspan="5">No AI entity samples yet.</td></tr>'}</tbody></table><details><summary>Scheduler budget</summary><pre>${esc(JSON.stringify(overview.ai.scheduler,null,2))}</pre></details>`;
-  const cap=insights.capacity??{},atlas=insights.atlas??{},worldHeat=insights.world?.heatmap??[],atlasHeat=atlas.heatmap??[];document.getElementById('ops-intelligence').innerHTML=`<div class="stats"><div><b>${esc(insights.machine?.id??'—')}</b><span>machine profile</span></div><div><b>${Math.round((cap.cpuHeadroom??0)*100)}%</b><span>CPU headroom</span></div><div><b>${cap.memoryHeadroomMB??0} MiB</b><span>memory headroom</span></div><div><b>${cap.estimatedAdditionalEntities??0}</b><span>estimated entities</span></div><div><b>${esc(cap.confidence??'warming-up')}</b><span>${cap.samples??0} samples</span></div></div><div class="toolbar"><button onclick="opsEvidenceBundle()">Export evidence bundle</button></div><h3>Recommendations</h3>${(insights.recommendations??[]).map(row=>`<div class="card"><b>${esc(row.title)}</b> <span class="pill">${esc(row.severity)}</span><p>${esc(row.evidence)}</p>${row.draft?`<button onclick="opsRecommendationDraft('${esc(row.id)}')">Open reviewable draft</button>`:''}</div>`).join('')}<details><summary>Atlas page heatmap · ${atlas.reportingClients??0} reporting clients · ${(100*(atlas.cachePressure??0)).toFixed(1)}% pressure</summary><table><thead><tr><th>Page</th><th>Touches</th><th>Clients</th><th>Transfer</th><th>Load</th></tr></thead><tbody>${atlasHeat.slice(0,40).map(row=>`<tr><td>${esc(row.key)}</td><td>${row.touches}</td><td>${row.clients}</td><td>${opsBytes(row.transferredBytes)}</td><td>${Number(row.loadMs??0).toFixed(1)} ms</td></tr>`).join('')||'<tr><td colspan="5">Waiting for consented enhanced-client telemetry.</td></tr>'}</tbody></table></details><details><summary>World activity heatmap · ${worldHeat.length} active cells</summary><table><thead><tr><th>Map / cell</th><th>Players</th><th>AI</th></tr></thead><tbody>${worldHeat.slice(0,60).map(row=>`<tr><td>${row.map} · ${row.x},${row.y}</td><td>${row.players}</td><td>${row.ai}</td></tr>`).join('')||'<tr><td colspan="3">No active cells.</td></tr>'}</tbody></table></details><details><summary>Hottest guarded script callbacks</summary><pre>${esc(JSON.stringify(insights.scripts??[],null,2))}</pre></details>`;
-  const saveDb=overview.storage.saves?.database??overview.storage.database??{};document.getElementById('ops-storage').innerHTML=`<div class="stats"><div><b>${opsBytes((saveDb.databaseBytes??0)+(saveDb.walBytes??0))}</b><span>SQLite + WAL</span></div><div><b>${overview.storage.saves?.lastMs??'—'} ms</b><span>last commit</span></div><div><b>${overview.storage.saves?.mutationJournal?.pending??0}</b><span>dirty rows</span></div><div><b>${saveDb.entities??0}</b><span>entities</span></div></div><details><summary>SQLite WAL and save queue</summary><pre>${esc(JSON.stringify(overview.storage,null,2))}</pre></details>`;
-  document.getElementById('ops-alerts').innerHTML=`<p class="${alerts.ok?'muted':'error'}">${alerts.ok?'No active alerts.':alerts.active.length+' active alert(s)'}</p><div class="toolbar">${Object.entries(alerts.thresholds).map(([k,v])=>`<label>${esc(k)} <input data-alert-key="${esc(k)}" type="number" value="${v}"></label>`).join('')}</div><div class="toolbar"><label><input id="ops-alert-webhook-enabled" type="checkbox" ${alerts.notifications?.enabled?'checked':''}> webhook enabled</label><input id="ops-alert-webhook" style="min-width:360px" placeholder="https://monitor.example/hooks/…" value="${esc(alerts.notifications?.webhookUrl??'')}"><label>Cooldown ms <input id="ops-alert-cooldown" type="number" min="10000" max="86400000" value="${alerts.notifications?.cooldownMs??300000}"></label><button onclick="opsSaveAlerts()">Save alert policy</button></div>${alerts.active.map(a=>`<a href="${a.href}">${esc(a.key)} ${a.value} > ${a.threshold}</a>`).join('<br>')}<p class="muted">Deliveries: ${alerts.delivery?.sent??0} · suppressed by cooldown: ${alerts.delivery?.suppressed??0}${alerts.delivery?.lastError?` · last error: ${esc(alerts.delivery.lastError)}`:''}</p>`;
-  document.getElementById('ops-budgets').innerHTML=`<h3>Budgets ${budgets.ok?'✓':'⚠'} · SLO ${esc(budgets.serviceLevels?.status??'warming')} · revision ${budgets.revision??1}</h3><table><thead><tr><th>Metric</th><th>Target</th><th>Critical</th><th>Objective</th><th>Window ms</th><th>p95 / p99</th><th>Burn</th></tr></thead><tbody>${Object.entries(budgets.policies??{}).map(([name,p])=>{const live=budgets.serviceLevels?.metrics?.[name]??{};return `<tr><td>${esc(name)}</td><td><input aria-label="${esc(name)} target" data-slo-name="${esc(name)}" data-slo-field="target" type="number" min="0.01" step="0.01" value="${p.target}"></td><td><input aria-label="${esc(name)} critical" data-slo-name="${esc(name)}" data-slo-field="critical" type="number" min="0.01" step="0.01" value="${p.critical}"></td><td><input aria-label="${esc(name)} objective" data-slo-name="${esc(name)}" data-slo-field="objective" type="number" min="0.5" max="0.99999" step="0.0001" value="${p.objective}"></td><td><input aria-label="${esc(name)} window milliseconds" data-slo-name="${esc(name)}" data-slo-field="windowMs" type="number" min="1000" max="900000" step="1000" value="${p.windowMs}"></td><td>${live.p95??0} / ${live.p99??0} ${esc(p.unit??'')}</td><td>${live.burnRate??0}× · ${esc(live.status??'warming')}</td></tr>`}).join('')}</tbody></table><div class="toolbar"><label>Map chunk ms <input id="ops-budget-map" type="number" min="10" max="10000" value="${budgets.budgets.mapChunkMs}"></label><label>DOM table rows <input id="ops-budget-table" type="number" min="50" max="100000" value="${budgets.budgets.tableRows}"></label><button onclick="opsSaveBudgets()">Save performance policy</button></div><details ${budgets.ok?'':'open'}><summary>${budgets.violations.length} active violation(s)</summary><pre>${esc(JSON.stringify({violations:budgets.violations,api:budgets.api,client:budgets.client},null,2))}</pre></details>`;
-  const engineBudgets=budgets.engine??{};document.getElementById('ops-budgets').insertAdjacentHTML('beforeend',`<h4>Live engine limits</h4><div class="toolbar">${Object.entries(engineBudgets).map(([name,value])=>`<label>${esc(name)} <input data-engine-budget="${esc(name)}" type="number" min="${value<1?'0.01':'1'}" step="${value<1?'0.01':'1'}" value="${value}"></label>`).join('')}<button onclick="opsSaveBudgets()">Apply engine limits</button></div>`);
-  document.getElementById('ops-health').innerHTML=`<table><thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead><tbody>${health.checks.map(c=>`<tr><td>${esc(c.name)}</td><td>${c.ok?'✓':'✗'}</td><td>${esc(c.detail??c.error??(c.bytes?opsBytes(c.bytes):''))}</td></tr>`).join('')}</tbody></table>`;
-  document.getElementById('ops-backups').innerHTML=`<div class="toolbar"><button class="primary" onclick="opsCreateBackup()">Create verified SQLite backup</button><select id="ops-backup-file" aria-label="Save or backup file">${backups.files.map(f=>`<option value="${esc(f.name)}">${esc(f.name)} · ${opsBytes(f.bytes)}</option>`).join('')}</select><button onclick="opsVerifyBackup()">Verify</button><button onclick="opsRehearseBackup()">Rehearse restore in isolation</button><button class="danger" onclick="opsRestoreBackup()">Restore auxiliary JSON</button></div><div id="ops-backup-result" role="status"></div>`;
-  document.getElementById('ops-migrations').innerHTML=migrations.error?`<p class="muted">${esc(migrations.error)}</p>`:`<p>${esc(migrations.file)} · v${migrations.from} → v${migrations.target} · ${migrations.steps.length} step(s)</p><pre>${esc(JSON.stringify(migrations,null,2))}</pre><button ${!migrations.steps.length?'disabled':''} onclick="opsApplyMigration('${esc(migrations.file)}')">Apply migration</button>`;
-  document.getElementById('ops-flags').innerHTML=`<p>Revision ${flags.revision}</p><table><thead><tr><th>Flag</th><th>Enabled</th><th>Rollout</th><th>NodeUO only</th></tr></thead><tbody>${Object.entries(flags.flags??{}).map(([name,f])=>`<tr><td>${esc(name)}</td><td>${f.enabled?'yes':'no'}</td><td>${f.percent}% · ${f.accounts?.length??0} accounts</td><td>${f.nodeUOOnly?'yes':'no'}</td></tr>`).join('')||'<tr><td colspan="4">No custom flags.</td></tr>'}</tbody></table><div class="toolbar"><input id="ops-flag-name" placeholder="feature.name"><input id="ops-flag-percent" aria-label="Feature rollout percentage" type="number" value="100" min="0" max="100"><label><input id="ops-flag-enabled" type="checkbox" checked> enabled</label><label><input id="ops-flag-nodeuo" type="checkbox" checked> NodeUO extension only</label><button onclick="opsSaveFlag()">Save rollout</button></div>`;
-  document.getElementById('ops-tests').innerHTML=`<div class="toolbar"><select id="ops-test-suite" aria-label="Approved test suite">${tests.suites.map(s=>`<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('')}</select><button onclick="opsStartTest()">Run suite</button></div><table><thead><tr><th>Suite</th><th>Status</th><th>Duration</th><th></th></tr></thead><tbody>${tests.jobs.map(j=>`<tr><td>${esc(j.label)}</td><td>${esc(j.status)}</td><td>${j.durationMs??'—'} ms</td><td><button onclick="opsShowTest('${esc(j.id)}')">report</button></td></tr>`).join('')}</tbody></table>`;
-  document.getElementById('ops-audit').innerHTML=`<table><thead><tr><th>Time</th><th>Kind</th><th>Actor</th><th>Target</th><th>Detail</th><th></th></tr></thead><tbody>${audit.entries.map(e=>{const undoId=String(e.detail??'').match(/"undoId":"(undo-[^"]+)"/)?.[1];return `<tr><td>${new Date(e.at).toLocaleTimeString()}</td><td>${esc(e.kind)}</td><td>${esc(e.actor??'—')}</td><td>${esc(e.target??'—')}</td><td>${esc(e.detail??'')}</td><td>${undoId?`<button onclick="opsUndo('${esc(undoId)}')">Undo</button>`:''}</td></tr>`}).join('')}</tbody></table>`;
-  await opsNodeUORefresh();await opsVerificationRefresh();
+function showOpsStatus(panel) {
+  if (!panel.isConnected || panel.hidden) return;
+  document.getElementById('ops-refresh').disabled = !!panel.dataset.loading;
+  const status = document.getElementById('ops-status');
+  status.textContent = panel.dataset.loading ? 'Loading…' : panel.dataset.error || panel.dataset.updated;
+  status.classList.toggle('admin-inline-error', !!panel.dataset.error);
 }
-async function opsVerificationRefresh(){const host=document.getElementById('ops-verification');if(!host)return;const [state,invariants,dependencies,ledger,causality]=await Promise.all([api('GET','/api/operations/state-verification'),api('GET','/api/operations/invariants-v2'),api('GET','/api/content/dependencies'),api('GET','/api/operations/economy-ledger?limit=20'),api('GET','/api/operations/causality?limit=20')]);host.innerHTML=`<div class="stats"><div><b>${state.checkpoints?.length??0}</b><span>checkpoints</span></div><div><b>${invariants.ok?'✓':'⚠'}</b><span>${invariants.issues?.length??0} invariant issues</span></div><div><b>${dependencies.counts?.nodes??0}</b><span>content nodes</span></div><div><b>${dependencies.counts?.links??0}</b><span>dependencies</span></div><div><b>${ledger.recordsInMemory??0}</b><span>ledger records</span></div><div><b>${ledger.verification?.ok?'✓':'⚠'}</b><span>ledger chain</span></div></div><div class="toolbar"><button onclick="opsVerificationCheckpoint()">Create world checkpoint</button><button onclick="opsDependencyRebuild()">Rebuild dependency graph</button><button onclick="opsLedgerVerify()">Reconcile & verify economy</button></div><details ${invariants.ok?'':'open'}><summary>World invariants and fingerprints</summary><pre>${esc(JSON.stringify({invariants,checkpoints:state.checkpoints},null,2))}</pre></details><details><summary>Content graph</summary><pre>${esc(JSON.stringify(dependencies,null,2))}</pre></details><details><summary>Economy anomalies and recent receipts</summary><pre>${esc(JSON.stringify({summary:{...ledger,receipts:undefined},receipts:ledger.receipts},null,2))}</pre></details><details><summary>Recent causal request traces</summary><pre>${esc(JSON.stringify(causality.traces??[],null,2))}</pre></details>`}
+async function opsRefresh(key) {
+  const panel = document.querySelector(key ? '[data-ops-panel="' + key + '"]' : '[data-ops-panel]:not([hidden])');
+  if (!panel || panel.dataset.loading) return;
+  if (!key && panel.dataset.edited && !confirm('Refresh this section and discard changes to its fields?')) return;
+  panel.dataset.loading = 'true';
+  delete panel.dataset.error;
+  panel.inert = true;
+  showOpsStatus(panel);
+  try {
+    await opsLoadSection(panel.dataset.opsPanel);
+    delete panel.dataset.edited;
+    panel.dataset.updated = 'Updated ' + timeFormat.format(Date.now());
+  } catch (error) {
+    if (error.name !== 'AbortError') panel.dataset.error = 'Could not load section. ' + error.message;
+  } finally {
+    delete panel.dataset.loading;
+    panel.inert = false;
+    showOpsStatus(panel);
+  }
+}
+function opsBytes(n){if(n<1024)return n+' B';if(n<1048576)return(n/1024).toFixed(1)+' KiB';return(n/1048576).toFixed(1)+' MiB';}
+async function opsLoadSection(key) {
+  const get = path => AdminCore.requestBroker.request('GET', '/api/' + path, null,
+    { signal: AdminCore.viewSignal(), cacheTtlMs: 0 });
+  if (key === 'runtime') {
+    const [overview, replay] = await Promise.all([get('operations/overview'), get('operations/replay?limit=20')]);
+    const rt=overview.runtime,mem=rt.memory??{};document.getElementById('ops-runtime').innerHTML=`<div class="stats"><div><b>${rt.eventLoop.currentLagMs} ms</b><span>event loop</span></div><div><b>${rt.eventLoop.p95LagMs} ms</b><span>p95 lag</span></div><div><b>${opsBytes(mem.rss??0)}</b><span>RSS</span></div><div><b>${opsBytes(mem.heapUsed??0)}</b><span>heap</span></div><div><b>${rt.scheduler?.activeJobs??0}</b><span>scheduled jobs</span></div></div><table><thead><tr><th>Tick</th><th>Calls</th><th>Avg</th><th>Max</th><th>Slow</th></tr></thead><tbody>${rt.ticks.slice(0,30).map(t=>`<tr><td>${esc(t.name)}</td><td>${t.calls}</td><td>${t.averageMs} ms</td><td>${t.maxMs} ms</td><td>${t.slow}</td></tr>`).join('')}</tbody></table><details><summary>Deadline scheduler / queues / active resources</summary><pre>${esc(JSON.stringify({scheduler:rt.scheduler,queues:rt.queues,activeResources:rt.activeResources},null,2))}</pre></details>`;
+    const profiler=rt.profiler??{},elu=profiler.eventLoopUtilizationPercent??{},gc=profiler.gcPauseMs??{},admission=rt.admission??{};document.getElementById('ops-profiler').innerHTML=`<div class="stats"><div><b>${elu.p95??0}%</b><span>ELU p95</span></div><div><b>${gc.p99??0} ms</b><span>GC p99</span></div><div><b>${admission.active??0}</b><span>admitted</span></div><div><b>${Math.round((admission.pressure??0)*100)}%</b><span>pressure</span></div><div><b>${replay.entriesCount??0}</b><span>replay rows</span></div></div><div class="toolbar"><button data-min-rank="3" onclick="opsCpuProfile()">Capture 1s CPU profile</button><label><input id="ops-replay-enabled" type="checkbox" ${replay.enabled?'checked':''}> replay enabled</label><label><input id="ops-replay-payloads" type="checkbox" ${replay.capturePayloads?'checked':''}> capture non-sensitive payloads</label><button data-min-rank="3" onclick="opsReplayConfigure()">Apply replay mode</button><button onclick="opsReplayExport()">Export replay</button><button class="danger" data-min-rank="3" onclick="opsReplayClear()">Clear replay</button></div><details><summary>Tail latency / hottest systems / admission</summary><pre>${esc(JSON.stringify({profiler,admission,replay:{...replay,entries:undefined}},null,2))}</pre></details>`;
+    const scriptProfile=overview.scripts.profile??{};document.getElementById('ops-scripts').innerHTML=`<div class="stats"><div><b>${overview.scripts.loaded}</b><span>loaded</span></div><div><b>${scriptProfile.totalMs??0} ms</b><span>last load</span></div><div><b>${scriptProfile.failed??0}</b><span>failed</span></div><div><b>${overview.scripts.collisions}</b><span>collisions</span></div></div><details><summary>Load phases / slowest / errors</summary><pre>${esc(JSON.stringify({profile:scriptProfile,reloads:overview.scripts.reloadHistory},null,2))}</pre></details>`;
+    document.getElementById('ops-ai').innerHTML=`<h3>AI/pathfinding budget</h3><table><thead><tr><th>Tick</th><th>Avg</th><th>Max</th><th>Total</th></tr></thead><tbody>${overview.ai.expensive.map(t=>`<tr><td>${esc(t.name)}</td><td>${t.averageMs}</td><td>${t.maxMs}</td><td>${t.totalMs}</td></tr>`).join('')||'<tr><td colspan="4">No measured AI tick yet.</td></tr>'}</tbody></table><h3>Most expensive entities</h3><table><thead><tr><th>Serial</th><th>Name / behavior</th><th>Last tick</th><th>Status</th><th>Errors</th></tr></thead><tbody>${overview.ai.expensiveEntities.map(entity=>`<tr><td><button onclick="followLive('${esc(entity.serial)}')">${esc(entity.serial)}</button></td><td>${esc(entity.name)} · ${esc(entity.behavior)}</td><td>${entity.lastTickMs??0} ms</td><td>${esc(entity.status??'—')}</td><td>${esc(entity.lastError??'')}</td></tr>`).join('')||'<tr><td colspan="5">No AI entity samples yet.</td></tr>'}</tbody></table><details><summary>Scheduler budget</summary><pre>${esc(JSON.stringify(overview.ai.scheduler,null,2))}</pre></details>`;
+  } else if (key === 'network') {
+    const [net, compat, cmd, features] = await Promise.all([
+      get('operations/protocol'), get('operations/compatibility'), get('operations/commands'), get('operations/features'),
+    ]);
+    document.getElementById('ops-network').innerHTML=`<div class="stats"><div><b>${net.rxPackets}</b><span>RX packets</span></div><div><b>${opsBytes(net.rxBytes)}</b><span>RX bytes</span></div><div><b>${net.txPackets}</b><span>TX packets</span></div><div><b>${opsBytes(net.txBytes)}</b><span>TX bytes</span></div><div><b>${net.protocolErrors}</b><span>framing errors</span></div><div><b>${net.handlerErrors}</b><span>handler errors</span></div></div><p class="muted">Clients: ${compat.connected} · ${Object.entries(compat.byTransport).map(([k,v])=>`${esc(k)} ${v}`).join(' · ')||'none'} · classic fallback notices: ${compat.notices?.shown??0} shown / ${compat.notices?.suppressed??0} cooldown-suppressed</p><table><thead><tr><th>RX opcode</th><th>Packets</th><th>Bytes</th><th>Avg handler</th><th>Errors</th></tr></thead><tbody>${net.rxOpcodes.slice(0,20).map(o=>`<tr><td>0x${o.opcode.toString(16).padStart(2,'0')}</td><td>${o.packets}</td><td>${opsBytes(o.bytes)}</td><td>${o.averageHandlerMs} ms</td><td>${o.errors}</td></tr>`).join('')}</tbody></table><details><summary>Fallback notices by feature</summary><pre>${esc(JSON.stringify(compat.notices?.byFeature??{},null,2))}</pre></details>`;
+    document.getElementById('ops-commands').innerHTML=`<p class="muted">Unknown: ${cmd.unknownCount??0} · registration collisions: ${(cmd.collisions??[]).length}</p><table><thead><tr><th>Command</th><th>Calls</th><th>Denied</th><th>Errors</th><th>Avg/max</th></tr></thead><tbody>${(cmd.commands??[]).slice(0,100).map(c=>`<tr><td>[${esc(c.name)}</td><td>${c.calls}</td><td>${c.denied}</td><td>${c.errors}</td><td>${c.averageMs}/${c.maxMs.toFixed?.(2)??c.maxMs} ms</td></tr>`).join('')}</tbody></table>`;
+    document.getElementById('ops-features').innerHTML=`<p><b>${esc(features.protocol)}</b></p><p class="muted">Manifest ${esc(features.manifest?.fingerprint??'-')} · schema ${features.manifest?.version??'-'} · ${(features.features??[]).length} independently versioned features · no global capability mask</p><div class="row">${(features.features??[]).map(f=>`<span class="pill ${f.enabled?'online':''}" title="v${f.minimum}–${f.maximum} · ${esc(f.channel)} · ${esc(f.lifecycle?.status??'stable')}${f.dependencies?.length?` · requires ${esc(f.dependencies.join(', '))}`:''}">${esc(f.id)}</span>`).join('')}</div><details><summary>Feature profiles, lifecycle and schemas</summary><pre>${esc(JSON.stringify({profiles:features.profiles,features:(features.features??[]).map(({id,dependencies,schema,lifecycle})=>({id,dependencies,schema,lifecycle}))},null,2))}</pre></details><pre>${esc(JSON.stringify({transport:features.transportSeparation,server:features.server},null,2))}</pre>`;
+  } else if (key === 'checks') {
+    const [health] = await Promise.all([get('operations/health'), opsVerificationRefresh()]);
+    document.getElementById('ops-health').innerHTML=`<table><thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead><tbody>${health.checks.map(c=>`<tr><td>${esc(c.name)}</td><td>${c.ok?'✓':'✗'}</td><td>${esc(c.detail??c.error??(c.bytes?opsBytes(c.bytes):''))}</td></tr>`).join('')}</tbody></table>`;
+  } else if (key === 'insights') {
+    const insights = await get('operations/insights');
+    const cap=insights.capacity??{},atlas=insights.atlas??{},worldHeat=insights.world?.heatmap??[],atlasHeat=atlas.heatmap??[];document.getElementById('ops-intelligence').innerHTML=`<div class="stats"><div><b>${esc(insights.machine?.id??'—')}</b><span>machine profile</span></div><div><b>${Math.round((cap.cpuHeadroom??0)*100)}%</b><span>CPU headroom</span></div><div><b>${cap.memoryHeadroomMB??0} MiB</b><span>memory headroom</span></div><div><b>${cap.estimatedAdditionalEntities??0}</b><span>estimated entities</span></div><div><b>${esc(cap.confidence??'warming-up')}</b><span>${cap.samples??0} samples</span></div></div><div class="toolbar"><button onclick="opsEvidenceBundle()">Export evidence bundle</button></div><h3>Recommendations</h3>${(insights.recommendations??[]).map(row=>`<div class="card"><b>${esc(row.title)}</b> <span class="pill">${esc(row.severity)}</span><p>${esc(row.evidence)}</p>${row.draft?`<button data-min-rank="3" onclick="opsRecommendationDraft('${esc(row.id)}')">Open reviewable draft</button>`:''}</div>`).join('')}<details><summary>Atlas page heatmap · ${atlas.reportingClients??0} reporting clients · ${(100*(atlas.cachePressure??0)).toFixed(1)}% pressure</summary><table><thead><tr><th>Page</th><th>Touches</th><th>Clients</th><th>Transfer</th><th>Load</th></tr></thead><tbody>${atlasHeat.slice(0,40).map(row=>`<tr><td>${esc(row.key)}</td><td>${row.touches}</td><td>${row.clients}</td><td>${opsBytes(row.transferredBytes)}</td><td>${Number(row.loadMs??0).toFixed(1)} ms</td></tr>`).join('')||'<tr><td colspan="5">Waiting for consented enhanced-client telemetry.</td></tr>'}</tbody></table></details><details><summary>World activity heatmap · ${worldHeat.length} active cells</summary><table><thead><tr><th>Map / cell</th><th>Players</th><th>AI</th></tr></thead><tbody>${worldHeat.slice(0,60).map(row=>`<tr><td>${row.map} · ${row.x},${row.y}</td><td>${row.players}</td><td>${row.ai}</td></tr>`).join('')||'<tr><td colspan="3">No active cells.</td></tr>'}</tbody></table></details><details><summary>Hottest guarded script callbacks</summary><pre>${esc(JSON.stringify(insights.scripts??[],null,2))}</pre></details>`;
+  } else if (key === 'storage') {
+    const [overview, backups, migrations] = await Promise.all([
+      get('operations/overview'), get('backups'),
+      get('migrations/plan').catch(error => { if (error.name === 'AbortError') throw error; return { error: error.message }; }),
+    ]);
+    const saveDb=overview.storage.saves?.database??overview.storage.database??{};document.getElementById('ops-storage').innerHTML=`<div class="stats"><div><b>${opsBytes((saveDb.databaseBytes??0)+(saveDb.walBytes??0))}</b><span>SQLite + WAL</span></div><div><b>${overview.storage.saves?.lastMs??'—'} ms</b><span>last commit</span></div><div><b>${overview.storage.saves?.mutationJournal?.pending??0}</b><span>dirty rows</span></div><div><b>${saveDb.entities??0}</b><span>entities</span></div></div><details><summary>SQLite WAL and save queue</summary><pre>${esc(JSON.stringify(overview.storage,null,2))}</pre></details>`;
+    document.getElementById('ops-backups').innerHTML=`<div class="toolbar"><button class="primary" data-min-rank="3" onclick="opsCreateBackup()">Create verified SQLite backup</button><select id="ops-backup-file" aria-label="Save or backup file">${backups.files.map(f=>`<option value="${esc(f.name)}">${esc(f.name)} · ${opsBytes(f.bytes)}</option>`).join('')}</select><button data-min-rank="3" onclick="opsVerifyBackup()">Verify</button><button data-min-rank="3" onclick="opsRehearseBackup()">Rehearse restore in isolation</button><button class="danger" data-min-rank="4" onclick="opsRestoreBackup()">Restore auxiliary JSON</button></div><div id="ops-backup-result" role="status"></div>`;
+    document.getElementById('ops-migrations').innerHTML=migrations.error?`<p class="muted">${esc(migrations.error)}</p>`:`<p>${esc(migrations.file)} · v${migrations.from} → v${migrations.target} · ${migrations.steps.length} step(s)</p><pre>${esc(JSON.stringify(migrations,null,2))}</pre><button ${!migrations.steps.length?'disabled':''} data-min-rank="4" onclick="opsApplyMigration('${esc(migrations.file)}')">Apply migration</button>`;
+  } else if (key === 'alerts') {
+    const [alerts, budgets] = await Promise.all([get('operations/alerts'), get('operations/budgets')]);
+    document.getElementById('ops-alerts').innerHTML=`<p class="${alerts.ok?'muted':'error'}">${alerts.ok?'No active alerts.':alerts.active.length+' active alert(s)'}</p><div class="toolbar">${Object.entries(alerts.thresholds).map(([k,v])=>`<label>${esc(k)} <input data-alert-key="${esc(k)}" type="number" value="${v}"></label>`).join('')}</div><div class="toolbar"><label><input id="ops-alert-webhook-enabled" type="checkbox" ${alerts.notifications?.enabled?'checked':''}> webhook enabled</label><input id="ops-alert-webhook" style="min-width:360px" placeholder="https://monitor.example/hooks/…" value="${esc(alerts.notifications?.webhookUrl??'')}"><label>Cooldown ms <input id="ops-alert-cooldown" type="number" min="10000" max="86400000" value="${alerts.notifications?.cooldownMs??300000}"></label><button data-min-rank="4" onclick="opsSaveAlerts()">Save alert policy</button></div>${alerts.active.map(a=>`<a href="${a.href}">${esc(a.key)} ${a.value} > ${a.threshold}</a>`).join('<br>')}<p class="muted">Deliveries: ${alerts.delivery?.sent??0} · suppressed by cooldown: ${alerts.delivery?.suppressed??0}${alerts.delivery?.lastError?` · last error: ${esc(alerts.delivery.lastError)}`:''}</p>`;
+    document.getElementById('ops-budgets').innerHTML=`<h3>Budgets ${budgets.ok?'✓':'⚠'} · SLO ${esc(budgets.serviceLevels?.status??'warming')} · revision ${budgets.revision??1}</h3><table><thead><tr><th>Metric</th><th>Target</th><th>Critical</th><th>Objective</th><th>Window ms</th><th>p95 / p99</th><th>Burn</th></tr></thead><tbody>${Object.entries(budgets.policies??{}).map(([name,p])=>{const live=budgets.serviceLevels?.metrics?.[name]??{};return `<tr><td>${esc(name)}</td><td><input aria-label="${esc(name)} target" data-slo-name="${esc(name)}" data-slo-field="target" type="number" min="0.01" step="0.01" value="${p.target}"></td><td><input aria-label="${esc(name)} critical" data-slo-name="${esc(name)}" data-slo-field="critical" type="number" min="0.01" step="0.01" value="${p.critical}"></td><td><input aria-label="${esc(name)} objective" data-slo-name="${esc(name)}" data-slo-field="objective" type="number" min="0.5" max="0.99999" step="0.0001" value="${p.objective}"></td><td><input aria-label="${esc(name)} window milliseconds" data-slo-name="${esc(name)}" data-slo-field="windowMs" type="number" min="1000" max="900000" step="1000" value="${p.windowMs}"></td><td>${live.p95??0} / ${live.p99??0} ${esc(p.unit??'')}</td><td>${live.burnRate??0}× · ${esc(live.status??'warming')}</td></tr>`}).join('')}</tbody></table><div class="toolbar"><label>Map chunk ms <input id="ops-budget-map" type="number" min="10" max="10000" value="${budgets.budgets.mapChunkMs}"></label><label>DOM table rows <input id="ops-budget-table" type="number" min="50" max="100000" value="${budgets.budgets.tableRows}"></label><button data-min-rank="4" onclick="opsSaveBudgets()">Save performance policy</button></div><details ${budgets.ok?'':'open'}><summary>${budgets.violations.length} active violation(s)</summary><pre>${esc(JSON.stringify({violations:budgets.violations,api:budgets.api,client:budgets.client},null,2))}</pre></details>`;
+    const engineBudgets=budgets.engine??{};document.getElementById('ops-budgets').insertAdjacentHTML('beforeend',`<h4>Live engine limits</h4><div class="toolbar">${Object.entries(engineBudgets).map(([name,value])=>`<label>${esc(name)} <input data-engine-budget="${esc(name)}" type="number" min="${value<1?'0.01':'1'}" step="${value<1?'0.01':'1'}" value="${value}"></label>`).join('')}<button data-min-rank="4" onclick="opsSaveBudgets()">Apply engine limits</button></div>`);
+  } else if (key === 'delivery') {
+    const [flags] = await Promise.all([get('feature-flags'), opsNodeUORefresh()]);
+    document.getElementById('ops-flags').innerHTML=`<p>Revision ${flags.revision}</p><table><thead><tr><th>Flag</th><th>Enabled</th><th>Rollout</th><th>NodeUO only</th></tr></thead><tbody>${Object.entries(flags.flags??{}).map(([name,f])=>`<tr><td>${esc(name)}</td><td>${f.enabled?'yes':'no'}</td><td>${f.percent}% · ${f.accounts?.length??0} accounts</td><td>${f.nodeUOOnly?'yes':'no'}</td></tr>`).join('')||'<tr><td colspan="4">No custom flags.</td></tr>'}</tbody></table><div class="toolbar"><input id="ops-flag-name" placeholder="feature.name"><input id="ops-flag-percent" aria-label="Feature rollout percentage" type="number" value="100" min="0" max="100"><label><input id="ops-flag-enabled" type="checkbox" checked> enabled</label><label><input id="ops-flag-nodeuo" type="checkbox" checked> NodeUO extension only</label><button data-min-rank="4" onclick="opsSaveFlag()">Save rollout</button></div>`;
+  } else if (key === 'settings') {
+    await opsLoadNodeUOSettings();
+    document.querySelector('#ops-panel-settings button').disabled = false;
+  } else if (key === 'tests') {
+    const tests = await get('test-jobs');
+    document.getElementById('ops-tests').innerHTML=`<div class="toolbar"><select id="ops-test-suite" aria-label="Approved test suite">${tests.suites.map(s=>`<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('')}</select><button data-min-rank="3" onclick="opsStartTest()">Run suite</button></div><table><thead><tr><th>Suite</th><th>Status</th><th>Duration</th><th></th></tr></thead><tbody>${tests.jobs.map(j=>`<tr><td>${esc(j.label)}</td><td>${esc(j.status)}</td><td>${j.durationMs??'—'} ms</td><td><button onclick="opsShowTest('${esc(j.id)}')">report</button></td></tr>`).join('')}</tbody></table>`;
+  } else if (key === 'audit') {
+    const filter = document.getElementById('ops-audit-filter').value;
+    const audit = await get('operations/audit?limit=100&q=' + encodeURIComponent(filter));
+    document.getElementById('ops-audit').innerHTML=`<table><thead><tr><th>Time</th><th>Kind</th><th>Actor</th><th>Target</th><th>Detail</th><th></th></tr></thead><tbody>${audit.entries.map(e=>{const undoId=String(e.detail??'').match(/"undoId":"(undo-[^"]+)"/)?.[1];return `<tr><td>${new Date(e.at).toLocaleTimeString()}</td><td>${esc(e.kind)}</td><td>${esc(e.actor??'—')}</td><td>${esc(e.target??'—')}</td><td>${esc(e.detail??'')}</td><td>${undoId?`<button data-min-rank="3" onclick="opsUndo('${esc(undoId)}')">Undo</button>`:''}</td></tr>`}).join('')}</tbody></table>`;
+  }
+}
+async function opsVerificationRefresh(){const host=document.getElementById('ops-verification');if(!host)return;const [state,invariants,dependencies,ledger,causality]=await Promise.all([api('GET','/api/operations/state-verification'),api('GET','/api/operations/invariants-v2'),api('GET','/api/content/dependencies'),api('GET','/api/operations/economy-ledger?limit=20'),api('GET','/api/operations/causality?limit=20')]);host.innerHTML=`<div class="stats"><div><b>${state.checkpoints?.length??0}</b><span>checkpoints</span></div><div><b>${invariants.ok?'✓':'⚠'}</b><span>${invariants.issues?.length??0} invariant issues</span></div><div><b>${dependencies.counts?.nodes??0}</b><span>content nodes</span></div><div><b>${dependencies.counts?.links??0}</b><span>dependencies</span></div><div><b>${ledger.recordsInMemory??0}</b><span>ledger records</span></div><div><b>${ledger.verification?.ok?'✓':'⚠'}</b><span>ledger chain</span></div></div><div class="toolbar"><button data-min-rank="3" onclick="opsVerificationCheckpoint()">Create world checkpoint</button><button data-min-rank="3" onclick="opsDependencyRebuild()">Rebuild dependency graph</button><button data-min-rank="3" onclick="opsLedgerVerify()">Reconcile & verify economy</button></div><details ${invariants.ok?'':'open'}><summary>World invariants and fingerprints</summary><pre>${esc(JSON.stringify({invariants,checkpoints:state.checkpoints},null,2))}</pre></details><details><summary>Content graph</summary><pre>${esc(JSON.stringify(dependencies,null,2))}</pre></details><details><summary>Economy anomalies and recent receipts</summary><pre>${esc(JSON.stringify({summary:{...ledger,receipts:undefined},receipts:ledger.receipts},null,2))}</pre></details><details><summary>Recent causal request traces</summary><pre>${esc(JSON.stringify(causality.traces??[],null,2))}</pre></details>`}
 async function opsVerificationCheckpoint(){const r=await api('POST','/api/operations/state-verification/checkpoint',{label:`admin-${Date.now()}`});flashToast(r.ok?'World checkpoint created':r.error??'Checkpoint failed');await opsVerificationRefresh()}
 async function opsDependencyRebuild(){const r=await api('POST','/api/content/dependencies/rebuild',{});flashToast(r.ok?'Dependency graph rebuilt':r.error??'Rebuild failed');await opsVerificationRefresh()}
 async function opsLedgerVerify(){const reconciliation=await api('POST','/api/operations/economy-ledger/reconcile',{}),verification=await api('POST','/api/operations/economy-ledger/verify',{});flashToast(reconciliation.ok&&verification.ok?'Economy reconciled and hash chain verified':verification.error??reconciliation.error??'Economy verification failed');await opsVerificationRefresh()}
 function opsScriptArg(file){return encodeURIComponent(file).replaceAll("'",'%27')}
 async function opsNodeUORefresh(){const host=document.getElementById('ops-nodeuo-delivery');if(!host)return;const [costs,sessions,rollouts,releases,scripts,rbac,traces]=await Promise.all([api('GET','/api/operations/protocol-costs'),api('GET','/api/nodeuo/sessions'),api('GET','/api/nodeuo/rollouts'),api('GET','/api/nodeuo/releases'),api('GET','/api/operations/scripts'),api('GET','/api/operations/rbac'),api('GET','/api/nodeuo/traces?limit=100')]);const owners=(scripts.owners??[]).map(owner=>{const callbacks=owner.resources?.callbacks??[];return{file:owner.file,paused:!!owner.resources?.paused,reason:owner.resources?.pausedReason??'',calls:callbacks.reduce((n,row)=>n+(row.calls??0),0),skipped:callbacks.reduce((n,row)=>n+(row.skipped??0),0),errors:callbacks.reduce((n,row)=>n+(row.errors??0),0),totalMs:callbacks.reduce((n,row)=>n+(row.totalMs??0),0),maxMs:callbacks.reduce((n,row)=>Math.max(n,row.maxMs??0),0)}}).sort((a,b)=>b.totalMs-a.totalMs||b.maxMs-a.maxMs).slice(0,30);const staged=Object.values(releases.staged??{});host.innerHTML=`<div class="stats"><div><b>${costs.totals?.messages??0}</b><span>v2 messages</span></div><div><b>${opsBytes(costs.totals?.bytes??0)}</b><span>v2 traffic</span></div><div><b>${costs.totals?.cpuMs?.toFixed?.(1)??0} ms</b><span>measured cost</span></div><div><b>${sessions.sessions?.length??0}</b><span>sessions</span></div><div><b>${costs.traffic?.activePeers??0}</b><span>fair-share peers</span></div></div>
   <h3>Feature cost and health</h3><table><thead><tr><th>Feature</th><th>Messages</th><th>Bytes</th><th>Avg / max</th><th>Errors</th><th>Deferred / dropped</th></tr></thead><tbody>${(costs.features??[]).slice(0,30).map(row=>`<tr><td>${esc(row.feature)}</td><td>${row.inbound+row.outbound}</td><td>${opsBytes(row.bytesIn+row.bytesOut)}</td><td>${row.avgMs} / ${row.maxMs} ms</td><td>${row.errors}</td><td>${row.deferred} / ${row.dropped}</td></tr>`).join('')||'<tr><td colspan="6">No negotiated feature traffic yet.</td></tr>'}</tbody></table><details><summary>Time buckets, recommendations and global governor</summary><pre>${esc(JSON.stringify({history:costs.history,recommendations:costs.recommendations,globalTraffic:costs.traffic},null,2))}</pre></details>
-  <h3>Safe feature rollout · revision ${rollouts.revision??'—'}</h3><textarea id="ops-rollout-rules" aria-label="NodeUO rollout rules" rows="10">${esc(JSON.stringify(rollouts.draft??rollouts.active??{},null,2))}</textarea><div class="toolbar"><button onclick="opsRolloutValidate()">Validate</button><button onclick="opsRolloutDraft()">Save draft</button><button class="primary" onclick="opsRolloutPublish(${Number(rollouts.revision)||0})">Publish draft</button><button class="danger" onclick="opsRolloutRollback(${Number(rollouts.revision)||0})">Rollback</button><input id="ops-kill-feature" placeholder="feature.id"><input id="ops-kill-minutes" aria-label="Kill switch minutes" type="number" min="0" max="10080" value="15"><button class="danger" onclick="opsFeatureKill(true)">Kill</button><button onclick="opsFeatureKill(false)">Revive</button><span id="ops-rollout-status" class="muted"></span></div><details><summary>Health and active kill switches</summary><pre>${esc(JSON.stringify({health:rollouts.health,killSwitches:rollouts.killSwitches,history:rollouts.history},null,2))}</pre></details>
-  <h3>Content release · revision ${releases.revision??'—'}</h3><div class="toolbar"><input id="ops-release-label" placeholder="release label"><input id="ops-release-files" style="min-width:320px" placeholder="mobiles-atlas-index.json, patches.json"><button onclick="opsReleaseStage()">Hash and stage</button><select id="ops-release-id" aria-label="Staged content release">${staged.map(row=>`<option value="${esc(row.id)}">${esc(row.label||row.id)} · ${(row.files??[]).length} files</option>`).join('')}</select><button ${staged.length?'':'disabled'} onclick="opsReleasePreflight()">Preflight</button><button ${staged.length&&releases.active?'':'disabled'} onclick="opsReleaseCompare('${esc(releases.active?.id??'') }')">Compare with active</button><button class="primary" ${staged.length?'':'disabled'} onclick="opsReleaseActivate(${Number(releases.revision)||0})">Activate</button><button class="danger" onclick="opsReleaseRollback(${Number(releases.revision)||0})">Rollback</button></div><div id="ops-release-analysis"></div><pre>${esc(JSON.stringify({active:releases.active,staged:staged.map(({id,label,fingerprint,files})=>({id,label,fingerprint,files:files?.length}))},null,2))}</pre>
-  <h3>Compatibility lab and access</h3><div class="toolbar"><select id="ops-compat-profile" aria-label="Compatibility profile"><option>enhanced</option><option>gameplay</option><option>minimal</option><option>editor</option><option>staff</option></select><button onclick="opsCompatibilityLab()">Dry-run negotiation</button><span>${esc(rbac.current?.account??'—')} · ${esc(rbac.current?.accessLevel??'—')}</span></div><div id="ops-compat-result"></div><details><summary>RBAC matrix and live sessions</summary><pre>${esc(JSON.stringify({roles:rbac.roles,protectedMutations:rbac.protectedMutations,sessions:sessions.sessions},null,2))}</pre></details>
-  <h3>Script callback profiler and circuit control</h3><table><thead><tr><th>Owner</th><th>Calls / skipped</th><th>Total / max</th><th>Errors</th><th>State</th><th>Control</th></tr></thead><tbody>${owners.map(row=>{const arg=opsScriptArg(row.file);return`<tr><td>${esc(row.file)}</td><td>${row.calls} / ${row.skipped}</td><td>${row.totalMs.toFixed(2)} / ${row.maxMs.toFixed(2)} ms</td><td>${row.errors}</td><td>${row.paused?'paused '+esc(row.reason):'active'}</td><td><button onclick="opsScriptControl('${arg}','dry-run')">Dry-run</button> <button onclick="opsScriptControl('${arg}','pause')">Pause</button> <button onclick="opsScriptControl('${arg}','resume')">Resume</button> <button class="danger" onclick="opsScriptControl('${arg}','quarantine')">Quarantine</button></td></tr>`}).join('')||'<tr><td colspan="6">No callback samples yet.</td></tr>'}</tbody></table><details><summary>Consent-gated protocol traces · ${traces.traces?.length??0}</summary><pre>${esc(JSON.stringify(traces.traces??[],null,2))}</pre></details>`}
+  <h3>Safe feature rollout · revision ${rollouts.revision??'—'}</h3><textarea id="ops-rollout-rules" aria-label="NodeUO rollout rules" rows="10">${esc(JSON.stringify(rollouts.draft??rollouts.active??{},null,2))}</textarea><div class="toolbar"><button data-min-rank="4" onclick="opsRolloutValidate()">Validate</button><button data-min-rank="4" onclick="opsRolloutDraft()">Save draft</button><button class="primary" data-min-rank="4" onclick="opsRolloutPublish(${Number(rollouts.revision)||0})">Publish draft</button><button class="danger" data-min-rank="4" onclick="opsRolloutRollback(${Number(rollouts.revision)||0})">Rollback</button><input id="ops-kill-feature" placeholder="feature.id"><input id="ops-kill-minutes" aria-label="Kill switch minutes" type="number" min="0" max="10080" value="15"><button class="danger" data-min-rank="4" onclick="opsFeatureKill(true)">Kill</button><button data-min-rank="4" onclick="opsFeatureKill(false)">Revive</button><span id="ops-rollout-status" class="muted"></span></div><details><summary>Health and active kill switches</summary><pre>${esc(JSON.stringify({health:rollouts.health,killSwitches:rollouts.killSwitches,history:rollouts.history},null,2))}</pre></details>
+  <h3>Content release · revision ${releases.revision??'—'}</h3><div class="toolbar"><input id="ops-release-label" placeholder="release label"><input id="ops-release-files" style="min-width:320px" placeholder="mobiles-atlas-index.json, patches.json"><button data-min-rank="4" onclick="opsReleaseStage()">Hash and stage</button><select id="ops-release-id" aria-label="Staged content release">${staged.map(row=>`<option value="${esc(row.id)}">${esc(row.label||row.id)} · ${(row.files??[]).length} files</option>`).join('')}</select><button ${staged.length?'':'disabled'} onclick="opsReleasePreflight()">Preflight</button><button ${staged.length&&releases.active?'':'disabled'} onclick="opsReleaseCompare('${esc(releases.active?.id??'') }')">Compare with active</button><button class="primary" ${staged.length?'':'disabled'} data-min-rank="4" onclick="opsReleaseActivate(${Number(releases.revision)||0})">Activate</button><button class="danger" data-min-rank="4" onclick="opsReleaseRollback(${Number(releases.revision)||0})">Rollback</button></div><div id="ops-release-analysis"></div><pre>${esc(JSON.stringify({active:releases.active,staged:staged.map(({id,label,fingerprint,files})=>({id,label,fingerprint,files:files?.length}))},null,2))}</pre>
+  <h3>Compatibility lab and access</h3><div class="toolbar"><select id="ops-compat-profile" aria-label="Compatibility profile"><option>enhanced</option><option>gameplay</option><option>minimal</option><option>editor</option><option>staff</option></select><button data-min-rank="3" onclick="opsCompatibilityLab()">Dry-run negotiation</button><span>${esc(rbac.current?.account??'—')} · ${esc(rbac.current?.accessLevel??'—')}</span></div><div id="ops-compat-result"></div><details><summary>RBAC matrix and live sessions</summary><pre>${esc(JSON.stringify({roles:rbac.roles,protectedMutations:rbac.protectedMutations,sessions:sessions.sessions},null,2))}</pre></details>
+  <h3>Script callback profiler and circuit control</h3><table><thead><tr><th>Owner</th><th>Calls / skipped</th><th>Total / max</th><th>Errors</th><th>State</th><th>Control</th></tr></thead><tbody>${owners.map(row=>{const arg=opsScriptArg(row.file);return`<tr><td>${esc(row.file)}</td><td>${row.calls} / ${row.skipped}</td><td>${row.totalMs.toFixed(2)} / ${row.maxMs.toFixed(2)} ms</td><td>${row.errors}</td><td>${row.paused?'paused '+esc(row.reason):'active'}</td><td><button data-min-rank="4" onclick="opsScriptControl('${arg}','dry-run')">Dry-run</button> <button data-min-rank="4" onclick="opsScriptControl('${arg}','pause')">Pause</button> <button data-min-rank="4" onclick="opsScriptControl('${arg}','resume')">Resume</button> <button class="danger" data-min-rank="4" onclick="opsScriptControl('${arg}','quarantine')">Quarantine</button></td></tr>`}).join('')||'<tr><td colspan="6">No callback samples yet.</td></tr>'}</tbody></table><details><summary>Consent-gated protocol traces · ${traces.traces?.length??0}</summary><pre>${esc(JSON.stringify(traces.traces??[],null,2))}</pre></details>`}
 function opsRolloutRules(){return JSON.parse(document.getElementById('ops-rollout-rules').value||'{}')}
 async function opsRolloutValidate(){const r=await api('POST','/api/nodeuo/rollouts/validate',{rules:opsRolloutRules()});document.getElementById('ops-rollout-status').textContent=r.ok?'valid':(r.errors??[r.error]).join('; ')}
 async function opsRolloutDraft(){const r=await api('POST','/api/nodeuo/rollouts/draft',{rules:opsRolloutRules()});flashToast(r.ok?'Rollout draft saved':r.error??r.errors?.join('; '));await opsNodeUORefresh()}
@@ -1712,30 +2015,39 @@ async function opsReleaseActivate(revision){const releaseId=document.getElementB
 async function opsReleaseRollback(revision){if(!await AdminCore.confirmDanger({title:'Rollback content release',message:'Restore the previous content release and notify capable clients?',phrase:'ROLLBACK',actionLabel:'Rollback'}))return;const r=await api('POST','/api/nodeuo/releases/rollback',{expectedRevision:revision});flashToast(r.ok?'Content release restored':r.error??'Rollback failed');await opsNodeUORefresh()}
 async function opsCompatibilityLab(){const r=await api('POST','/api/nodeuo/compatibility-lab',{profile:document.getElementById('ops-compat-profile').value});document.getElementById('ops-compat-result').innerHTML=`<pre>${esc(JSON.stringify(r,null,2))}</pre>`}
 async function opsScriptControl(encodedFile,action){const file=decodeURIComponent(encodedFile);if(action==='quarantine'&&!await AdminCore.confirmDanger({title:'Quarantine script',message:`Reject callbacks owned by ${file} until an administrator resumes it?`,phrase:'QUARANTINE',actionLabel:'Quarantine'}))return;const r=await api('POST','/api/operations/scripts/control',{file,action,durationMs:action==='pause'?300000:undefined});flashToast(r.ok?`${file}: ${action}`:r.error??'Script operation failed');await opsNodeUORefresh()}
-async function opsUndo(id){if(!await AdminCore.confirmDanger({title:'Undo audited mutation',message:`Apply the recorded inverse operation ${id}? Current world state will be checked first.`,phrase:'UNDO',actionLabel:'Undo'}))return;await api('POST',`/api/operations/audit/${encodeURIComponent(id)}/undo`,{});await opsRefresh()}
+async function opsUndo(id){if(!await AdminCore.confirmDanger({title:'Undo audited mutation',message:`Apply the recorded inverse operation ${id}? Current world state will be checked first.`,phrase:'UNDO',actionLabel:'Undo'}))return;await api('POST',`/api/operations/audit/${encodeURIComponent(id)}/undo`,{});await opsRefresh('audit')}
 async function opsReadiness(){const h=document.getElementById('ops-ready');h.textContent='Scanning…';const r=await api('GET','/api/operations/readiness');h.innerHTML=`<h3 style="color:${r.ok?'#80ff80':'#ffb070'}">${r.ok?'READY':'ATTENTION REQUIRED'}</h3><div class="kv"><b>World</b><div>${r.integrity.ok?'consistent':esc(JSON.stringify(r.integrity.counts))}</div><b>Saves</b><div>${r.saves.ok?'verified':'missing/corrupt'}</div><b>Commands</b><div>${r.commands.collisions} collisions · ${r.commands.errors} runtime errors</div><b>Clients</b><div>${r.compatibility.connected} connected</div></div>`;}
 async function opsIntegrity(){const r=await api('POST','/api/operations/integrity',{});document.getElementById('ops-ready').innerHTML=`<h3>${r.ok?'World is consistent':'Integrity issues found'}</h3><pre>${esc(JSON.stringify({scanned:r.scanned,counts:r.counts,issues:r.issues.slice(0,200)},null,2))}</pre>`;}
 async function opsSaveCheck(saveFirst){const r=await api('POST','/api/operations/save-check',{saveFirst});document.getElementById('ops-ready').innerHTML=`<h3>${r.verification.ok?'Save verified':'Save verification failed'}</h3><pre>${esc(JSON.stringify(r,null,2))}</pre>`;}
-async function opsSaveAlerts(){const body=Object.fromEntries([...document.querySelectorAll('[data-alert-key]')].map(input=>[input.dataset.alertKey,+input.value]));body.notifications={enabled:document.getElementById('ops-alert-webhook-enabled').checked,webhookUrl:document.getElementById('ops-alert-webhook').value.trim(),cooldownMs:+document.getElementById('ops-alert-cooldown').value};await api('PUT','/api/operations/alerts',body);await opsRefresh()}
+async function opsSaveAlerts(){const body=Object.fromEntries([...document.querySelectorAll('[data-alert-key]')].map(input=>[input.dataset.alertKey,+input.value]));body.notifications={enabled:document.getElementById('ops-alert-webhook-enabled').checked,webhookUrl:document.getElementById('ops-alert-webhook').value.trim(),cooldownMs:+document.getElementById('ops-alert-cooldown').value};await api('PUT','/api/operations/alerts',body);await opsRefresh('alerts')}
 async function opsRecommendationDraft(id){const r=await api('POST','/api/operations/insights/recommendation-draft',{id});showModal('Optimization draft',`<pre>${esc(JSON.stringify(r,null,2))}</pre>`)}
 async function opsEvidenceBundle(){const r=await api('GET','/api/operations/evidence-bundle'),blob=new Blob([JSON.stringify(r,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`nodeuo-evidence-${Date.now()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),0)}
-async function opsSaveBudgets(){const metrics={};for(const input of document.querySelectorAll('[data-slo-name]')){metrics[input.dataset.sloName]??={};metrics[input.dataset.sloName][input.dataset.sloField]=+input.value}const engine=Object.fromEntries([...document.querySelectorAll('[data-engine-budget]')].map(input=>[input.dataset.engineBudget,+input.value]));await api('PUT','/api/operations/budgets',{metrics,engine,client:{mapChunkMs:+document.getElementById('ops-budget-map').value,tableRows:+document.getElementById('ops-budget-table').value}});await opsRefresh()}
-async function opsCpuProfile(){flashToast('Capturing a 1 second CPU profile…');const r=await api('POST','/api/operations/cpu-profile',{durationMs:1000});if(r.ok){const profile=await api('GET',`/api/operations/cpu-profile/${encodeURIComponent(r.id)}`),blob=new Blob([JSON.stringify(profile)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`${r.id}.cpuprofile`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),0)}flashToast(r.ok?`CPU profile ${r.id} captured`:(r.error??'Profile failed'));await opsRefresh()}
-async function opsReplayConfigure(){await api('PUT','/api/operations/replay',{enabled:document.getElementById('ops-replay-enabled').checked,capturePayloads:document.getElementById('ops-replay-payloads').checked});await opsRefresh()}
-async function opsReplayClear(){if(!await AdminCore.confirmDanger({title:'Clear traffic replay',message:'Clear the in-memory traffic replay ring?',phrase:'CLEAR',actionLabel:'Clear'}))return;await api('POST','/api/operations/replay/clear',{});await opsRefresh()}
+async function opsSaveBudgets(){const metrics={};for(const input of document.querySelectorAll('[data-slo-name]')){metrics[input.dataset.sloName]??={};metrics[input.dataset.sloName][input.dataset.sloField]=+input.value}const engine=Object.fromEntries([...document.querySelectorAll('[data-engine-budget]')].map(input=>[input.dataset.engineBudget,+input.value]));await api('PUT','/api/operations/budgets',{metrics,engine,client:{mapChunkMs:+document.getElementById('ops-budget-map').value,tableRows:+document.getElementById('ops-budget-table').value}});await opsRefresh('alerts')}
+async function opsCpuProfile(){flashToast('Capturing a 1 second CPU profile…');const r=await api('POST','/api/operations/cpu-profile',{durationMs:1000});if(r.ok){const profile=await api('GET',`/api/operations/cpu-profile/${encodeURIComponent(r.id)}`),blob=new Blob([JSON.stringify(profile)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`${r.id}.cpuprofile`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),0)}flashToast(r.ok?`CPU profile ${r.id} captured`:(r.error??'Profile failed'));await opsRefresh('runtime')}
+async function opsReplayConfigure(){await api('PUT','/api/operations/replay',{enabled:document.getElementById('ops-replay-enabled').checked,capturePayloads:document.getElementById('ops-replay-payloads').checked});await opsRefresh('runtime')}
+async function opsReplayClear(){if(!await AdminCore.confirmDanger({title:'Clear traffic replay',message:'Clear the in-memory traffic replay ring?',phrase:'CLEAR',actionLabel:'Clear'}))return;await api('POST','/api/operations/replay/clear',{});await opsRefresh('runtime')}
 async function opsReplayExport(){const r=await api('GET','/api/operations/replay/export?limit=20000'),blob=new Blob([JSON.stringify(r,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`nodeuo-replay-${Date.now()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),0)}
 async function opsVerifyBackup(){const name=document.getElementById('ops-backup-file').value,r=await api('POST','/api/backups/verify',{name});document.getElementById('ops-backup-result').innerHTML=`<pre>${esc(JSON.stringify(r,null,2))}</pre>`}
 async function opsRehearseBackup(){const name=document.getElementById('ops-backup-file').value,r=await api('POST','/api/backups/rehearse',{name});document.getElementById('ops-backup-result').innerHTML=`<pre>${esc(JSON.stringify(r,null,2))}</pre>`}
-async function opsCreateBackup(){const r=await api('POST','/api/backups/create',{});document.getElementById('ops-backup-result').innerHTML=`<pre>${esc(JSON.stringify(r,null,2))}</pre>`;await opsRefresh()}
-async function opsRestoreBackup(){const source=document.getElementById('ops-backup-file').value;if(!await AdminCore.confirmDanger({title:'Restore save backup',message:`Verify and restore ${source}. The current canonical file receives a rollback copy and the shard must restart.`,phrase:'RESTORE',actionLabel:'Restore'}))return;const r=await api('POST','/api/backups/restore',{source});document.getElementById('ops-backup-result').innerHTML=`<pre>${esc(JSON.stringify(r,null,2))}</pre>`;await opsRefresh()}
+async function opsCreateBackup(){const r=await api('POST','/api/backups/create',{});await opsRefresh('storage');document.getElementById('ops-backup-result').innerHTML=`<pre>${esc(JSON.stringify(r,null,2))}</pre>`}
+async function opsRestoreBackup(){const source=document.getElementById('ops-backup-file').value;if(!await AdminCore.confirmDanger({title:'Restore save backup',message:`Verify and restore ${source}. The current canonical file receives a rollback copy and the shard must restart.`,phrase:'RESTORE',actionLabel:'Restore'}))return;const r=await api('POST','/api/backups/restore',{source});await opsRefresh('storage');document.getElementById('ops-backup-result').innerHTML=`<pre>${esc(JSON.stringify(r,null,2))}</pre>`}
 async function opsApplyMigration(file){if(!await AdminCore.confirmDanger({title:'Apply snapshot migration',message:`Apply the reviewed migration plan to ${file}? A rollback backup is created first.`,phrase:'MIGRATE',actionLabel:'Migrate'}))return;const r=await api('POST','/api/migrations/apply',{file});document.getElementById('ops-migrations').innerHTML=`<pre>${esc(JSON.stringify(r,null,2))}</pre>`}
-async function opsSaveFlag(){const body={name:document.getElementById('ops-flag-name').value,enabled:document.getElementById('ops-flag-enabled').checked,nodeUOOnly:document.getElementById('ops-flag-nodeuo').checked,rollout:{percent:+document.getElementById('ops-flag-percent').value}};await api('PUT','/api/feature-flags',body);await opsRefresh()}
+async function opsSaveFlag(){const body={name:document.getElementById('ops-flag-name').value,enabled:document.getElementById('ops-flag-enabled').checked,nodeUOOnly:document.getElementById('ops-flag-nodeuo').checked,rollout:{percent:+document.getElementById('ops-flag-percent').value}};await api('PUT','/api/feature-flags',body);await opsRefresh('delivery')}
 async function opsLoadNodeUOSettings(){const r=await api('GET','/api/nodeuo/settings');document.getElementById('ops-nodeuo-profile').value=r.defaultProfile??'full';document.getElementById('ops-nodeuo-transport').value=r.webTransportUrl??'';document.getElementById('ops-nodeuo-features').value=JSON.stringify(r.features??{},null,2);document.getElementById('ops-nodeuo-theme').value=JSON.stringify(r.theme?.variables??{},null,2);document.getElementById('ops-nodeuo-localization').value=JSON.stringify(r.localization??{},null,2);document.getElementById('ops-nodeuo-advanced').value=JSON.stringify({ai:r.ai??{},voice:r.voice??{},instances:r.instances??[],cinematics:r.cinematics??{},network:r.network??{},compatibility:r.compatibility??{}},null,2);document.getElementById('ops-nodeuo-status').textContent=`schema ${r.schema??1} · revision ${r.revision??1}`}
-async function opsSaveNodeUOSettings(){const status=document.getElementById('ops-nodeuo-status');try{const advanced=JSON.parse(document.getElementById('ops-nodeuo-advanced').value||'{}'),body={defaultProfile:document.getElementById('ops-nodeuo-profile').value,webTransportUrl:document.getElementById('ops-nodeuo-transport').value,features:JSON.parse(document.getElementById('ops-nodeuo-features').value||'{}'),theme:{variables:JSON.parse(document.getElementById('ops-nodeuo-theme').value||'{}')},localization:JSON.parse(document.getElementById('ops-nodeuo-localization').value||'{}'),ai:advanced.ai??{},voice:advanced.voice??{},instances:advanced.instances??[],cinematics:advanced.cinematics??{},network:advanced.network??{},compatibility:advanced.compatibility??{}},r=await api('PUT','/api/nodeuo/settings',body);if(r.error)throw new Error(r.error);status.textContent=`published schema ${r.schema} · revision ${r.revision}`;flashToast('NodeUO JSON v2 settings published')}catch(e){status.textContent=e.message}}
+async function opsSaveNodeUOSettings(){const status=document.getElementById('ops-nodeuo-status');try{const advanced=JSON.parse(document.getElementById('ops-nodeuo-advanced').value||'{}'),body={defaultProfile:document.getElementById('ops-nodeuo-profile').value,webTransportUrl:document.getElementById('ops-nodeuo-transport').value,features:JSON.parse(document.getElementById('ops-nodeuo-features').value||'{}'),theme:{variables:JSON.parse(document.getElementById('ops-nodeuo-theme').value||'{}')},localization:JSON.parse(document.getElementById('ops-nodeuo-localization').value||'{}'),ai:advanced.ai??{},voice:advanced.voice??{},instances:advanced.instances??[],cinematics:advanced.cinematics??{},network:advanced.network??{},compatibility:advanced.compatibility??{}},r=await api('PUT','/api/nodeuo/settings',body);if(r.error)throw new Error(r.error);status.textContent=`published schema ${r.schema} · revision ${r.revision}`;delete status.closest('[data-ops-panel]').dataset.edited;flashToast('NodeUO JSON v2 settings published')}catch(e){status.textContent=e.message}}
 let opsTestPoll=null;
 async function opsStartTest(){const suite=document.getElementById('ops-test-suite').value,r=await api('POST','/api/test-jobs',{suite});await opsWatchTest(r.job.id)}
 async function opsShowTest(id){const r=await api('GET',`/api/test-jobs/${id}`);document.getElementById('ops-test-output').textContent=r.output||`${r.status} (${r.durationMs??0} ms)`;return r}
-async function opsWatchTest(id){clearInterval(opsTestPoll);const poll=async()=>{const r=await opsShowTest(id);if(r.status!=='running'){clearInterval(opsTestPoll);opsTestPoll=null;await opsRefresh()}return r};const first=await poll();if(first.status==='running')opsTestPoll=setInterval(poll,1000)}
+function opsWatchTest(id) {
+  opsTestPoll?.();
+  opsTestPoll = AdminCore.watchVisible(async () => {
+    const result = await opsShowTest(id);
+    if (result.status !== 'running') {
+      await opsRefresh('tests');
+      return false;
+    }
+  }, 1000);
+}
 Object.assign(window,{opsRefresh,opsNodeUORefresh,opsRolloutValidate,opsRolloutDraft,opsRolloutPublish,opsRolloutRollback,opsFeatureKill,opsReleaseStage,opsReleasePreflight,opsReleaseCompare,opsReleaseActivate,opsReleaseRollback,opsCompatibilityLab,opsScriptControl,opsUndo,opsReadiness,opsIntegrity,opsSaveCheck,opsSaveAlerts,opsRecommendationDraft,opsEvidenceBundle,opsSaveBudgets,opsCpuProfile,opsReplayConfigure,opsReplayClear,opsReplayExport,opsVerifyBackup,opsRestoreBackup,opsApplyMigration,opsSaveFlag,opsLoadNodeUOSettings,opsSaveNodeUOSettings,opsStartTest,opsShowTest});
 
 registerTab('logs', async () => {
@@ -1746,77 +2058,57 @@ registerTab('logs', async () => {
       <pre id="log-pre" style="background:#14100a;padding:8px;font-size:11px;max-height:600px;overflow:auto;color:#a89870"></pre>
     </div>
   `;
-  await refreshLogs();
-  if (logTimer) clearInterval(logTimer);
-  logTimer = setInterval(()=>{if(document.getElementById('log-follow')?.checked)refreshLogs()}, 2000);
+  lastLogExport = [];
+  const follow = document.getElementById('log-follow');
+  AdminCore.wirePersistentFilters();
+  document.getElementById('log-filter').addEventListener('keydown', event => { if (event.key === 'Enter') refreshLogs(); });
+  document.getElementById('log-level').addEventListener('change', refreshLogs);
+  follow.addEventListener('change', () => { if (follow.checked) refreshLogs(); });
+  logTimer = AdminCore.watchVisible(() => { if (follow.checked) return refreshLogs(); }, 2000);
 });
 let lastLogExport=[];
-async function refreshLogs(){const pre=document.getElementById('log-pre');if(!pre)return;const filter=document.getElementById('log-filter')?.value??'',level=document.getElementById('log-level')?.value??'';try{const [raw,structured]=await Promise.all([api('GET',`/api/logs?filter=${encodeURIComponent(filter)}&level=${encodeURIComponent(level)}&limit=500`),api('GET',`/api/operations/events?filter=${encodeURIComponent(filter)}&level=${encodeURIComponent(level)}&limit=500`)]);lastLogExport=[...(raw.lines??[]).map(l=>({at:new Date(l.ts).toISOString(),level:/error/i.test(l.line)?'error':/warn/i.test(l.line)?'warn':'info',event:'console',message:l.line})),...(structured.entries??[])].sort((a,b)=>String(a.at).localeCompare(String(b.at)));pre.textContent=lastLogExport.map(e=>`${String(e.at).slice(11,19)} ${String(e.level??'info').padEnd(5)} ${e.event??''} ${e.message??e.line??JSON.stringify(e)}`).join('\n');if(document.getElementById('log-follow')?.checked)pre.scrollTop=pre.scrollHeight}catch(e){if(e.name!=='AbortError')pre.textContent=e.message}}
+let logsRequest = 0;
+async function refreshLogs() {
+  const pre = document.getElementById('log-pre');
+  if (!pre) return;
+  const request = ++logsRequest;
+  const query = new URLSearchParams({
+    filter: document.getElementById('log-filter').value,
+    level: document.getElementById('log-level').value,
+    limit: 500,
+  });
+  const read = endpoint => AdminCore.requestBroker.request('GET', endpoint + '?' + query, null,
+    { signal: AdminCore.viewSignal(), cacheTtlMs: 0 });
+  try {
+    const [raw, structured] = await Promise.all([read('/api/logs'), read('/api/operations/events')]);
+    if (request !== logsRequest || !pre.isConnected) return;
+    lastLogExport = [
+      ...(raw.lines ?? []).map(l => ({ at: new Date(l.ts).toISOString(),
+        level: /error/i.test(l.line) ? 'error' : /warn/i.test(l.line) ? 'warn' : 'info',
+        event: 'console', message: l.line })),
+      ...(structured.entries ?? []),
+    ].sort((a,b) => String(a.at).localeCompare(String(b.at)));
+    const text = lastLogExport.map(e =>
+      `${String(e.at).slice(11,19)} ${String(e.level ?? 'info').padEnd(5)} ${e.event ?? ''} ${e.message ?? e.line ?? JSON.stringify(e)}`
+    ).join('\n');
+    if (pre.textContent !== text) pre.textContent = text;
+    if (document.getElementById('log-follow').checked) pre.scrollTop = pre.scrollHeight;
+  } catch (error) {
+    if (request === logsRequest && error.name !== 'AbortError') pre.textContent = error.message;
+  }
+}
 function exportLogs(){const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(lastLogExport,null,2)],{type:'application/json'}));link.download=`nodeuo-logs-${new Date().toISOString().replaceAll(':','-')}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)}
 Object.assign(window,{refreshLogs,exportLogs});
 
 // ---------------------------- World tab -----------------------------------
 registerTab('world', async () => {
-  document.getElementById('main').innerHTML = `
-    <div class="card">
-      <h2>World ops</h2>
-      <div class="row" style="flex-direction:column;align-items:flex-start;gap:14px">
-        <div>
-          <button class="primary" onclick="doSave()">💾 Save world now</button>
-          <span style="opacity:.7;margin-left:10px">Force an immediate persistence pass.</span>
-        </div>
-        <div>
-          <button onclick="doReload()">↻ Reload all scripts</button>
-          <span style="opacity:.7;margin-left:10px">Re-imports apps/scripts/src/**/*.js, runs disposers + re-init.</span>
-        </div>
-        <div>
-          <button onclick="doBroadcast()">📢 Broadcast message</button>
-          <span style="opacity:.7;margin-left:10px">Send a system message to every online player.</span>
-        </div>
-      </div>
-    </div>
-    <div class="card" style="border-color:#803030">
-      <h2 style="color:#ff8060">Generated content</h2>
-      <div class="row" style="flex-direction:column;align-items:flex-start;gap:14px">
-        <div>
-          <button onclick="doCreateWorld()">🌍 Create world</button>
-          <span style="opacity:.7;margin-left:10px">Run [createworld — decorations + signs + doors + teleporters + moongates + xmlspawners + civic NPCs. Idempotent: refuses to re-run unless wiped first.</span>
-        </div>
-        <div>
-          <button onclick="doRecreateWorld()">♻ Recreate world</button>
-          <span style="opacity:.7;margin-left:10px">Wipe + repopulate generated content in one step.</span>
-        </div>
-        <div>
-          <button class="danger" onclick="doWipeWorld()">🗑 WIPE world</button>
-          <span style="opacity:.7;margin-left:10px">Delete every NPC, world item, house and runtime world registry. Player characters, accounts and carried/equipped possessions survive. <b>Confirms first.</b></span>
-        </div>
-      </div>
-    </div>
-  `;
+  const signal = AdminCore.viewSignal();
+  const { mountWorldSetup } = await import('/admin-assets/world-setup.js');
+  if (!signal.aborted) return mountWorldSetup({
+    root: document.getElementById('main'), signal, api, esc, confirmAccess, core: AdminCore,
+    doSave, doReload, doBroadcast, refreshDashboard,
+  });
 });
-
-async function doCreateWorld() {
-  const r = await api('POST', '/api/world/cmd', { command: 'createworld' });
-  showModal('CreateWorld', `<pre>${esc(JSON.stringify(r, null, 2))}</pre>`);
-}
-async function doRecreateWorld() {
-  if (!confirm('Wipe + repopulate every NPC, item, spawner. Players + accounts safe. Continue?')) return;
-  // routes.js gates destructive verbs behind `body.confirm === '<cmd>-yes'`
-  // (admin audit #8 defence-in-depth — Origin alone isn't enough if a
-  // misconfigured proxy strips headers). Without this token the API
-  // returned "destructive command requires confirm token" and the
-  // browser-side confirm() dialog was the only thing the operator saw.
-  const r = await api('POST', '/api/world/cmd',
-    { command: 'recreateworld', confirm: 'recreateworld-yes' });
-  showModal('RecreateWorld', `<pre>${esc(JSON.stringify(r, null, 2))}</pre>`);
-}
-async function doWipeWorld() {
-  if (!confirm('IRREVERSIBLE: delete every NPC, world item, house and spawner. Player characters + accounts + carried/equipped possessions survive. Continue?')) return;
-  if (!confirm('Really wipe? This cannot be undone in-session (saved to disk after wipe).')) return;
-  const r = await api('POST', '/api/world/cmd',
-    { command: 'wipeworld', confirm: 'wipeworld-yes' });
-  showModal('WipeWorld', `<pre>${esc(JSON.stringify(r, null, 2))}</pre>`);
-}
 
 // Heavy visual workbenches live on their own routes, while the admin shell
 // embeds them as same-origin frames. Probe the backend before inserting a
@@ -1824,17 +2116,23 @@ async function doWipeWorld() {
 // raw iframe then degrades into Chromium's opaque "127.0.0.1 refused" page.
 // The explicit offline state tells the operator exactly what to restart and
 // offers an in-place retry once Server + Admin is listening again.
+function embeddedDraft() {
+  const doc = document.querySelector('[data-embedded-host] iframe')?.contentDocument;
+  if (!doc) return false;
+  if (activeView === 'data-editor') return doc.getElementById('btn-save')?.disabled === false;
+  return ['pend-land', 'pend-add', 'pend-rem'].some(id => Number(doc.getElementById(id)?.textContent) > 0);
+}
 async function renderEmbeddedWorkbench({ title, description, src, background = '#080b0f', compact = false }) {
   const main = document.getElementById('main');
   main.innerHTML = `
-    <div class="card" style="padding:0!important;margin-bottom:0;height:calc(100vh - ${compact ? 132 : 96}px);overflow:hidden">
+    <div class="card embedded-tool" style="padding:0!important;margin-bottom:0;height:calc(100vh - ${compact ? 132 : 96}px);overflow:hidden">
       <div style="min-height:38px;padding:7px 10px;border-bottom:1px solid #4a3818;display:flex;align-items:center;gap:10px">
         <b style="color:#ffd070">${esc(title)}</b>
         <span style="opacity:.65;font-size:11px">${esc(description)}</span>
         <span style="flex:1"></span>
         <a href="${esc(src)}" target="_blank" rel="noopener" style="color:#80c0ff;text-decoration:none">↗ pop out (new tab)</a>
       </div>
-      <div data-embedded-host style="height:calc(100% - 38px);position:relative;background:${esc(background)}">
+      <div data-embedded-host style="background:${esc(background)}">
         <div style="height:100%;display:grid;place-items:center;color:#9a8a60">Connecting to editor…</div>
       </div>
     </div>`;
@@ -1895,20 +2193,15 @@ async function renderEmbeddedWorkbench({ title, description, src, background = '
   frame.style.cssText = `width:100%;height:100%;border:0;background:${background}`;
   host.replaceChildren(frame);
 
-  // The backend may exit after the preflight but before/during iframe
-  // navigation. Poll only while this workbench is the active view and replace
-  // Chromium's error document after two consecutive failures. This is one
-  // tiny request every three seconds and stops immediately on tab change.
+  // A transient outage must not destroy the live editor and its drafts.
+  // Only an explicit reconnect may reload the frame.
   let consecutiveFailures = 0;
-  let monitorBusy = false;
-  const monitor = setInterval(async () => {
-    if (monitorBusy) return;
-    if (!host.isConnected || viewSignal?.aborted) {
-      clearInterval(monitor);
-      return;
-    }
-    monitorBusy = true;
+  let banner;
+  AdminCore.watchVisible(async () => {
+    if (!host.isConnected) return false;
     const probeController = new AbortController();
+    const abort = () => probeController.abort();
+    viewSignal.addEventListener('abort', abort, { once: true });
     const probeTimeout = setTimeout(() => probeController.abort(), 1_500);
     try {
       const response = await fetch('/healthz', {
@@ -1918,20 +2211,22 @@ async function renderEmbeddedWorkbench({ title, description, src, background = '
     } catch { consecutiveFailures++; }
     finally {
       clearTimeout(probeTimeout);
-      monitorBusy = false;
+      viewSignal.removeEventListener('abort', abort);
     }
-    if (consecutiveFailures < 2 || !host.isConnected) return;
-    clearInterval(monitor);
-    host.innerHTML = `
-      <div data-embedded-offline style="height:100%;display:grid;place-items:center;padding:32px">
-        <div style="max-width:560px;text-align:center;background:#14100a;border:1px solid #7a5a20;border-radius:6px;padding:24px">
-          <div style="font-size:28px;color:#ff8060;margin-bottom:8px">Connection lost</div>
-          <p style="color:#d8c89a">The admin process stopped while this editor was open. Restart <b>Server + Admin</b>, then reconnect.</p>
-          <button type="button" data-embedded-retry>Reconnect / sign in</button>
-        </div>
-      </div>`;
-    host.querySelector('[data-embedded-retry]')?.addEventListener('click', () => location.reload());
-  }, 3_000);
+    if (consecutiveFailures === 0) { banner?.remove(); banner = null; }
+    if (consecutiveFailures < 2 || banner || !host.isConnected) return;
+    banner = document.createElement('div');
+    banner.dataset.embeddedOffline = '';
+    banner.dataset.embeddedBanner = '';
+    banner.setAttribute('role', 'alert');
+    banner.innerHTML = `Connection lost. If the admin process stopped while this editor was open,
+      restart <b>Server + Admin</b>. Reloading may discard unsaved changes.
+      <button type="button" data-embedded-retry>Reload / sign in</button>
+      <button type="button" data-dismiss>Dismiss</button>`;
+    banner.querySelector('[data-embedded-retry]').onclick = () => location.reload();
+    banner.querySelector('[data-dismiss]').onclick = () => banner.remove();
+    host.append(banner);
+  }, 3_000, { signal: viewSignal, immediate: false });
 }
 
 // Full-screen iso editor — visual paint of terrain + statics in an
@@ -1961,6 +2256,9 @@ registerTab('assets', () => renderEmbeddedWorkbench({
 // whole viewport and cannot ever be broken by iframe/X-Frame-Options/CSP
 // interactions. studio.html already exposes a persistent "← Admin" return.
 registerTab('studio', () => { location.assign('/studio'); });
+registerTab('npcstudio', () => { location.assign('/npc-studio'); });
+registerTab('dressingroom', () => { location.assign('/dressing-room'); });
+registerTab('itemstudio', () => { location.assign('/item-studio'); });
 registerTab('scriptstudio', () => { location.assign('/script-studio'); });
 registerTab('modelstudio', () => { location.assign('/model-studio'); });
 registerTab('gmland', async () => {
@@ -1971,7 +2269,9 @@ registerTab('gmland', async () => {
 registerTab('atelier', async () => {
   const signal=AdminCore.viewSignal();
   const {mountAtelier}=await import('/admin-assets/atelier.js');
-  if (!signal.aborted) mountAtelier({root:document.getElementById('main'),signal,api,esc,confirmAccess});
+  if (signal.aborted) return;
+  atelierDirty = mountAtelier({root:document.getElementById('main'),signal,api,esc,confirmAccess});
+  signal.addEventListener('abort', () => { atelierDirty = null; }, { once: true });
 });
 registerTab('director', async () => {
   const signal=AdminCore.viewSignal();
@@ -2014,8 +2314,8 @@ function showModal(title, html, actions = []) {
     button.addEventListener('click', async () => {
       if (!spec.action) { closeModal(); return; }
       button.disabled = true;
-      try { await spec.action(); closeModal(); }
-      catch (e) { button.disabled = false; alert(e?.message ?? String(e)); }
+      try { await spec.action(); if (footer.isConnected) closeModal(); }
+      catch (e) { button.disabled = false; if (e.name !== 'AbortError') alert(e?.message ?? String(e)); }
     });
     footer.appendChild(button);
   }
@@ -2034,7 +2334,8 @@ function escJS(s) {
   return String(s ?? '')
     .replace(/\\/g, '\\\\')
     .replace(/'/g, "\\'")
-    .replace(/"/g, '\\"')
+    .replace(/"/g, '\\x22')
+    .replace(/&/g, '\\x26')
     .replace(/\n/g, '\\n')
     .replace(/\r/g, '\\r')
     .replace(/</g, '\\x3C');
@@ -2044,7 +2345,13 @@ function escJS(s) {
 const initialTab = (location.hash || '#dashboard').slice(1);
 AdminCore.boot();
 showIdentity(null);
-activate(tabs.has(initialTab) ? initialTab : 'dashboard');
+if (tabs.get(initialTab)?.rank) {
+  // Don't fire requests for an administrative bookmark until the role
+  // is known. A subsequent navigation always wins this race.
+  refreshIdentity().then(() => {
+    if (!activeView && location.hash === '#' + initialTab) activate(initialTab);
+  });
+} else activate(tabs.has(initialTab) ? initialTab : 'dashboard');
 window.addEventListener('hashchange', () => {
   const requested = location.hash.slice(1);
   const name = tabs.has(requested) ? requested : 'dashboard';

@@ -2,6 +2,7 @@ import { BODY_ELF_FEMALE, BODY_GARGOYLE_FEMALE, BODY_GARGOYLE_MALE, BODY_HUMAN_F
   livingPaperdollBody, paperdollBodyGump } from '../shared/bodies.js';
 import { LAYER_BACKPACK } from '../shared/layers.js';
 import { resolvedMobileBody } from './mobile-atlas.js';
+import { paperdollItemId } from './equipment-presentation.js';
 
 const originalsAnimationConversions = {
   [BODY_HUMAN_FEMALE]: new Set([1249]),
@@ -81,10 +82,10 @@ const gargishFemaleDollItems = new Set([
   0x48ae,0x48af,0x48ba,0x48bb,0x48c6,0x48c7,0x48ca,0x48cb,
 ]);
 
-export function resolveEquipmentConversion(atlas, tiledata, graphicsVersion, bodyType, itemId) {
+export function resolveEquipmentConversion(atlas, tiledata, graphicsVersion, bodyType, itemId, track) {
   const renderBody = resolvedMobileBody(atlas, bodyType | 0);
   const conversions = atlas?.equipConv;
-  const animation = tiledata?.statics?.[itemId]?.animId;
+  const animation = track ?? tiledata?.statics?.[itemId]?.animId;
   // Legacy shard definitions without TileData can supply an item-keyed row.
   // Retail Equipconv keys are animation IDs. Ground art IDs overlap those
   // IDs and would otherwise select an unrelated item.
@@ -119,16 +120,16 @@ export function equipmentAnimationBody(assets, itemId, conversion, wearer) {
 
 export function equipmentPaperdollGump(assets, body, itemOrId) {
   const equipment = itemOrId && typeof itemOrId === 'object' ? itemOrId : null;
-  const itemId = equipment ? equipment.itemId | 0 : itemOrId | 0;
+  const itemId = equipment ? paperdollItemId(equipment, assets.graphicsVersion ?? 'classic') | 0 : itemOrId | 0;
   const paperdollBody = paperdollBodyGump(body);
   const gargishFemale = paperdollBody === 0x0299
     && (assets.graphicsVersion !== 'originals' || gargishFemaleDollItems.has(itemId));
   const isFemale = paperdollBody === 0x000D || paperdollBody === 0x000F || gargishFemale;
   // A definition can supply its own gump independently of its ground art.
   const explicit = Number(isFemale
-    ? (equipment?.paperdollFemaleGumpId ?? equipment?.paperdollGumpId ?? equipment?.paperdollMaleGumpId)
-    : (equipment?.paperdollMaleGumpId ?? equipment?.paperdollGumpId ?? equipment?.paperdollFemaleGumpId));
-  if (Number.isInteger(explicit) && explicit > 0) return explicit;
+    ? (equipment?.paperdollFemaleGumpId || equipment?.paperdollGumpId || equipment?.paperdollMaleGumpId)
+    : (equipment?.paperdollMaleGumpId || equipment?.paperdollGumpId || equipment?.paperdollFemaleGumpId));
+  if (Number.isInteger(explicit) && explicit > 0 && equipment.itemId === itemId) return explicit;
   const tile = assets.tiledata?.statics?.[itemId];
   const tiles = assets.gumpAtlas?.tiles;
   const hasPlate = id => Boolean(tiles?.[id] || assets._assetOverrides?.gump?.has(id));

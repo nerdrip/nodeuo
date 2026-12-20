@@ -1,16 +1,19 @@
 // Compact world pack. One clock drives clothing masks and equipment pivots.
 // The same drawings and textures are shared by all outfits of each build.
 import assert from 'node:assert/strict';
-import { registration } from './originals-wardrobe-anchors.mjs';
-import { canvas, clip, half, neutral, piece, png, resize, sheet, stamp } from './originals-wardrobe-sheets.mjs';
+import sharp from '../../packages/extractor/safe-sharp.js';
+import { alignRearThrust, registration } from './originals-wardrobe-anchors.mjs';
+import { gaitFrame, prepareGaits } from './originals-wardrobe-gait.mjs';
+import { canvas, clip, half, neutral, piece, png, raw, resize, sheet, stamp } from './originals-wardrobe-sheets.mjs';
+import { stripes, torso, wearable } from './originals-wardrobe-garments.mjs';
+import { weave, limbBank } from './originals-wardrobe-textiles.mjs';
 
 import { archeryFrames } from './originals-wardrobe-archery.mjs';
 import { fitContact, gestureRegistration, inclination } from './originals-wardrobe-gestures.mjs';
 import { actionRegistration, fitStirrups, isolatedPose, registerContacts } from './originals-wardrobe-actions.mjs';
-import { cloaks, cycles, dirs, facings, flight, grip, held, lift, mounted, track } from './originals-wardrobe-motion.mjs';
+import { cycles, dirs, facings, flight, grip, handJewelry, held, lift, wristAngle } from './originals-wardrobe-motion.mjs';
 
 const W = 196, foot = 198, width = 3072, height = 2048;
-const masks = new Map(), actors = new Map();
 
 async function atlas(image, name, store) {
   return { file: store('art/characters/' + name + '-HASH.png', await png(image)),
@@ -38,45 +41,36 @@ async function pose(female, d, n) {
   const get = n >= 20 ? gestureRegistration : fresh ? actionRegistration : registration;
   const { file, anchors, bounds } = get(female, d, n);
   const original = await sheet(file);
-  const [hx,hy,bx,by,rx,ry,lx,ly,seatX,seatY,kneeX,kneeY] = anchors;
-  const unit = fresh ? 1 : original.width / 565;
-  const cel = fresh ? isolatedPose(original, bounds, bx, by)
-    : clip(original, bounds.map(v => Math.round(v * unit)), file === 'poses' ? 190 : 95);
-  if (file === 'poses') for (let i = 3; i < cel.data.length; i += 4) {
-    if (cel.data[i] >= 175) cel.data[i] = 255;
-  }
+  const cel = fresh ? isolatedPose(original, bounds, anchors[2], anchors[3]) : clip(original, bounds, 80);
+  const [hx,hy,bx,by,rx,ry,lx,ly,seatX,seatY,kneeX,kneeY] =
+    n === 7 && d === 4 ? alignRearThrust(cel, anchors) : anchors;
   const prone = n === 32 || n === 34;
   const fallen = n >= 30 && n < 35;
-  const scale = fallen ? (prone ? 0.53 : 0.56) : n >= 20 ? 0.65 : rider ? 0.63 : fresh ? 0.66
-    : n < 5 ? (n === 0 ? 180 : n % 2 ? 178 : 181) * unit / cel.height : 1.24;
-  let sprite = await resize(cel, undefined, Math.round(cel.height * scale / unit));
+  const scale = fallen ? (prone ? 0.65 : 0.69) : n >= 20 ? 0.79 : rider ? 0.79 : fresh ? 0.81
+    : n < 5 ? (n === 0 ? 180 : n % 2 ? 178 : 181) / cel.height : 0.79;
+  let sprite = await resize(cel, undefined, Math.round(cel.height * scale));
   let kneeShift = 0;
   if (rider) {
     ({ sprite, kneeShift } = fitStirrups(sprite, female, d, n, (seatX - cel.left) * scale,
       (seatY - cel.top) * scale, (kneeX - cel.left) * scale));
   }
   const top = foot - sprite.height;
-  const left = Math.round(W / 2 - (bx - cel.left / unit) * scale);
+  const left = Math.round(W / 2 - (bx - cel.left) * scale);
   const X = v => Math.round(W / 2 + (v - bx) * scale);
-  const Y = v => Math.round(top + (v - cel.top / unit) * scale);
+  const Y = v => Math.round(top + (v - cel.top) * scale);
   const neck = n >= 20 ? X(seatX) : X((hx * 2 + bx) / 3);
-  const shoulder = n >= 20 ? Y(seatY) : Y(hy + (fresh ? 43 : 22));
-  const profileInset = fresh ? 5 : (female ? [6,6,6,8,6,0,6,0,6,9] : [3,5,3,4,4,0,2,0,1,1])[n];
+  const shoulder = n >= 20 ? Y(seatY) : Y(hy + 32);
   const points = {
-    head: [X(hx), Y(hy)], back: [neck + (fallen ? 0 : [0,6,11 - profileInset,5,0][d]), shoulder, d < 3 ? -12 : 12],
-    chest: [neck, shoulder], belt: [X(bx), Y(by)],
+    head: [X(hx), Y(hy)], back: [neck + (fallen ? 0 : [0,4,3,4,0][d]), shoulder, d < 3 ? -12 : 12],
+    chest: [neck, shoulder + (fallen ? 0 : 5)], belt: [X(bx), Y(by)],
     right: [X(rx), Y(ry), d === 2 || d === 3 || (d === 1 && (n === 3 || n === 4)) ? -4 : d === 4 ? 10 : 16],
     left: [X(lx), Y(ly), d === 1 && n === 1 ? -4 : d >= 3 ? 10 : 16],
   };
-  if (n === 7 && d === 3) {
-    points.right = [X(229),Y(476),-4];
-    points.left = [X(303),Y(508),10];
-  }
   if (rider) {
     points.saddle = [X(seatX),Y(seatY) - 6];
     points.knee = [X(kneeX) + Math.round(kneeShift),Y(kneeY)];
   }
-  registerContacts(points, female, d, n);
+  registerContacts(points, d, n);
   if (n >= 20) {
     const a = inclination(d,n,true) * Math.PI / 180;
     const cheek = [0,-5,-8,0,0][d];
@@ -92,7 +86,7 @@ async function pose(female, d, n) {
   points.bow = rider ? points.right : points.left;
   for (const part of ['right', 'left', 'back']) {
     const [x, y] = points[part];
-    if (n >= 20) fitContact(sprite,left,top,points[part]);
+    fitContact(sprite,left,top,points[part]);
     checkContact(sprite, points[part][0] - left, points[part][1] - top, [file,d,n,part,x,y].join('/'));
   }
   const cy = prone ? top + Math.round(sprite.height * 0.56) : foot;
@@ -131,14 +125,35 @@ function wingBox({ d, pose: n, points: { back } }) {
   return { w, h, x: back[0] - Math.round(w / 2) + [0,18,24,16,0][d], y: back[1]-dy, spread };
 }
 
-async function sheets(female, store) {
-  if (actors.has(female)) return actors.get(female);
+async function wingArmor(pack, style) {
+  const poses = new Map(), frames = {};
+  for (const [g, actions] of Object.entries({ ...cycles, ...flight })) {
+    frames[g] = {};
+    for (const facing of dirs) {
+      const rows = frames[g][facing] = [];
+      for (const pose of actions) {
+        const d = pose === 14 && facing === 1 ? 2 : facing;
+        const box = wingBox({ d, pose, points: { back: [0,0] } });
+        const key = [d,box.w,box.h,box.y].join('/');
+        if (!poses.has(key)) {
+          const armor = await resize(await style.sprite(d),box.w+6,box.h+4);
+          poses.set(key,pack.place(armor,3-box.x,2-box.y));
+        }
+        rows.push(poses.get(key));
+      }
+    }
+  }
+  return { attach: 'back', clips: frames };
+}
+
+async function sheets(female, masks) {
   // Pair the four dye masks on two pages to stay within the WebGL limit.
   const clothes = [canvas(width, height * 2), canvas(width, height * 2)];
   const drawings = [];
   for (const d of dirs) {
     drawings[d] = [];
     for (let n = 0; n < 38; n++) drawings[d].push(await pose(female, d, n));
+    await prepareGaits(drawings[d],d);
   }
   const shelf = { x: 0, y: 0, bottom: 0 };
   const ordered = drawings.flat().sort((a,b) => b.sprite.height - a.sprite.height);
@@ -167,30 +182,81 @@ async function sheets(female, store) {
       if (!pants && warm && (glove || !shoe && (Y < head[1] + 33 || Math.abs(X - belt[0]) > 15 || r > 145))) neutral(p, i);
     }
   }
-  masks.set(female, await Promise.all(clothes.map(image => atlas(image, 'clothes', store))));
-  actors.set(female, drawings);
+  masks.set(female, clothes);
   return drawings;
 }
 
-async function actorSheet(drawings, wearer, store) {
+// Ear roots relative to the crown, measured in the five source views.
+// A second x is the far ear. In the deep bow and face-down fall the
+// shoulders hide both ears from behind.
+function earRoots(d, n, female) {
+  if (n < 5) return [female ? [-10,19,10] : [-9,16,9],[7,17],[female ? 1 : 4,17],[-4,17],[-9,17,9]][d];
+  if (n < 10) return [[-10,18,10],[9,17],[4,17],[-4,17],[-10,17,10]][d];
+  if (n < 20) {
+    if (d === 0 && n === 12 && female) return [-13,21,8];
+    if (d === 0 && [13,14].includes(n)) return [-11,20,8];
+    if (d === 2) return [n === 13 ? 7 : [12,16,19].includes(n) || female && n === 11 ? 5 : 1,19];
+    if (d === 3) return [n === 12 ? -9 : n === 19 || female && n === 17 ? 2 : -4,18];
+    return [[-10,20,10],[9,20],null,null,[-10,18,10]][d];
+  }
+  if (n < 24) return [[-7,17,12],[12,17],[5,15],[-3,16],[-6,16,10]][d];
+  if (n === 24 || n >= 35) return [[-8,17,9],[10,17],[3,15],[-4,17],[-8,16,8]][d];
+  if (n === 25) return [[-9,22,9],[11,16],[female ? 10 : 5,15],[0,17],null][d];
+  if (n === 29) return [[-12,16,7],[3,18],[0,17],[female ? -1 : -5,16],[-10,18,9]][d];
+  if (n === 30 && female && d === 0) return [-12,19,8];
+  if (n === 31) return [[female ? -11 : -9,22,10],[13,19],[11,10],[1,15],null][d];
+  if (n === 32) return [[0,-7,21],female ? [20,-5] : [34,-1],[15,0],[6,11],null][d];
+  if (n === 33) return [[-8,18,11],[8,17],[0,15],[-14,13],[-11,19,9]][d];
+  if (n === 34) return female
+    ? [[-8,16,11],[3,17],[-9,9],[-16,8],[-8,13,9]][d]
+    : [[0,8,17],[0,13],[-12,3],[-17,3],[-8,12,8]][d];
+  return [[-10,18,10],[10,18],[4,16],[-4,17],[-10,17,10]][d];
+}
+
+async function stampEars(base, rect, female) {
+  const { d, pose: n, points: { head: [hx,hy] } } = rect;
+  const roots = earRoots(d,n,female);
+  if (!roots) return;
+  const tilt = inclination(d,n,true);
+  const rear = d === 3 && !tilt;
+  const angle = rear ? 22 : tilt;
+  const radians = angle * Math.PI / 180, c = Math.cos(radians), s = Math.sin(radians);
+  for (let k = 0; k < roots.length; k += 2) {
+    const sign = roots.length === 3 ? (k ? 1 : -1) * (angle === 180 ? -1 : 1) : rear ? -1 : 1;
+    let ear = await resize(half(await piece('ears'), sign > 0),12,12);
+    if (angle) {
+      const { data, info } = await sharp(ear.data,raw(ear.width,ear.height))
+        .rotate(angle,{ background: '#00000000' }).raw().toBuffer({ resolveWithObject: true });
+      ear = { data, width: info.width, height: info.height };
+    }
+    // Rotate around the ear canal, not the centre of the painted tip.
+    const left = Math.round(hx + roots[k] + 4*sign*c + 2*s - ear.width/2);
+    const top = Math.round(hy + roots[1] + 4*sign*s - 2*c - ear.height/2);
+    // Paint over the round human ear. Composite antialiased edges rather
+    // than replacing their alpha, so the cheek and hair stay opaque.
+    const p = ear.data, dst = base.data;
+    for (let y = 0; y < ear.height; y++) for (let x = 0; x < ear.width; x++) {
+      const i = 4*(y*ear.width+x), u = left+x, v = top+y;
+      if (p[i+3] < 12 || u < 2 || u >= rect.w-2 || v < 2 || v >= rect.h-2) continue;
+      const j = 4*((rect.y+v)*base.width+rect.x+u);
+      neutral(p,i);
+      const front = p[i+3], back = dst[j+3]*(1-front/255);
+      for (let ch = 0; ch < 3; ch++) dst[j+ch] = Math.round((p[i+ch]*front+dst[j+ch]*back)/(front+back));
+      dst[j+3] = Math.round(front+back);
+    }
+  }
+}
+
+async function actorSheet(drawings, wearer, female, store) {
   const base = canvas(width, height);
   for (const d of dirs) for (const { sprite, top, left, rect } of drawings[d]) {
-    const { head } = rect.points;
     if (wearer >= 666) {
       const { w,h,x,y,spread } = wingBox(rect);
       const wings = await resize(await piece(spread ? 'wings' : 'folded'), w, h);
       stamp(base, wings, rect.x + x, rect.y + y);
     }
-    if (wearer >= 605) {
-      for (const s of (d === 1 || d === 2 ? [1] : d === 3 ? [-1] : [-1, 1])) {
-        const ear = await resize(half(await piece('ears'), s > 0), 15, 16);
-        stamp(base, ear, rect.x + head[0] + (s > 0 ? 7 : -22), rect.y + head[1] + 5, (x, y, p, i) => {
-          neutral(p, i);
-          return true;
-        });
-      }
-    }
     stamp(base, sprite, rect.x + left, rect.y + top);
+    if (wearer >= 605) await stampEars(base, rect, female);
   }
   return atlas(base, 'figure', store);
 }
@@ -198,88 +264,28 @@ async function actorSheet(drawings, wearer, store) {
 // A small padded texture page holds the interchangeable pieces. Pivots
 // live in each crop's own pixels, including negative offsets for chin hair.
 function page() {
-  const image = canvas(1536, 1536);
-  let x = 2, y = 2, next = 0;
-  return { image, place(src, cx, cy, z) {
+  const image = canvas(3584, 4096);
+  const shelves = [];
+  let next = 2;
+  return { finish() {
+    // The enabled item catalogue determines the final number of shelves.
+    const height = Math.min(image.height, next);
+    return { width: image.width, height, data: image.data.subarray(0,height*image.width*4) };
+  }, place(src, cx, cy, z) {
     const { width: w, height: h } = src;
-    if (x + w + 2 > image.width) { x = 2; y = next; }
+    let shelf = shelves.find(row => row.h >= h && row.x + w + 2 <= image.width);
+    if (!shelf) {
+      shelf = { x: 2, y: next, h };
+      next += h + 4;
+      shelves.push(shelf);
+      shelves.sort((a,b) => a.h - b.h);
+    }
+    const { x, y } = shelf;
     stamp(image, src, x, y);
     const rect = { x, y, w, h, cx: Math.round(cx), cy: Math.round(cy), z };
-    next = Math.max(next, y + h + 4);
-    x += w + 4;
+    shelf.x += w + 4;
     return rect;
   } };
-}
-
-const headwear = {
-  helm: [36, 32, 4], fullHelm: [35, 40, 6], wizard: [59, 39, 27], hat: [55, 39, 27],
-  crown: [32, 17, 6], beard: [22, 16, -18], bandana: [36, 24, 4],
-  hairShort: [33, 28, 2], hairPart: [30, 27, 2], hairBob: [33, 31, 2], hairSpike: [32, 30, 5],
-  hairWaves: [39, 46, 2], hairPony: [40, 52, 8, -5], hairBraid: [33, 54, 2, 2],
-  hairBuns: [40, 34, 7], hairCurls: [40, 33, 6], hairKnot: [32, 34, 10], horns: [42, 33, 8],
-};
-const torso = {
-  plate: [56, 55, 3], leather: [47, 55, 3], tunic: [51, 67, 3], tabard: [52, 68, 3],
-  robe: [71, 133, 3], coat: [59, 128, 3], apron: [43, 95, 0],
-};
-const waist = { skirt: [63, 91, 4], belt: [37, 10, 5], sash: [39, 31, 4] };
-const stripes = { pants: 0, plateLegs: 0, leatherLegs: 0, shorts: 0, boots: 1, sandals: 1, shoes: 1,
-  shirt: 2, blouse: 2, sleeves: 2, gloves: 3 };
-
-async function wearable(pack, name) {
-  if (name === 'cape') return { attach: 'back', clips: await cloaks(pack) };
-  const hat = headwear[name], fit = hat ?? torso[name] ?? waist[name];
-  const [width, height, pivot, offset = 0] = fit;
-  const src = await piece(name);
-  const attach = hat ? 'head' : torso[name] ? 'chest' : 'belt';
-  const z = hat ? (name === 'crown' ? 23 : 21) : waist[name] ? 8 : 6;
-  const frames = {}, seated = {};
-  for (const d of dirs) {
-    const w = Math.round(width * (hat ? 1 : [1, 0.88, 0.67, 0.88, 1][d]));
-    const image = await resize(src, w, height);
-    const p = image.data;
-    const profile = d === 1 || d === 2;
-    const shift = profile ? (d === 2 ? 6 : 3) : 0;
-    const inset = name === 'beard' ? -shift : name.startsWith('hair') ? shift : 0;
-    for (let y = 0; y < height; y++) for (let x = 0; x < w; x++) {
-      const i = 4 * (y * w + x), dx = x - w / 2;
-      if (hat) {
-        const eye = y - pivot;
-        if ((name === 'helm' && eye > 11 && Math.abs(dx + shift) < 9)
-          || (name === 'beard' && d >= 3)
-          || (name.startsWith('hair') && profile && dx < -2 && eye > 10 && eye < 26)) p[i + 3] = 0;
-      } else {
-        // Leave the sides of outer garments open where the forearms move.
-        if (torso[name] && y > 14 && y < 62 && Math.abs(dx) > [17, 15, 10, 15, 17][d] + Math.max(0, y - 51) / 2) p[i + 3] = 0;
-        if (d >= 3 && torso[name] && Math.abs(dx) < 2 && y < 20) p[i + 3] = 0;
-      }
-    }
-    frames[d] = [pack.place(image, w / 2 + offset - inset, pivot, z)];
-    if (!hat) {
-      // Gather the long skirts at the thigh, leaving the mount and boots visible.
-      const hem = waist[name] ? 27 : 68;
-      seated[d] = height <= hem ? frames[d][0] : { ...frames[d][0], h: hem };
-    }
-  }
-  const dynamic = (g, poses) => (!hat && mounted(g)) || poses.some(n => n >= (hat ? 25 : 20) && n <= 34);
-  return { attach, clips: track(dynamic, (d,n,g) => {
-    const turnBody = inclination(d,n,!!hat);
-    if (hat) return turnBody ? { ...frames[d][0], turn: turnBody } : frames[d][0];
-    if (n >= 30 && n <= 34) {
-      const prone = n === 32 || n === 34;
-      return { ...seated[d], turn: turnBody, sy: prone ? [0.49,0.72,0.9,0.72,0.49][d] : 0.79 };
-    }
-    if (!mounted(g)) {
-      if (name === 'skirt' && n >= 20 && n <= 23) {
-        return { ...frames[d][0], turn: [0,-15,-24,-14,0][d], sy: 0.79 };
-      }
-      if (!turnBody || waist[name]) return frames[d][0];
-      return { ...frames[d][0], turn: turnBody, sy: n === 25 || n === 29 ? 0.88 : 1 };
-    }
-    const lean = n === 16 || n === 19;
-    const turn = waist[name] ? 0 : [0,lean ? -11 : -4,lean ? -18 : -7,lean ? -17 : -8,0][d];
-    return { ...seated[d], turn, sy: lean && !waist[name] ? 0.85 : 1 };
-  }) };
 }
 
 // Use separate hand labels when a prop is legal in both slots. Do not
@@ -288,7 +294,8 @@ const poleaxes = new Set([0x0f4d,0x0f4e,0x143e,0x143f,0x255b,0x26ba,0x26c4,0x48b
 
 async function equipment(items, store, builds) {
   const pack = page(), parts = {}, slots = {}, layouts = {};
-  const ignore = [8, 9, 10, 14, 15, 18];
+  const fitted = new Map(), limbs = new Map(), bows = new Map();
+  const ignore = [15];
   for (const [layer, choices] of items) {
     if (ignore.includes(layer)) continue;
     const groups = new Map();
@@ -298,26 +305,55 @@ async function equipment(items, store, builds) {
       groups.get(name).push(id);
     }
     const rules = slots[layer] = [];
-    for (const [name, ids] of groups) {
-      const label = name.toLowerCase() + (layer === 2 ? '-off' : '');
-      const hide = layer === 6 && name !== 'crown' ? (name === 'fullHelm' ? [11, 16] : [11])
-        : layer === 22 && name !== 'apron' ? [5, 13, 17, 19, 23]
-        : layer === 17 && torso[name] ? [5, 13] : layer === 13 ? [5] : [];
-      rules.push({ part: label, items: ids, ...(hide.length && { hide }) });
+    for (const [choice, ids] of groups) {
+      const style = typeof choice === 'string' ? null : choice;
+      const name = style?.base ?? choice;
+      const label = style?.key ?? name.toLowerCase() + (layer === 2 ? '-off' : '');
+      const hide = layer === 6 ? [
+        ...((style?.coversHair ?? !['crown','glasses'].includes(name)) ? [11] : []),
+        ...((style?.coversBeard ?? name === 'fullHelm') ? [16,18] : [])]
+        : layer === 10 && style?.coversBeard ? [16]
+        : layer === 22 && !['apron','halfApron','epaulet'].includes(name) ? [13, 17, 19, 23]
+        : layer === 17 && torso[name] && !['apron','upperSash','epaulet'].includes(name) ? [13] : [];
+      const rule = { part: label, items: ids, ...(hide.length && { hide }) };
+      rules.push(rule);
+      if (style && ((layer === 22 && !['epaulet','apron','halfApron','tabard'].includes(name))
+        || layer === 17 && style.anim === 486
+        || layer === 5 && ['shirt','blouse'].includes(name) && style.anim !== 735)) {
+        rule.cuffs = 'cuff-' + label;
+        limbs.set(rule.cuffs, { ...style, key: rule.cuffs, base: 'sleeves', cuff: layer === 22 ? 0.53 : 0.9 });
+      }
       if (parts[label]) continue;
-      if (stripes[name] !== undefined) {
-        const stripe = stripes[name];
-        parts[label] = { layout: 'body', atlas: stripe >= 2 ? 3 : 1, dy: (stripe % 2) * height, z: stripe === 3 ? 15 : stripe + 1, mix: stripe === 1 ? 0.64 : 0.88 };
-      } else {
-        const { attach, clips } = grip[name] ? await held(pack, name, layer === 2) : await wearable(pack, name);
+      if (layer === 20 && [1056,1058].includes(style?.anim)) {
+        const { attach, clips } = await wingArmor(pack, style);
         layouts[label] = clips;
-        parts[label] = { layout: label, atlas: 2, attach, mix: name.startsWith('hair') ? 0.98 : 0.83 };
+        parts[label] = { layout: label, atlas: 1, attach, mix: 0.79 };
+      } else if (style && stripes[name] !== undefined) {
+        limbs.set(label, style);
+      } else if (style && (name === 'cape' || torso[name] || name === 'skirt')) {
+        fitted.set(label, style);
+      } else {
+        if (name === 'bow' || name === 'crossbow') bows.set(label,style);
+        const { attach, clips } = grip[name] ? await held(pack, name, layer === 2, style)
+          : name === 'ring' || name === 'bracelet' ? await handJewelry(pack, name, style)
+          : await wearable(pack, name, builds, style);
+        layouts[label] = clips;
+        parts[label] = { layout: label, atlas: 1, attach, mix: name.startsWith('hair') ? 0.98 : 0.83 };
       }
     }
   }
   const archery = new Map();
-  for (const [female, drawings] of builds) archery.set(female, await archeryFrames(pack,drawings));
-  return { archery, gear: await atlas(pack.image, 'gear', store), pixels: pack.image, parts, layouts,
+  for (const [female, drawings] of builds) {
+    const shots = new Map(), styles = new Map();
+    for (const [label,style] of bows) {
+      const key = style?.id;
+      if (!styles.has(key)) styles.set(key,await archeryFrames(pack,drawings,style));
+      shots.set(label,{ sample:styles.get(key), cross:style ? style.base === 'crossbow' : undefined });
+    }
+    archery.set(female,shots);
+  }
+  const pixels = pack.finish();
+  return { archery, gear: await atlas(pixels, 'gear', store), pixels, parts, layouts, fitted, limbs,
     looks: [{ body: 'base', slots, ignore, optional: Object.keys(slots).map(Number) }] };
 }
 
@@ -356,7 +392,7 @@ function clearFaces(body, parts, layouts, pixels, archery) {
   const fitted = { ...layouts };
   for (const { attach, layout } of Object.values(parts)) {
     if (!['left','right','bow','back'].includes(attach)) continue;
-    const clips = layouts[layout];
+    const clips = layouts[layout], shot = archery.get(layout);
     const output = fitted[layout] = { ...clips };
     for (const [g, banks] of Object.entries(body)) {
       const source = clips[g] ?? clips['*'];
@@ -366,8 +402,9 @@ function clearFaces(body, parts, layouts, pixels, archery) {
         const adjusted = frames.map((frame, k) => {
           const row = rows[Math.floor(k * rows.length / frames.length)];
           const aiming = attach === 'bow' && (frame.pose === 14 || frame.pose === 18);
-          const cross = +g === 19 || +g === 28 || +g === 68;
-          const ready = aiming ? archery(frame.pose,d,cross,k >= (cross ? 3 : 4)) : row;
+          const cross = shot?.cross ?? (layout.startsWith('crossbow') || [19,28,68].includes(+g));
+          const ready = aiming ? shot.sample(frame.pose,d,cross,k >= (cross ? 3 : 4))
+            : layout === 'bracelet' || layout.startsWith('w14a') ? { ...row, turn: wristAngle(frame) } : row;
           const result = project(ready, frame, attach);
           changed ||= result !== row;
           return result;
@@ -379,26 +416,69 @@ function clearFaces(body, parts, layouts, pixels, archery) {
   return fitted;
 }
 
+// A stationary crop is already covered by the wildcard in the client.
+// Retain the explicitly timed actions only where a phase actually differs.
+function compact(layouts) {
+  const out = {};
+  for (const [name, clips] of Object.entries(layouts)) {
+    if (!clips['*']) {
+      out[name] = clips;
+      continue;
+    }
+    const idle = JSON.stringify(clips['*']);
+    out[name] = Object.fromEntries(Object.entries(clips).filter(([g,bank]) => g === '*' || JSON.stringify(bank) !== idle));
+  }
+  return out;
+}
+
+// A weapon repeats the same handful of grip transforms across thousands
+// of ticks. Intern the crop and transform together, within its own track.
+function internFrames(parts, layouts) {
+  for (const [name,part] of Object.entries(parts)) {
+    if (!/^h[12]-/.test(name)) continue;
+    const dict = new Map(), frames = [];
+    const keyOf = row => {
+      const key = JSON.stringify(row);
+      if (!dict.has(key)) dict.set(key, frames.push(row) - 1);
+      return dict.get(key);
+    };
+    parts[name] = { ...part, frames };
+    layouts[name] = Object.fromEntries(Object.entries(layouts[name]).map(([action,bank]) =>
+      [action, facings(d => bank[d].map(keyOf))]));
+  }
+}
+
 export async function wardrobeWorld(items, store) {
-  const builds = new Map();
-  for (const female of [false,true]) builds.set(female, await sheets(female,store));
-  const { gear, archery, pixels, parts, layouts, looks } = await equipment(items, store, builds);
+  const builds = new Map(), masks = new Map();
+  for (const female of [false,true]) builds.set(female, await sheets(female,masks));
+  const { gear, archery, pixels, parts, layouts, looks, fitted, limbs } = await equipment(items, store, builds);
+  const fabrics = await weave(fitted, builds, store);
+  const banks = new Map();
+  for (const [female, drawings] of builds) {
+    banks.set(female, await limbBank(limbs, drawings, masks.get(female), 2 + fabrics.atlases.length, store));
+    masks.delete(female);
+  }
   return async wearer => {
     const female = [401, 606, 667].includes(wearer);
     const drawings = builds.get(female);
-    const atlas = await actorSheet(drawings, wearer, store);
+    const atlas = await actorSheet(drawings, wearer, female, store);
     const actions = wearer >= 666 ? { ...cycles, ...flight } : cycles;
     const body = {};
     for (const [group, indices] of Object.entries(actions)) {
       body[group] = facings(d => indices.map((n,k) => {
-        const frame = drawings[n === 14 && d === 1 ? 2 : d][n].rect;
+        const frame = gaitFrame(drawings[d],+group,k) ?? drawings[n === 14 && d === 1 ? 2 : d][n].rect;
         const rise = lift(+group,k,d);
         return rise ? { ...frame, cy: frame.cy + rise } : frame;
       }));
     }
+    const bank = banks.get(female);
+    const tracks = { ...parts };
+    const equipmentLayouts = compact(clearFaces(body, parts, layouts, pixels, archery.get(female)));
+    internFrames(tracks, equipmentLayouts);
     return {
-      format: 'nodeuo.character-world', schemaVersion: 1, wearer, atlases: [atlas, masks.get(female)[0], gear, masks.get(female)[1]],
-      parts: { base: { layout: 'body', atlas: 0, dye: 'skin' }, ...parts }, layouts: { body, ...clearFaces(body, parts, layouts, pixels, archery.get(female)) }, looks,
+      format: 'nodeuo.character-world', schemaVersion: 1, wearer, atlases: [atlas, gear, ...fabrics.atlases, ...bank.atlases],
+      parts: { base: { layout: 'body', atlas: 0, dye: 'skin' }, ...tracks, ...fabrics.parts, ...bank.parts },
+      layouts: { body, ...equipmentLayouts, ...fabrics.layouts, ...bank.layouts }, looks,
     };
   };
 }

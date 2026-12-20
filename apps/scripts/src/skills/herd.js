@@ -3,16 +3,10 @@
 // passive animals (notoriety 1 = innocent / 3 = neutral). Failure yields
 // a system message.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill as readSkill } from '../_rules.js';
 import { mobileBySerial } from '../_entities.js';
 
 const SKILL_HERDING = 21;
-
-function readSkill(mob, id) {
-  if (!mob?.skills) return 0;
-  const raw = mob.skills[id] ?? mob.skills[String(id)] ?? 0;
-  return normalizeSkillValue(raw);
-}
 
 export default function register(api) {
   if (!api.targeting || !api.world) return () => {};

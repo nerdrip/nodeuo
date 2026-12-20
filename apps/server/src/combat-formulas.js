@@ -13,6 +13,7 @@
 // energy) routes through `applyResistanceTyped` from the same module.
 
 import { effectiveAttributes, applyResistanceTyped } from './world/attributes.js';
+import { equippedSkill, equippedStat } from './world/item-studio.js';
 
 function _attrs(mob) {
   try { return effectiveAttributes(mob); }
@@ -49,12 +50,12 @@ export function normalizeSkillValue(value) {
 
 /** Read a skill value from a mobile, defaulting to 0. Tolerates string ids
  *  (the persistence layer round-trips skills via JSON, which keys-as-strings). */
-export function effectiveSkill(mob, skillId) {
-  if (!mob || !mob.skills) return 0;
-  const direct = mob.skills[skillId];
-  if (typeof direct === 'number') return normalizeSkillValue(direct);
-  const str = mob.skills[String(skillId)];
-  return typeof str === 'number' ? normalizeSkillValue(str) : 0;
+export function baseSkill(mob, skillId, fallback = 0) {
+  return normalizeSkillValue(mob?.skills?.[skillId] ?? fallback);
+}
+
+export function effectiveSkill(mob, skillId, fallback = 0) {
+  return equippedSkill(mob, skillId, baseSkill(mob, skillId, fallback));
 }
 
 /** Use the same skill for an attack roll and its training roll. */
@@ -250,7 +251,7 @@ function swingChance(attacker, defender, skipEvasion, skipParry, nowMs) {
  * + `<stat>Buff`. Bug-hunt #6 P2 #2.
  */
 export function effectiveStat(mob, statKey, now = Date.now()) {
-  let val = mob?.[statKey] | 0;
+  let val = equippedStat(mob, statKey) | 0;
   const debuffUntil = Number(mob?.[`${statKey}DebuffUntil`]) || 0;
   if (debuffUntil > now) val -= (mob[`${statKey}Debuff`] ?? 10);
   const buffUntil = Number(mob?.[`${statKey}BuffUntil`]) || 0;
@@ -297,7 +298,7 @@ function naturalStrengthDelta(attacker, nowMs) {
 export function damageMultiplier(attacker) {
   const tactics = effectiveSkill(attacker, SKILL_TACTICS);
   const anatomy = effectiveSkill(attacker, SKILL_ANATOMY);
-  const str = Math.max(0, attacker?.str ?? 0);
+  const str = equippedStat(attacker, 'str');
   return 1 + tactics * 0.00625 + anatomy * 0.005 + str / 300;
 }
 

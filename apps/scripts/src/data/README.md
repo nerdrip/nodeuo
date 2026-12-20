@@ -1,12 +1,19 @@
 # `apps/scripts/src/data/` — taxonomy
 
-Two kinds of files live in this folder, organised into two subdirs.
-Knowing which kind you're editing tells you what changes when you save,
-and which loaders touch it at boot.
+The installed pack has two source directories, `config/` and `world/`.
+Admin changes live separately in `local/overrides/` and `local/custom/`.
+See [Content Studio](../../../../docs/admin/content-layers.md) for comparison, recovery and backups.
+
+Use `readContentJSON(file)` from `../_content-layers.js` to read a general catalogue at runtime.
+Use `readDefinitionLayers` or `readDefinitionRows` from `../_definition-layers.js` for items, NPCs and monsters.
+Reading a source JSON file directly returns only the shipped values.
 
 ```
 data/
 ├── README.md          (this file)
+├── local/             (ignored, created on the first local edit)
+│   ├── overrides/     (changes to the installed pack, including hidden placements)
+│   └── custom/        (new local records)
 ├── config/            (A — source-of-truth templates)
 │   ├── npcs.json      (authored NPC archetypes)
 │   ├── monsters.json  (authored hostile and ambient creature templates)
@@ -42,7 +49,7 @@ data/
 Every hardcoded `const ALTARS = [...]` / `const NPCS = [...]` /
 `const ENCOUNTERS = [...]` block in `spawns/*.js` has been lifted into
 `world/spawns/*.json`. The script keeps the logic; the JSON owns the
-data. Edit the JSON and `[reload`.
+data. Use the Data Editor for local changes and activate with `[reload`. Editing the installed JSON in code replaces the default.
 
 Regex literals in source (`region: /Hythloth/i`) are stored as a string
 in JSON; the loader compiles to `new RegExp(src, 'i')` at script-load.
@@ -61,7 +68,7 @@ craft, drop, or skill check after the next script reload.
 | --- | --- | --- |
 | **`config/npcs.json`** | Authored NPC archetypes. `definitionId` identifies the role, `bodyId` selects the graphic, and `behavior`, `vendorKind`, `outfit` and `stats` configure the character. Named placements may supply a personal name. | `data.js` → `NpcRegistry` → `npcs/vendors/vendor.js` |
 | **`config/monsters.json`** | Authored creature templates keyed by `definitionId`, with `bodyId`, stats, damage, notoriety, AI, loot and optional boss, pet, outfit and skill metadata. | `data.js` → `MonsterRegistry` → `npcs/ai/aggressive.js` |
-| `mobile-types.json` | Generated ServUO classes fill gaps in the two registries after the authored definitions load. Use the authored files for local overrides. | `npcs/00-servuo-mobile-catalog.js` |
+| `mobile-types.json` | Generated ServUO classes fill gaps in the two registries after the authored definitions load. Use NPC Studio to override imported records locally. | `npcs/00-servuo-mobile-catalog.js` |
 | `npc-names.json` | Random name pools — `human.male`/`human.female` (1487 / 2110), `tokuno`/`elf`/`gargoyle` + per-monster pools (daemon, ratman, lizardman, savage…). Extracted from ServUO `Data/names.xml` by `tools/extractors/extract-names.mjs`. | `server/src/world/npc-names.js#pickNameForMob` |
 | `items.json` | Item templates (graphic, layer, weight, stackable, script hook). | `data.js` → `templates.registerTemplate` |
 | `item-types.json` | Item-type→kind tags (`'weapon'`, `'armor'`, `'reagent'`) for filtering and crafting input lookup. | crafting system + admin gump |

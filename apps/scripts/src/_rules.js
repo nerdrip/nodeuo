@@ -3,12 +3,13 @@ export function normalizeSkillValue(value) {
   return n > 120 ? n / 10 : n;
 }
 
-export function effectiveSkill(mob, skillId) {
-  if (!mob || !mob.skills) return 0;
-  const direct = mob.skills[skillId];
-  if (typeof direct === 'number') return normalizeSkillValue(direct);
-  const str = mob.skills[String(skillId)];
-  return typeof str === 'number' ? normalizeSkillValue(str) : 0;
+export function effectiveSkill(mob, skillId, fallback = 0) {
+  const read = mob?._world?._combat?.effectiveSkill;
+  return read ? read(mob, skillId, fallback) : normalizeSkillValue(mob?.skills?.[skillId] ?? fallback);
+}
+
+export function equippedStat(mob, stat, fallback = 0) {
+  return mob?._world?._combat?.equippedStat?.(mob, stat, fallback) ?? mob?.[stat] ?? fallback;
 }
 
 export function raceOf(mob) {

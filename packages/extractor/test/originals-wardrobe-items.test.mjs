@@ -16,7 +16,7 @@ const arts = new Set([
   'hairKnot', 'horns', 'beard', 'shirt', 'blouse', 'tunic', 'tabard', 'leather', 'plate', 'coat', 'cape', 'robe',
   'apron', 'skirt', 'shorts', 'pants', 'leatherLegs', 'plateLegs', 'boots', 'shoes', 'sandals', 'belt', 'sash',
   'gloves', 'sleeves', 'neck', 'ring', 'bracelet', 'earring', 'helm', 'fullHelm', 'wizard', 'hat', 'bandana', 'crown',
-  'book', 'sword', 'axe', 'bow', 'staff', 'shield', 'dagger', 'hammer', 'spear', 'torch',
+  'book', 'sword', 'axe', 'bow', 'staff', 'shield', 'dagger', 'hammer', 'spear', 'torch', 'travelPack',
 ]);
 const tile = (layer, animId, name = '') => ({ layer, animId, name, flags: FLAG_WEARABLE });
 
@@ -36,7 +36,8 @@ test('only wearable graphics enter the map, including unnamed armour and hand-sp
   assert.equal(map.get(4).get(6), 'plateLegs');
   assert.equal(map.get(13).get(7), 'plate');
   assert.equal(map.get(7).get(8), 'skirt');
-  assert.equal(map.size, 5);
+  assert.equal(map.get(20).get(10), 'travelPack');
+  assert.equal(map.size, 6);
 });
 
 test('a vendor override preserves the same graphic on its ordinary layer', () => {
@@ -70,7 +71,7 @@ function check(layer, id, expected) {
 test('all supported local wearables and configured equipment use registered artwork', local, () => {
   for (const [id, row] of statics.entries()) {
     if (row?.flags & FLAG_WEARABLE && row.layer > 0 && row.layer < 25
-        && row.layer !== 15 && row.layer !== 21 && row.animId !== 1639) check(row.layer, id);
+        && row.layer !== 15 && row.layer !== 21) check(row.layer, id);
   }
   for (const { equipLayer, artId } of definitions) {
     if (equipLayer && equipLayer !== 21 && equipLayer !== 25) check(equipLayer, artId);

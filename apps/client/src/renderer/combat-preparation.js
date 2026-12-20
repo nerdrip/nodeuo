@@ -149,7 +149,7 @@ export class CombatPreparation {
       for (const layer of WORN_LAYERS) {
         const item = pose.equipment?.get(layer);
         if (!item || (covered & (1 << layer))) continue;
-        const { animBody } = assets.resolveEquipAnim(body, item.itemId, item.hue);
+        const { animBody } = assets.resolveEquipAnim(body, item.itemId, item.hue, item.classicAnimationId);
         if (animBody) warm(animBody, assets.equipmentArtContext(animBody, body, item.itemId));
       }
     });

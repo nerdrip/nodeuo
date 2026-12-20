@@ -4,17 +4,12 @@
 // killer's name (and last known thief if the body was looted).
 // Skill-gated: 30+ to read kills, 80+ to read recent looters.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill as readSkill } from '../_rules.js';
 import { itemBySerial, mobileBySerial } from '../_entities.js';
 
 const SKILL_FORENSIC = 20;
 const COOLDOWN_MS = 5000;
 const cooldown = new WeakMap();
-
-function readSkill(mob, id) {
-  const raw = mob?.skills?.[id] ?? mob?.skills?.[String(id)] ?? 0;
-  return normalizeSkillValue(raw);
-}
 
 export default function register(api) {
   if (!api.commands || !api.targeting) return () => {};

@@ -1,18 +1,30 @@
 # ISO world editor
 
-The full-screen ISO editor at **Admin → World → ISO editor** uses the same isometric transform, tile metadata, static atlas, multi catalog, collision rules, and canonical world mutation APIs as the game. It does not modify Ultima Online client files. Runtime statics, houses, boats, and mobiles are visible to standard and NodeUO clients through normal UO world packets. Terrain overrides are a negotiated NodeUO extension; an unmodified Classic client continues to use its local map files and therefore does not render those land-only overrides.
+The full-screen ISO editor at **Admin → World Editor** (`/editor`) uses the same isometric transform, tile metadata, static atlas, multi catalog, collision rules, and canonical world mutation APIs as the game. It does not modify Ultima Online client files. Runtime statics, houses, boats, and mobiles are visible to standard and NodeUO clients through normal UO world packets. Terrain overrides are a negotiated NodeUO extension; an unmodified Classic client continues to use its local map files and therefore does not render those land-only overrides.
+
+Use [World setup](world-setup.md) for the separate task of populating facets with decorations, portals and NPCs.
 
 ## Everyday workflow
 
-1. Select a facet or known location, then pan with WASD/middle drag and zoom with the wheel.
+1. Select a facet or known location, then pan with WASD, middle drag or **Pan** and zoom with the wheel. The **Tools** button hides the panel on smaller displays. Use **Pan** to drag without painting on a touch screen.
 2. Search the complete land/static tile catalog by name, decimal ID, or hexadecimal ID. Filter static art by category and save favorites.
-3. Choose a brush, hue, Z policy, exact brush size, and path spacing.
+3. In **Brush**, choose land or a static object. Brush sizes run from 1 × 1 through 16 × 16. **Surface** follows the current elevation or floor slice. **Fixed Z** sets an absolute elevation. **Offset** adds a signed value to the current level. Statics have a hue and paths have a spacing control.
 4. Paint continuously, click individual statics, Shift-drag a rectangle, or use **Draw path** for roads, walls, hedges, rivers, and decoration lines.
-5. Use **Select / transform** to mark a rectangle. Move, rotate, mirror, copy, or delete editable statics. Runtime items are converted into an atomic remove-plus-add draft when moved.
+5. Use **Terrain → Select on map** to mark a rectangle. Move, rotate, mirror, copy, or delete editable statics. Runtime items are converted into an atomic remove-plus-add draft when moved.
 6. Review the green pending overlay and red removals. Undo/redo operates on complete gestures rather than individual mousemove events.
-7. Select **Save all**, review the transaction modal, and commit. Large drafts are split into validated 4,096-operation server transactions; an uncommitted remainder stays queued after any rejection.
+7. Select **Save all** or press Ctrl+S, review the transaction modal, and commit. Large drafts are split into validated 4,096-operation server transactions; an uncommitted remainder stays queued after any rejection.
 
 Unsaved work is debounced into browser storage and recovered after an accidental reload when it fits the browser quota. Export a patch for review or transfer between environments. Discard uses an explicit destructive confirmation.
+
+## Generate terrain
+
+1. Open **Terrain**. Drag a rectangle or enter the start coordinates, width and height. **Centre on camera** moves the rectangle to the current view. The complete area must fit on the loaded map. Zoom out for larger areas, up to 64 × 64 tiles.
+2. Choose **Flat ground** for an absolute Z, **Replace surface** to retain height, **Raise or lower** to retain the surface, **Ramp** for a slope along one axis, **Hill or valley** for a signed height change, or **Island** for a seeded coastline. The island uses sea level, peak height, beach width in tiles, ground material and coast seed. A selection over existing ground can replace it with water.
+3. Keep **Skip tiles with buildings or objects** selected to protect occupied cells and pending placements. Click **Preview on map**. Editing values updates the terrain preview, affected count, protected count and elevation range. Escape cancels the preview. The preview leaves the draft and collision data unchanged.
+4. Choose **Add to draft** when satisfied. Undo and redo include the whole generated area in a single step. **Save all** shows the facet, coordinate range and operation counts before committing. A rejected batch stays in the draft.
+5. The **Build** panel contains spawners, prefabs, houses and teleport controls. Use **View** for grid and layer visibility, floor slicing, bookmarks and patch exchange. Importing over an existing draft requires confirmation. Invalid patches and sections over 16,384 entries are rejected in full.
+
+Terrain is stored as overlay edits on the selected facet. This workflow leaves the original map files intact. Generating new binary map files and adding extra facets are outside the editor.
 
 ## Paths and area brushes
 
@@ -22,7 +34,7 @@ Rectangles and server mutations are capped at 4,096 entries. This keeps validati
 
 ## Landscape layers
 
-Open **Landscape layers**, choose **Woodland**, **Wildflower meadow**, **Rocky hillside** or **Static favorites**, then use **Select area** and drag a rectangle entirely inside the loaded area. Choose density, spacing and a seed, and press **Scatter in selection**. The same selection, seed, settings and ground produce the same pattern. The brush checks the local terrain, skips occupied cells and steep slopes, and pairs foliage with the corresponding trunk for woodland placements.
+Open **Terrain → Landscape layers**, choose **Woodland**, **Wildflower meadow**, **Rocky hillside** or **Static favorites**, then use **Select area** and drag a rectangle entirely inside the loaded area. Choose density, spacing and a seed, and press **Scatter in selection**. The same selection, seed, settings and ground produce the same pattern. The brush checks the local terrain, skips occupied cells and steep slopes, and pairs foliage with the corresponding trunk for woodland placements.
 
 Each pass creates one removable draft layer. Use **Undo** or the matching **Remove** button to clear it. **Save all** includes every pending layer in the ordinary static review. Layer names belong to the draft. Published rows become regular world objects. Finish or discard the current draft before switching facets. A recovered draft takes precedence over a camera link from Director.
 

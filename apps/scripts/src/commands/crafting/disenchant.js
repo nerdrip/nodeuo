@@ -1,5 +1,5 @@
 import { resolveItemArg } from '../_targeting-helpers.js';
-import { normalizeSkillValue } from '../../_rules.js';
+import { effectiveSkill } from '../../_rules.js';
 import { findBackpack, isInPack } from '../../_inventory.js';
 import { destroyItemBySerial } from '../../_items.js';
 
@@ -27,11 +27,6 @@ import { destroyItemBySerial } from '../../_items.js';
 
 const SKILL_TINKERING = 38;
 const COOLDOWN_MS = 5_000;
-
-function effectiveSkill(mob) {
-  const raw = mob.skills?.[SKILL_TINKERING] ?? mob.skills?.['38'] ?? 0;
-  return normalizeSkillValue(raw);
-}
 
 /** Total intensity score across props. Boolean flags count as 5. */
 function totalIntensity(props) {
@@ -90,7 +85,7 @@ export default function (api) {
       }
       cooldowns.set(mob.serial, now + COOLDOWN_MS);
 
-      const skill = effectiveSkill(mob);
+      const skill = effectiveSkill(mob, SKILL_TINKERING);
       const { ok, reason, recoveryPct } = rollSuccess(skill);
       if (reason === 'unskilled') {
         ctx.state.sendSystemMessage('You lack the Tinkering skill (70+) to disenchant magic.');

@@ -3,7 +3,7 @@
 // "You judge them to be in great health" + a vague stat band based on
 // the user's Anatomy skill.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { mobileBySerial } from '../_entities.js';
 
 const SKILL_ANATOMY = 2;
@@ -42,9 +42,7 @@ export default function register(api) {
       api.targeting.request(ctx.state, (picked) => {
         const target = mobileBySerial(api, picked?.serial >>> 0);
         if (!target) { ctx.state.sendSystemMessage('No such target.'); return; }
-        const skill = normalizeSkillValue(
-          mob.skills?.[SKILL_ANATOMY] ?? mob.skills?.[String(SKILL_ANATOMY)] ?? 0,
-        );
+        const skill = effectiveSkill(mob, SKILL_ANATOMY);
         // Skill check — gain a chance proportional to mob HP (harder
         // to read on a fresh creature than a heavily-wounded one).
         const difficulty = 30 + Math.floor((target.hpMax ?? 50) / 5);

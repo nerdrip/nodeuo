@@ -4,7 +4,7 @@
 // Healing skill applies to players). Burns 1 bandage on success;
 // keeps it on resist (fizzle).
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill as readSkill } from '../_rules.js';
 import { findBackpack, findInPack } from '../_inventory.js';
 import { destroyItemBySerial } from '../_items.js';
 import { nearbyMobiles, sendToClientsNear } from '../_spatial.js';
@@ -52,12 +52,6 @@ function healerPayment(api, owner) {
     }
     return true;
   };
-}
-
-function readSkill(mob, id) {
-  if (!mob.skills) return 0;
-  const raw = mob.skills[id] ?? mob.skills[String(id)] ?? 0;
-  return normalizeSkillValue(raw);
 }
 
 export default function register(api) {

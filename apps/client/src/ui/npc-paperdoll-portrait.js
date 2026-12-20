@@ -9,7 +9,8 @@ import { BODY_HUMAN_MALE, isDeadBody, isHumanoidBody, paperdollBodyGump } from '
 import { LAYER_BACKPACK } from '../shared/layers.js';
 import { staticFlags } from '../shared/tiledata.js';
 import { FLAG_PARTIAL_HUE } from '../shared/tiledata-flags.js';
-import { paperdollEquipment } from './gumps/paperdoll-gump.js';
+import { figureParts, paperdollEquipment } from './gumps/paperdoll-gump.js';
+import { paperdollItemId } from '../assets/equipment-presentation.js';
 
 function portraitArtwork({ body = BODY_HUMAN_MALE, hue = 0, equipment = [] }) {
   const entries = Array.isArray(equipment) ? equipment.filter((item) => item && typeof item === 'object').slice(0, 32) : [];
@@ -17,10 +18,9 @@ function portraitArtwork({ body = BODY_HUMAN_MALE, hue = 0, equipment = [] }) {
   const base = { gumpId: paperdollBodyGump(body), hue, mode: 2 };
   const worn = paperdollEquipment(mob).filter(({ layer }) => layer !== LAYER_BACKPACK);
   const layers = [base, ...worn.map(({ eq, gumpId }) => ({ gumpId, hue: eq.hue ?? 0,
-    mode: ((eq.hue & 0x4000) || (staticFlags(assets.tiledata, eq.itemId) & FLAG_PARTIAL_HUE)) ? 2 : 1,
+    mode: ((eq.hue & 0x4000) || (staticFlags(assets.tiledata, paperdollItemId(eq, assets.graphicsVersion)) & FLAG_PARTIAL_HUE)) ? 2 : 1,
   }))];
-  return { layers, equipment: mob.equipment,
-    fitParts: [base.gumpId, ...worn.map(({ eq, gumpId, layer }) => ({ gumpId, itemId: eq.itemId, layer }))] };
+  return { layers, equipment: mob.equipment, fitParts: figureParts(base.gumpId, worn) };
 }
 
 export function portraitLayers(appearance = {}) {
@@ -35,8 +35,9 @@ async function loadHumanoidPortrait(body, appearance, valid) {
   const classic = Boolean(canonicalPaperdollFitDescriptor(assets, wearer));
   const fitted = await originalPaperdollFit(assets, wearer, fitParts, file, valid, equipment);
   if (!valid() || (body === wearer && file !== originalsPaperdollFitDescriptor(assets, wearer, equipment))) return [];
-  const stack = paperdollStack(fitted?.fit, layers.map((art, index) =>
-    ({ art, layer: fitParts[index]?.layer ?? 0, itemId: fitParts[index]?.itemId })));
+  const rows = layers.map((art, index) => ({ art, layer: fitParts[index]?.layer ?? 0, itemId: fitParts[index]?.itemId }))
+    .filter((_, index) => fitted?.fit?.characterPaperdoll || !fitParts[index]?.characterOnly);
+  const stack = paperdollStack(fitted?.fit, rows);
   return stack.map(async ({ art, itemId, layer }) => ({ ...art,
     texture: fitted ? fitted.textures.get(originalPaperdollFitKey(art.gumpId, itemId, layer))
       : await (classic ? assets.gumpTexture(art.gumpId, { classic: true }) : assets.gumpTexture(art.gumpId)).catch(() => null),

@@ -1,7 +1,7 @@
 import { NodeUOWorldField } from '@uo/nodeuo-protocol';
 import { EntityDirty } from '../world/interest-management.js';
 import { SectorIndex, sectorKeyForPosition, sectorSize } from '../world/sectors.js';
-import { trySendNodeUOEntityBatch, trySendNodeUOEntityRemovals } from '../net/handlers/nodeuo-modern.js';
+import { hasWornArt, trySendNodeUOEntityBatch, trySendNodeUOEntityRemovals } from '../net/handlers/nodeuo-modern.js';
 
 const VIEWER_RANGE = 32;
 const MAX_CACHED_SECTORS = 64;
@@ -98,7 +98,8 @@ export function installNodeUOReplication(ctx) {
       if (candidates === ctx.connections) stats.fullFanoutScans++;
       for (const state of candidates) {
         stats.candidateChecks++;
-        if (!visibleTo(state, row.serial, row.kind)) continue;
+        if (!visibleTo(state, row.serial, row.kind)
+            && !(row.kind === 'item' && hasWornArt(entity) && visibleTo(state, entity.parent, 'mobile'))) continue;
         stats.viewerRows++;
         // Canonical UO already handles classic updates. Preserve negotiated
         // removal notifications even on a connection without JSON batches.

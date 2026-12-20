@@ -32,7 +32,7 @@ import { assets } from '../assets/asset-manager.js';
 import { saveGraphicsVersion, usesGfxV2 } from '../assets/gfxv2.js';
 import { originalsStatus, prepareLoginGraphics, probeLoginGraphics, restoreClassicGraphics } from '../assets/login-graphics.js';
 import { world } from '../world/world.js';
-import { LoginPortrait, creationPortrait, rosterPortraitControls } from './login-portraits.js';
+import { LoginPortrait, creationPortrait, rosterPortraitControls, showsCreationPants } from './login-portraits.js';
 import { portraitSlot, recordPortrait, rosterPortrait } from './roster-portrait.js';
 import {
   ADVANCED_PROFESSION_ID, CLOTHING_HUES,
@@ -1082,7 +1082,7 @@ export class LoginScene extends Scene {
     const beardList = creationBeardStyles(c.race, c.sex);
     const beardOpts = beardList.map((s) => `<option value="${s.id}" ${s.id === c.beardId ? 'selected' : ''}>${esc(s.label)}</option>`).join('');
     const showBeard = beardList.length > 1;
-    const showPants = c.race !== 2;
+    const showPants = showsCreationPants(c.race);
     const hairStyleLabel = c.race === 2 ? 'Horn Style' : 'Hair Style';
     const hairColorLabel = c.race === 2 ? 'Horn Color' : 'Hair Color';
     const beardLabel = c.race === 2 ? 'Facial Horns' : 'Beard Style';
@@ -1588,12 +1588,14 @@ export class LoginScene extends Scene {
     // has accepted a character. This materially improves cold login without
     // changing the UO network flow.
     this._setLoadingProgress(0.68, 'Shard accepted · warming nearby terrain');
-    const { GameScene } = await this._prepareWorld();
+    const { GameScene, prepareArrivalCharacters } = await this._prepareWorld();
+    let stopPreparing;
     try {
       const warmup = this._warmInitialTerrain().then(
         () => ({ completed: true }),
         (error) => ({ error }),
       );
+      stopPreparing = prepareArrivalCharacters?.();
       let timeoutId;
       const outcome = await Promise.race([
         warmup,
@@ -1614,6 +1616,8 @@ export class LoginScene extends Scene {
       // Streaming can recover inside GameScene, so a corrupt optional static
       // block must not strand the user on the gateway forever.
       console.warn('[login] initial terrain warm-up failed', error?.message ?? error);
+    } finally {
+      stopPreparing?.();
     }
     this._setLoadingProgress(1, 'Britannia is ready');
     // Allow the completed bar to paint once before the DOM scene is swapped.

@@ -2,6 +2,7 @@
 // catalogue into the server engine via setAddons.
 
 import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -66,9 +67,9 @@ export default function register(api) {
   let json = {};
   try {
     const generated = fs.existsSync(GENERATED)
-      ? JSON.parse(fs.readFileSync(GENERATED, 'utf8'))
+      ? readContentJSON(GENERATED)
       : {};
-    const authored = JSON.parse(fs.readFileSync(DATA, 'utf8'));
+    const authored = readContentJSON(DATA);
     json = { ...generated, ...authored };
   }
   catch (e) { api.log?.(`addons: ${e.message}`); return () => {}; }

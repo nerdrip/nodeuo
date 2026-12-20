@@ -16,7 +16,7 @@
 // kind-tagged trap items use a static difficulty of 60, while chests
 // scale by `trapPower` (15..120 from ServUO TreasureMap tier table).
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill as skillOf } from '../_rules.js';
 import { destroyItemBySerial } from '../_items.js';
 import { itemBySerial } from '../_entities.js';
 
@@ -30,11 +30,6 @@ const TRAP_KINDS = new Set([
 ]);
 
 const cooldown = new WeakMap();
-
-function skillOf(mob, id) {
-  if (!mob?.skills) return 0;
-  return normalizeSkillValue(mob.skills[id] ?? mob.skills[String(id)] ?? 0);
-}
 
 export default function register(api) {
   if (!api.commands) return () => {};

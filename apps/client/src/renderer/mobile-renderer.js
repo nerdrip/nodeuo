@@ -24,6 +24,7 @@ import { worldToScreenX, worldToScreenY, depthKey, LAYER_MOBILE } from './iso.js
 import { camera } from './camera.js';
 import { world } from '../world/world.js';
 import { assets } from '../assets/asset-manager.js';
+import { animationItemId } from '../assets/equipment-presentation.js';
 import { applyHueTo, applyMountHueTo } from './hue-filter.js';
 import { MobileAnimation, Action, ANIMATION_PRIORITY, resolveGroup, resolveRenderableGroup } from './mobile-animation.js';
 import { bus } from '../core/event-bus.js';
@@ -42,7 +43,7 @@ import { CombatPreparation } from './combat-preparation.js';
 import { CreatureEncounters } from './creature-encounters.js';
 import { mountInfoForItem } from '../shared/mount-data.js';
 import { originalTribalPaintReferenceBody } from '../assets/originals-creature-animations.js';
-import { characterPose, reusableCharacterPose } from '../assets/originals-character-set.js';
+import { CHARACTER_CUFFS, characterPose, reusableCharacterPose } from '../assets/originals-character-set.js';
 import { originalMobileFit, originalSupplementalMobileFit, originalsFitDescriptor, PENDING_FIT, warmOriginalWearableFit } from '../assets/originals-wearable-fit.js';
 import { GARGOYLE_FLIGHT_FRAME_COUNT, originalsGargoyleFlightAction } from '../assets/originals-fit-supplemental-actions.js';
 import { pickLayerOrder, worldLayerOrder, isLayerCovered } from './mobile-layer-order.js';
@@ -131,7 +132,7 @@ const WIDE_SWING = new Set([526, 614, 617, 624, 628, 648, 659, 676, 677, 930, 93
 const THRUST = new Set([636, 641, 663, 675, 934, 1040]);
 
 function meleeGroup(equipment, look, direction) {
-  const item = equipment?.get(LAYER_TWO_HANDED)?.itemId;
+  const item = animationItemId(equipment?.get(LAYER_TWO_HANDED), 'originals', look?.slots.get(LAYER_TWO_HANDED));
   if (!item || equipment.has(LAYER_ONE_HANDED) || !look?.slots.get(LAYER_TWO_HANDED)?.has(item)) return 9;
   const tile = assets.tiledata?.statics?.[item];
   if (!(tile?.flags & FLAG_WEAPON)) return 9;
@@ -539,7 +540,7 @@ class MobileSprite {
     // flag (bit 0x2). A shield occupies the same layer but lacks the
     // flag, so the war stance falls through to the 1H pose (group 7).
     const tlFlags = twoHanded
-      ? (assets.tiledata?.statics?.[twoHanded.itemId | 0]?.flags | 0)
+      ? (assets.tiledata?.statics?.[animationItemId(twoHanded, assets.graphicsVersion)]?.flags | 0)
       : 0;
     const armed2H = !!twoHanded && (tlFlags & 0x2) !== 0;
     // Play a transition only for a change witnessed in an already loaded
@@ -909,7 +910,10 @@ class MobileSprite {
         const coat = garmentState(mob);
         if (coat && now - coat.time < 1200 && profile.get('video.enhanced2D') && profile.get('video.fieldWeather') === 'full') {
           for (const [layer, sp] of this._equipSprites) {
-            if (layer === 20 || layer === 22 || layer === 23 || layer === 3 || layer === 5) sp.tint = coat.fabric;
+            if (layer === 20 || layer === 22 || layer === 23 || layer === 3 || layer === 5
+                || layer === CHARACTER_CUFFS || (layer === 17 && this._equipSprites.get(CHARACTER_CUFFS)?._uoMobileSourceLayer === 17)) {
+              sp.tint = coat.fabric;
+            }
             else if (layer === 6 || layer === 13 || layer === 19) sp.tint = coat.metal;
           }
         }
@@ -1075,11 +1079,12 @@ class MobileSprite {
     for (const [layer, item] of mob.equipment) {
       if (layer <= 0 || layer === LAYER_BACKPACK || layer >= LAYER_MOUNT) continue;
       if (transition && !(this._readyLayers & ~this._coveredLayers & (1 << layer))) continue;
-      const { animBody } = assets.resolveEquipAnim(mob.body, item.itemId, item.hue);
+      const model = animationItemId(item, assets.graphicsVersion);
+      const { animBody } = assets.resolveEquipAnim(mob.body, model, item.hue, item.classicAnimationId);
       if (!animBody) continue;
       let loading = false;
       if (streamingOnly || this._anim._opening) {
-        const context = assets.equipmentArtContext?.(animBody, mob.body, item.itemId) ?? mob.body;
+        const context = assets.equipmentArtContext?.(animBody, mob.body, model) ?? mob.body;
         loading = assets.isMobileCycleLoading(animBody, this._anim._currentGroupId, direction, context);
         if (streamingOnly && !loading) continue;
       }
@@ -1105,11 +1110,12 @@ class MobileSprite {
     }
     if (this._mountSprite && (incompatible || this._drawnMount !== mountBody)) this._clearMount();
     for (const [layer, sp] of this._equipSprites) {
-      const current = wearsGear && mob.equipment?.get(layer);
+      const current = wearsGear && mob.equipment?.get(layer === CHARACTER_CUFFS ? sp._uoMobileSourceLayer : layer);
       if (!current || current.itemId !== sp._uoMobileItem || current.hue !== sp._uoMobileDye) {
         releaseSprite(sp);
         this._equipSprites.delete(layer);
         this._readyLayers &= ~(1 << layer);
+        this._outfitComplete = false;
         this._stackDirty = true;
       } else if (incompatible) sp.visible = false;
     }
@@ -1130,9 +1136,10 @@ class MobileSprite {
     }
     for (const [layer, item] of mob.equipment) {
       if (layer <= 0 || layer === LAYER_BACKPACK || layer >= LAYER_MOUNT) continue;
-      const { animBody } = assets.resolveEquipAnim(mob.body, item.itemId, item.hue);
+      const model = animationItemId(item, assets.graphicsVersion);
+      const { animBody } = assets.resolveEquipAnim(mob.body, model, item.hue, item.classicAnimationId);
       if (!animBody) continue;
-      const context = assets.equipmentArtContext?.(animBody, mob.body, item.itemId) ?? mob.body;
+      const context = assets.equipmentArtContext?.(animBody, mob.body, model) ?? mob.body;
       const gargoyle = mob.body === BODY_GARGOYLE_FEMALE || mob.body === BODY_GARGOYLE_MALE;
       const bank = gargoyle && !mountBody ? this._anim.currentGroupId(animBody, context) : group;
       frames.warm(animBody, bank, direction, context);
@@ -1418,8 +1425,9 @@ class MobileSprite {
     for (const layer of pickLayerOrder(this._anim.direction)) {
       const item = mob.equipment?.get?.(layer);
       if (!item) continue;
-      const { animBody } = assets.resolveEquipAnim(mob.body, item.itemId, item.hue);
-      equipment.push({ layer, itemId: item.itemId, animBody, body: assets.mobileRenderBody(animBody, mob.body),
+      const itemId = animationItemId(item, assets.graphicsVersion);
+      const { animBody } = assets.resolveEquipAnim(mob.body, itemId, item.hue, item.classicAnimationId);
+      equipment.push({ layer, itemId, animBody, body: assets.mobileRenderBody(animBody, mob.body),
         nonVisual: !animBody || assets.isNonVisualEquipment(animBody, mob.body),
         action: supplemental ?? this._anim.currentGroupId(animBody, mob.body) });
     }
@@ -1441,7 +1449,7 @@ class MobileSprite {
   }
 
   _equipmentFrame(mob, item, body, frames) {
-    const context = assets.equipmentArtContext?.(body, mob.body, item.itemId) ?? mob.body;
+    const context = assets.equipmentArtContext?.(body, mob.body, animationItemId(item, assets.graphicsVersion)) ?? mob.body;
     const { direction, frame } = this._anim;
     // Conventional overlays use the wearer's exact animation, particularly
     // when riding. A missing riding pose cannot be replaced by standing art.
@@ -1454,8 +1462,12 @@ class MobileSprite {
   }
 
   _refreshEquipment(mob, renderBody, wearsGear, fitted, supplemental, mirror, riderY, frames, riderX = 0) {
-    const equipment = wearsGear ? mob.equipment : null;
+    let equipment = wearsGear ? mob.equipment : null;
     const order = fitted?.order;
+    const cuffs = order && fitted.layers.get(CHARACTER_CUFFS);
+    if (cuffs && equipment?.has(cuffs.sourceLayer)) {
+      equipment = new Map(equipment).set(CHARACTER_CUFFS, equipment.get(cuffs.sourceLayer));
+    }
     if (order !== this._characterOrder) {
       if (!order || this._characterOrder?.length !== order.length
           || order.some((layer, i) => layer !== this._characterOrder[i])) this._stackDirty = true;
@@ -1527,9 +1539,10 @@ class MobileSprite {
     // unrelated layers from being drawn or recovering after a turn.
     let ready = 0, complete = true;
     for (const [layer, item] of equipment) {
-      if (layer <= 0 || layer === LAYER_BACKPACK || layer >= LAYER_MOUNT) continue;
+      if (layer <= 0 || layer === LAYER_BACKPACK || (layer >= LAYER_MOUNT && !(cuffs && layer === CHARACTER_CUFFS))) continue;
       let sp = this._equipSprites.get(layer);
-      const native = order ? null : assets.resolveEquipAnim(mob.body, item.itemId, item.hue);
+      const native = order ? null : assets.resolveEquipAnim(mob.body,
+        animationItemId(item, assets.graphicsVersion), item.hue, item.classicAnimationId);
       const animBody = native?.animBody;
       const tex = fitted ? fitted.layers.get(layer) : animBody && this._equipmentFrame(mob, item, animBody, frames);
       const bit = 1 << layer;
@@ -1553,6 +1566,7 @@ class MobileSprite {
         this._stackDirty = true;
       }
       const previous = sp.texture;
+      sp._uoMobileSourceLayer = tex.sourceLayer ?? layer;
       const options = equipmentHueOptions(tex.texture);
       const hue = order ? (tex.dye === 'none' ? 0 : item.hue | 0) : native.hue;
       const mode = order && (tex.dye === 'partial' || tex.dye === 'skin') ? 2 : 1;
@@ -1588,10 +1602,10 @@ class MobileSprite {
       if (statics && !order) {
         const fittedPerson = !!fit && ORIGINALS_PEOPLE.has(mob.body);
         for (const layer of this._equipSprites.keys()) {
-          if (isLayerCovered(mob, layer, statics, ready, fittedPerson)) covered |= 1 << layer;
+          if (isLayerCovered(mob, layer, statics, ready, fittedPerson, assets.graphicsVersion)) covered |= 1 << layer;
         }
       }
-      const robeId = equipment.get(LAYER_ROBE)?.itemId;
+      const robeId = animationItemId(equipment.get(LAYER_ROBE), assets.graphicsVersion);
       if ((fit?.wearer === BODY_ELF_MALE || fit?.wearer === BODY_ELF_FEMALE)
           && fitted.layers.has(LAYER_ROBE) && isHeadCoveredByRobe(robeId)
           && ORIGINALS_ELF_HOOD_TRACKS.has(fit.itemOverrides?.[robeId]?.body)) {

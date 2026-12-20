@@ -19,6 +19,7 @@ import { leafRoofPlacement } from './originals-roof-placements.js';
 import { BODY_FALLBACK, genericMobileBody, idleAction, resolvedMobileBody } from './mobile-atlas.js';
 import { animationAction, CLASSIC_COMBAT_BANK } from '@uo/protocol/animation';
 import { equipmentAnimationBody, resolveEquipmentConversion } from './equipment-art.js';
+import { validModelId } from './equipment-presentation.js';
 import { originalCreatureDefinitionKey, originalTribalPaintReferenceBody } from './originals-creature-animations.js';
 import { loadOriginalCreature } from './originals-creature-stream.js';
 import {
@@ -1960,7 +1961,16 @@ class AssetManager extends FacetAssets {
   }
 
   /** Resolve an equipped item to its animation body and applied hue. */
-  resolveEquipAnim(bodyType, itemId, fallbackHue = 0) {
+  resolveEquipAnim(bodyType, itemId, fallbackHue = 0, classicAnimationId) {
+    if (this.graphicsVersion === 'classic' && validModelId(classicAnimationId)) {
+      // Two definitions may share a ground graphic but wear different tracks.
+      // Keep the item-keyed cache for ordinary gear and apply racial conversion
+      // to the chosen track just as for TileData.
+      const conversion = resolveEquipmentConversion(this.mobilesAtlas, this.tiledata, this.graphicsVersion,
+        bodyType, itemId, classicAnimationId);
+      return { animBody: conversion?.animBody === 0xffff ? 0 : conversion?.animBody ?? classicAnimationId,
+        hue: fallbackHue || conversion?.hue || 0 };
+    }
     const key = equipAnimCacheKey(bodyType, itemId, fallbackHue, this.graphicsVersion);
     const cached = this._equipAnimCache.get(key);
     if (cached) return this._touchCache(this._equipAnimCache, key, cached);

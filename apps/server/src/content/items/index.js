@@ -7,5 +7,6 @@
 
 export {
   getItem, registerItem, unregisterItem, itemsOfKind,
-  getItemByDefinition, getItemByTag, itemVariants,
+  getItemByDefinition, getDefaultItemByDefinition, getItemByTag, itemVariants,
+  allItemDefinitions, defaultItemDefinitions,
 } from './registry.js';

@@ -19,7 +19,8 @@
 // (heartwood / haven-heritage / etc.) take precedence: this loader skips
 // any quest already registered by name.
 
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { rewardAmount } from './_reward.js';
@@ -125,7 +126,7 @@ function loadCatalog() {
   if (_cache) return _cache;
   if (!existsSync(CATALOG)) { _cache = []; return _cache; }
   try {
-    const raw = JSON.parse(readFileSync(CATALOG, 'utf8'));
+    const raw = readContentJSON(CATALOG);
     _cache = (Array.isArray(raw) ? raw : []).map(buildQuestFromEntry);
   } catch { _cache = []; }
   return _cache;

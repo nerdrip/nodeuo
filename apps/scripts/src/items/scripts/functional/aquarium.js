@@ -3,7 +3,7 @@ import { itemBySerial } from '../../../_entities.js';
 import { childrenOf, findBackpack, findInPack, isInPack } from '../../../_inventory.js';
 import { moveItem } from '../../../_movement.js';
 import { allItems } from '../../../_spatial.js';
-import { normalizeSkillValue } from '../../../_rules.js';
+import { effectiveSkill } from '../../../_rules.js';
 // Aquarium — ServUO `Items/Addons/Aquarium/`.
 //
 // Placeable house addon. The state tracks:
@@ -161,7 +161,7 @@ function fishSummary(item) {
 }
 
 function fishingSkill(user) {
-  return normalizeSkillValue(user?.skills?.[SKILL_FISHING] ?? user?.skills?.[String(SKILL_FISHING)] ?? 0);
+  return effectiveSkill(user, SKILL_FISHING);
 }
 
 function pickNetFish(user) {

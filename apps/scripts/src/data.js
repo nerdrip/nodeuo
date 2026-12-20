@@ -10,27 +10,32 @@
 //   data/config/loot-tables.json   — array of LootTable
 //   data/config/monsters.json      — array of MonsterTemplate
 //   data/config/npcs.json          — array of NpcTemplate
+//   data/local/{custom,overrides}/{items,monsters,npcs}.json — local layers
 //   data/config/skills.json        — array of SkillEntry
 //   data/config/gumps.json         — visual server-gump definitions
 //   data/config/server-gump-catalog.json — source-linked server-gump inventory
 
 import fs from 'node:fs';
+import { readContentJSON } from './_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 import { registerLifecycleScripts } from './items/behaviors/lifecycle-scripts.js';
 import { createServerGumpRegistry } from './gumps/definition-runtime.js';
+import { readDefinitionLayers } from './_definition-layers.js';
+import { checkOutfitVariants } from './_studio-outfits.js';
 // Shared housedata accessor — shared with the in-game client and the
 // admin editor so all three surfaces resolve `houseRole` / `doorPiece`
 // identically. See apps/client/src/shared/housedata.js.
 import { buildHousedataAccessor } from '../../client/src/shared/housedata.js';
 
 const here = path.dirname(url.fileURLToPath(import.meta.url));
+const configDir = path.join(here, 'data/config');
 
 function readJson(relPath) {
   const full = path.join(here, relPath);
   if (!fs.existsSync(full)) return null;
   try {
-    return JSON.parse(fs.readFileSync(full, 'utf8'));
+    return readContentJSON(full);
   } catch (e) {
     console.error(`[data-loader] failed to parse ${relPath}: ${e.message}`);
     return null;
@@ -63,6 +68,11 @@ export function validateItemConfig(items) {
     }
     for (const field of ['paperdollGumpId', 'paperdollMaleGumpId', 'paperdollFemaleGumpId']) {
       if (item[field] != null && (!Number.isInteger(item[field]) || item[field] < 0 || item[field] > 0xFFFF)) {
+        errors.push(`${id || at} has invalid ${field}`);
+      }
+    }
+    for (const field of ['classicAnimationId', 'originalsAnimationItemId', 'originalsPaperdollItemId']) {
+      if (item[field] != null && (!Number.isInteger(item[field]) || item[field] < 1 || item[field] > 0xFFFF)) {
         errors.push(`${id || at} has invalid ${field}`);
       }
     }
@@ -105,6 +115,10 @@ export function validateMobileConfig(mobiles, label = 'mobiles') {
     if (mobile.hue != null && (!Number.isInteger(mobile.hue) || mobile.hue < 0 || mobile.hue > 0xFFFF)) {
       errors.push(`${id || at} has invalid hue`);
     }
+    if (mobile.outfit && typeof mobile.outfit==='object' && !Array.isArray(mobile.outfit)) {
+      try { checkOutfitVariants(mobile.outfit,mobile.bodyId); }
+      catch (error) { errors.push(`${id || at} · ${error.message}`); }
+    }
     if (Object.hasOwn(mobile, 'kind')) {
       errors.push(`${id || at} must use definitionId, not kind, in canonical config`);
     }
@@ -116,9 +130,30 @@ export function validateMobileConfig(mobiles, label = 'mobiles') {
   return { count: mobiles.length, definitions: ids.size };
 }
 
+// A minimal script host can use the merged rows directly. The server keeps
+// both layers so script registrations after this loader cannot erase edits.
+function registerLayered(registry, layers, register, unregister, disposers) {
+  const rows = registry.installLocal ? layers.defaults : layers.rows;
+  for (const row of rows) register.call(registry, row);
+  disposers.push(() => {
+    for (const row of rows) unregister.call(registry, row.definitionId);
+  });
+  if (registry.installLocal && (layers.overrides.length || layers.custom.length)) {
+    disposers.push(registry.installLocal([...layers.overrides, ...layers.custom]));
+  }
+}
+
 /** @param {import('@uo/server/src/scripts.js').ScriptAPI} api */
-export default function register(api) {
+export default function register(api, definitionsDir = configDir) {
   const disposers = [];
+
+  // Validate all three catalogues before installing any handlers.
+  const items = api.templates && readDefinitionLayers(definitionsDir, 'items');
+  const monsters = api.monsters && readDefinitionLayers(definitionsDir, 'monsters');
+  const npcs = api.npcs && readDefinitionLayers(definitionsDir, 'npcs');
+  if (items) validateItemConfig(items.rows);
+  if (monsters) validateMobileConfig(monsters.rows, 'monsters');
+  if (npcs) validateMobileConfig(npcs.rows, 'npcs');
 
   // PHASE BN: register all built-in item lifecycle scripts BEFORE the
   // template loader runs so items.json `script: 'torch'` references
@@ -135,29 +170,21 @@ export default function register(api) {
   });
 
   // --- Item templates -------------------------------------------------
-  const items = readJson('data/config/items.json');
-  if (items && api.templates) {
-    validateItemConfig(items);
-    const registered = [];
-    const combatDefinitions = [];
+  if (items) {
+    registerLayered(api.templates, items, api.templates.registerTemplate, api.templates.unregisterTemplate, disposers);
+    const definitions = [];
     const itemCatalog = api.catalog?.items;
-    for (const t of items) {
-      const definitionId = t.definitionId ?? t.id ?? t.name;
-      try {
-        api.templates.registerTemplate(t);
-        registered.push(definitionId);
-        // Give the saved-item loader a stable definition for combat metadata.
-        if (t.weapon && itemCatalog?.registerItem) {
-          combatDefinitions.push(itemCatalog.registerItem(t));
-        }
-      } catch (e) {
-        api.log(`data: item template ${definitionId ?? '<unnamed>'} failed: ${e.message}`);
+    for (const t of items.rows) {
+      // Direct creation and save rehydration also need edited definitions
+      // when they have no weapon stats or no longer use a custom model.
+      if (itemCatalog?.registerItem && (t.weapon || t.studioDefinition || t.classicAnimationId
+          || t.originalsAnimationItemId || t.originalsPaperdollItemId)) {
+        definitions.push(itemCatalog.registerItem(t));
       }
     }
-    api.log(`data: ${registered.length} item templates from items.json`);
+    api.log(`data: ${items.rows.length} item templates from items.json`);
     disposers.push(() => {
-      for (const name of registered) api.templates.unregisterTemplate(name);
-      for (const definition of combatDefinitions) {
+      for (const definition of definitions) {
         itemCatalog.unregisterItem?.(definition.definitionId, definition);
       }
     });
@@ -182,43 +209,15 @@ export default function register(api) {
   }
 
   // --- Monster templates ---------------------------------------------
-  const mons = readJson('data/config/monsters.json');
-  if (mons && api.monsters) {
-    validateMobileConfig(mons, 'monsters');
-    const registered = [];
-    for (const m of mons) {
-      try {
-        api.monsters.register(m);
-        registered.push(m.definitionId);
-      } catch (e) {
-        api.log(`data: monster ${m.definitionId} failed: ${e.message}`);
-      }
-    }
-    api.log(`data: ${registered.length} monster templates from monsters.json`);
-    disposers.push(() => {
-      for (const kind of registered) api.monsters.unregister(kind);
-    });
+  if (monsters) {
+    registerLayered(api.monsters, monsters, api.monsters.register, api.monsters.unregister, disposers);
+    api.log(`data: ${monsters.rows.length} monster templates from monsters.json`);
   }
 
   // --- NPC templates --------------------------------------------------
-  // npcs.json may carry a leading `{ "_comment": ..., "_schema": ... }`
-  // header for documentation; skip anything without a `kind` field.
-  const npcs = readJson('data/config/npcs.json');
-  if (npcs && api.npcs) {
-    validateMobileConfig(npcs, 'npcs');
-    const registered = [];
-    for (const n of npcs) {
-      try {
-        api.npcs.register(n);
-        registered.push(n.definitionId);
-      } catch (e) {
-        api.log(`data: npc ${n.definitionId} failed: ${e.message}`);
-      }
-    }
-    api.log(`data: ${registered.length} npc templates from npcs.json`);
-    disposers.push(() => {
-      for (const kind of registered) api.npcs.unregister(kind);
-    });
+  if (npcs) {
+    registerLayered(api.npcs, npcs, api.npcs.register, api.npcs.unregister, disposers);
+    api.log(`data: ${npcs.rows.length} npc templates from npcs.json`);
   }
 
   // --- House component data (walls/doors/floors/stairs/roofs/misc) ----

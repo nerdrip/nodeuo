@@ -117,7 +117,7 @@ describe('creation portrait', () => {
     vi.spyOn(assets, 'initCharacterCreation').mockResolvedValue();
     return new LoginPortrait(document.body.appendChild(document.createElement('aside')), login());
   }
-  it('matches creation body, hues, and gender without adding pants or a beard to a gargoyle', () => {
+  it('keeps the classic gargoyle preview without pants or a beard', () => {
     expect(creationPortrait(appearance)).toEqual({
       body: 667,
       hue: 0x8138,
@@ -127,6 +127,19 @@ describe('creation portrait', () => {
         { layer: 11, itemId: 2, hue: 1811 },
       ],
     });
+  });
+  it.each([400, 401, 605, 606, 666, 667])('shows starter pants in the selected hue on Originals body %i', body => {
+    const version = assets.graphicsVersion;
+    try {
+      assets.graphicsVersion = 'originals';
+      const race = body < 605 ? 0 : body < 666 ? 1 : 2;
+      const sex = [401, 606, 667].includes(body) ? 1 : 0;
+      const preview = creationPortrait({ ...appearance, race, sex, pantsHue: 954 });
+      expect(preview.body).toBe(body);
+      expect(preview.equipment).toContainEqual({ layer: 4, itemId: 0x1539, hue: 954 });
+    } finally {
+      assets.graphicsVersion = version;
+    }
   });
   it('keeps 2D as the default and switches only the local canvas with a reusable inspection angle', async () => {
     const view = mount();

@@ -16,6 +16,14 @@ const BANDAGE = 0x0E21;
 const SWORD = 0x0F61;     // longsword — NOT stackable
 
 describe('item stacking helpers (PHASE CT)', () => {
+  it('honours stackable definitions on custom graphics and never merges containers', () => {
+    const w=new World();
+    const props={itemId:SWORD, definitionId:'stackable-token', stackable:true, parent:99, x:1, y:1, z:0};
+    const first=createItem(w,props), next=createItem(w,props);
+    expect(findMergeableStack(w,99,next)).toBe(first);
+    expect(findMergeableStack(w,99,{...next,container:true})).toBeNull();
+    expect(findMergeableStack(w,99,{...next,stackable:false})).toBeNull();
+  });
   it('isStackableItemId recognises gold + reagents but not weapons', () => {
     expect(isStackableItemId(GOLD)).toBe(true);
     expect(isStackableItemId(0x0EEE)).toBe(true);

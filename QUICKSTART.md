@@ -140,12 +140,16 @@ After `run-all`, open [the browser client](http://localhost:5173) and sign
 in with your game Admin account. On a fresh local installation the launcher
 defaults use the panel credentials for the first game Admin.
 
-1. Create a character and enter the main shard. Run `[createworld` once
-   in game chat to add shops, NPCs, decorations and travel routes.
+1. Create a character and enter the main shard. To populate an empty world,
+   open [World setup](docs/admin/world-setup.md) in the panel. Select all
+   facets and stages, choose **Review plan** and confirm. You can also run
+   `[createworld` once in game chat as an administrator.
 2. Wait for the completion and save messages. Enter `[go britain-bank`
    and approach the counter. Say `bank` in ordinary chat to open your box.
 
-For a saved world, follow the [upgrade instructions](README.md#upgrading-an-existing-world).
+For a saved world, back up the save directory and any
+[local changes](docs/admin/content-layers.md) in `apps/scripts/src/data/local/`
+together. Follow the [upgrade instructions](README.md#upgrading-an-existing-world).
 For a separate test world, try [GM Land](README.md#try-gm-land).
 
 ## Optional: Native UO Clients

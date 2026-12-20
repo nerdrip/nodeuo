@@ -12,6 +12,7 @@
 // untrusted userscripts; in the current model scripts are first-party.
 
 import fs from 'node:fs';
+import { readContentJSON } from '../../scripts/src/_content-layers.js';
 import path from 'node:path';
 import { createRequire, registerHooks } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -264,7 +265,14 @@ export class ScriptRuntime {
       if (previousLoaded.length && failed > 0) {
         activationError = new Error(`script reload activation failed in ${failed} module(s)`);
       }
-      try { this.audit.assertClean(); }
+      try {
+        this.audit.assertClean();
+        // The activity runtime is engine-owned and survives script reloads.
+        // Include it in acceptance of a new generation (including restores).
+        if (!activationError && previousLoaded.length) {
+          this.api.systems?.gameSystems?.reloadCatalog?.({ ifChanged: true });
+        }
+      }
       catch (error) { activationError = error; }
       if (activationError && previousLoaded.length) {
         await this._dispose();
@@ -804,7 +812,7 @@ export function buildScriptDependencyGraph(scriptsDir) {
       // string literals. Keep the manifest itself in the graph as well.
       specifiers.add('../data/config/spells.json');
       try {
-        const spells = JSON.parse(fs.readFileSync(path.join(root, 'data', 'config', 'spells.json'), 'utf8'));
+        const spells = readContentJSON(path.join(root, 'data', 'config', 'spells.json'));
         for (const row of Object.values(spells)) {
           if (typeof row?.script === 'string') specifiers.add('./' + row.script);
         }

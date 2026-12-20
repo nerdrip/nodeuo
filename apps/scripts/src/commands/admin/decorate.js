@@ -19,7 +19,8 @@
 // only places the bulk Static + furniture decorations and tags doors so
 // the door command's hook-up runs. Cross-references in createworld.js.
 
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { worldCatalog } from '../../_world-catalog.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { allItems } from '../../_spatial.js';
@@ -128,17 +129,18 @@ function gumpForContainer(type, itemId) {
   }
 }
 
-let _cache = null;
 function loadCatalog() {
-  if (_cache) return _cache;
   if (!existsSync(DECO_PATH)) return [];
   try {
-    _cache = JSON.parse(readFileSync(DECO_PATH, 'utf8'));
+    return worldCatalog(DECO_PATH);
   } catch (e) {
     console.warn('[decorate] cannot read decorations.json:', e.message);
-    _cache = [];
+    return [];
   }
-  return _cache;
+}
+
+export function decorationSources() {
+  return loadCatalog().filter(e => classifyType(e.type, e.itemId) !== DELEGATED);
 }
 
 /**

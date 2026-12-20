@@ -1,7 +1,7 @@
 // Camps loader — reads scripts/data/world/camps.json and pushes the camp
 // definitions into the server engine via setDefs.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -15,7 +15,7 @@ export default function register(api) {
     return () => {};
   }
   let json = {};
-  try { json = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+  try { json = readContentJSON(DATA); }
   catch (e) { api.log?.(`camps: ${e.message}`); return () => {}; }
   sys.setDefs(json);
   api.log?.(`camps: loaded ${Object.keys(json).length} camp kinds`);

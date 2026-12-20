@@ -3,7 +3,7 @@
 // a short window. ServUO requires kindling in pack; we accept it as a
 // reagent-like consumable.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { findInPack } from '../_inventory.js';
 import { sendToClientsNear } from '../_spatial.js';
 import { createItem, destroyItemBySerial } from '../_items.js';
@@ -51,9 +51,7 @@ export default function register(api) {
         }, kindling.parent ?? mob.serial));
       }
 
-      const skill = normalizeSkillValue(
-        mob.skills?.[SKILL_CAMPING] ?? mob.skills?.[String(SKILL_CAMPING)] ?? 0,
-      );
+      const skill = effectiveSkill(mob, SKILL_CAMPING);
       const chance = Math.min(0.95, Math.max(0.20, skill / 80));
       if (Math.random() >= chance) {
         ctx.state.sendSystemMessage('The kindling sputters out.');

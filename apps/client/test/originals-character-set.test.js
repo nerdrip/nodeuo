@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as atlas from '../src/assets/originals-character-atlas.js';
-import { characterPose, parseCharacterSet, reusableCharacterPose, warmCharacterSet } from '../src/assets/originals-character-set.js';
+import { CHARACTER_CUFFS, characterPose, parseCharacterSet, reusableCharacterPose, warmCharacterSet } from '../src/assets/originals-character-set.js';
 import { BODY_ELF_MALE } from '../src/shared/bodies.js';
 import {
   LAYER_BACKPACK, LAYER_BANK, LAYER_BEARD, LAYER_GLOVES, LAYER_HAIR, LAYER_HELM,
-  LAYER_MOUNT, LAYER_ONE_HANDED, LAYER_ROBE, LAYER_SHIRT,
+  LAYER_MOUNT, LAYER_ONE_HANDED, LAYER_ROBE, LAYER_SHIRT, LAYER_TWO_HANDED,
 } from '../src/shared/layers.js';
 
 const elf = BODY_ELF_MALE;
@@ -88,6 +88,43 @@ afterEach(() => {
 });
 
 describe('Originals equipment transforms', () => {
+  it('uses the selected same-slot animation and invalidates only the old pose', async () => {
+    const { pose, equipment, warm } = fixture(modular());
+    await warm();
+    const original = pose();
+    const entry = { serial: 876, itemId: 0x7a01, originalsAnimationItemId: 11554, originalsPaperdollItemId: 0xf52 };
+    equipment.set(LAYER_ONE_HANDED, entry);
+    const alias = pose();
+    expect(alias.layers.get(1).rect).toEqual(original.layers.get(1).rect);
+    expect(reusableCharacterPose(alias, equipment)).toBe(true);
+    entry.originalsAnimationItemId = 0xf52;
+    expect(reusableCharacterPose(alias, equipment)).toBe(false);
+    expect(pose().layers.get(1).rect).not.toEqual(alias.layers.get(1).rect);
+    expect(entry).toMatchObject({ serial: 876, itemId: 0x7a01 });
+    equipment.set(LAYER_ONE_HANDED, { itemId: 11554, originalsAnimationItemId: 12230 });
+    expect(pose().layers.get(1).rect).toEqual(original.layers.get(1).rect);
+  });
+
+  it('moves a robe cuff with the arms and keeps the source slot for dyes and cache validation', async () => {
+    const data = modular();
+    const rule = data.looks[0].slots[LAYER_ROBE][0];
+    rule.cuffs = 'missing';
+    expect(parseCharacterSet(data, elf)).toBeNull();
+    rule.cuffs = 'glove';
+    const { pose, equipment, warm } = fixture(data);
+    equipment.set(LAYER_ROBE, { itemId: 200, hue: 37 });
+    await warm();
+    const first = pose(0);
+    const sleeve = first.layers.get(CHARACTER_CUFFS);
+    expect(sleeve.sourceLayer).toBe(LAYER_ROBE);
+    expect(sleeve.rect.x).not.toBe(pose(3).layers.get(CHARACTER_CUFFS).rect.x);
+    expect(first.layers.has(LAYER_GLOVES)).toBe(false);
+    expect(equipment.has(CHARACTER_CUFFS)).toBe(false);
+    expect(reusableCharacterPose(first, equipment)).toBe(true);
+    sleeve.texture.destroyed = true;
+    expect(reusableCharacterPose(first, equipment)).toBe(false);
+  });
+
   function swing(...transforms) {
     const data = modular();
     // The dagger and helmet share the old blade layout without a hand attachment.
@@ -96,6 +133,81 @@ describe('Originals equipment transforms', () => {
     data.layouts.swing = { 1: { 0: cycle } };
     return data;
   }
+
+  function pair(first, second) {
+    const data = swing({ turn: 32, sx: 0.65, sy: 1.2, z: -5 });
+    const look = data.looks[0];
+    look.optional.push(LAYER_TWO_HANDED);
+    look.slots[LAYER_TWO_HANDED] = [{ items: [0x905], part: 'dagger' }];
+    data.parts.sword.attach = first;
+    data.parts.dagger.attach = second;
+    for (const [i, row] of data.layouts.body[1][0].entries()) {
+      const left = [39, 44, 16], right = [7, 48, -4];
+      row.points = { left, right, bow: i < 2 ? left : right, eyes: [60,0] };
+    }
+    return data;
+  }
+
+  it('keeps a staff in its hand and moves a competing grip without changing its cached frame', async () => {
+    const { pose, equipment, warm } = fixture(pair('right', 'right'));
+    await warm();
+    const solo = pose().layers.get(LAYER_ONE_HANDED);
+    equipment.set(LAYER_TWO_HANDED, { itemId: 0x905 });
+    const together = pose();
+    const other = together.layers.get(LAYER_ONE_HANDED);
+    expect(together.layers.get(LAYER_TWO_HANDED)).toMatchObject({ attach: 'right', z: -4 });
+    expect(other).toMatchObject({ attach: 'left', z: 16, itemId: solo.itemId });
+    const { angle, sx, sy } = other.transform;
+    expect(angle).toBe(-solo.transform.angle);
+    expect(sx).toBe(-0.65);
+    const x = (19 / 4 - other.cx) * sx, y = (-2 - other.cy) * sy;
+    expect(x * Math.cos(angle) - y * Math.sin(angle)).toBeCloseTo(5, 10);
+    expect(x * Math.sin(angle) + y * Math.cos(angle)).toBeCloseTo(-9, 10);
+    expect(together.order.indexOf(LAYER_ONE_HANDED)).toBeGreaterThan(together.order.indexOf(0));
+    equipment.delete(LAYER_TWO_HANDED);
+    expect(reusableCharacterPose(together, equipment)).toBe(false);
+    expect(pose().layers.get(LAYER_ONE_HANDED)).toEqual(solo);
+  });
+
+  it('follows changes of the bow hand, leaving non-conflicting shields and single weapons untouched', async () => {
+    const { pose, equipment, warm } = fixture(pair('bow', 'left'));
+    equipment.set(LAYER_TWO_HANDED, { itemId: 0x905 });
+    await warm();
+    expect(pose(0).layers.get(LAYER_ONE_HANDED).attach).toBe('bow');
+    expect(pose(0).layers.get(LAYER_TWO_HANDED)).toMatchObject({ attach: 'right', z: -4, transform: { sx: -1 } });
+    expect(pose(2).layers.get(LAYER_TWO_HANDED)).toMatchObject({ attach: 'left', z: 16 });
+    expect(pose(2).layers.get(LAYER_TWO_HANDED).transform).toBeUndefined();
+    equipment.delete(LAYER_ONE_HANDED);
+    expect(pose(0).layers.get(LAYER_TWO_HANDED).attach).toBe('left');
+  });
+
+  it('ignores a covered second weapon when assigning hands', async () => {
+    const data = pair('right', 'right');
+    data.looks[0].slots[LAYER_ROBE][0].hide.push(LAYER_TWO_HANDED);
+    const { pose, equipment, warm } = fixture(data);
+    equipment.set(LAYER_TWO_HANDED, { itemId: 0x905 });
+    equipment.set(LAYER_ROBE, { itemId: 200 });
+    await warm();
+    expect(pose().layers.get(LAYER_ONE_HANDED)).toMatchObject({ attach: 'right', z: -5 });
+    expect(pose().layers.has(LAYER_TWO_HANDED)).toBe(false);
+  });
+
+  it('keeps the face in front when a transferred grip would sweep across the eyes', async () => {
+    const data = pair('right', 'right');
+    const [first, second] = data.layouts.body[1][0];
+    first.points.eyes = [...first.points.left];
+    delete second.points.eyes;
+    second.points.head = [39,27];
+    const { pose, equipment, warm } = fixture(data);
+    equipment.set(LAYER_TWO_HANDED, { itemId: 0x905 });
+    await warm();
+    for (const i of [0,1]) {
+      const sample = pose(i);
+      expect(sample.layers.get(LAYER_ONE_HANDED)).toMatchObject({ attach: 'left', z: -5 });
+      expect(sample.order.indexOf(LAYER_ONE_HANDED)).toBeLessThan(sample.order.indexOf(0));
+    }
+    expect(pose(2).layers.get(LAYER_ONE_HANDED).z).toBe(16);
+  });
 
   it('keeps the grip on the palm under rotation and independent local-axis stretch', async () => {
     const { pose, warm } = fixture(swing({ turn: 90, sx: 2, sy: 0.5 }));
@@ -167,6 +279,22 @@ describe('Originals equipment transforms', () => {
 });
 
 describe('Originals shared equipment and attachment points', () => {
+  it('shares indexed grip transforms within a weapon and rejects broken references', () => {
+    const data = modular();
+    const weapon = data.parts.sword;
+    weapon.layout = 'swing';
+    weapon.frames = [{ ...rows(0, 1)[0], turn: -30 }, { ...rows(96, 1)[0], turn: 74 }];
+    data.layouts.swing = { '*': { 0: [0, 1, 0], 4: [1] } };
+    expect(parseCharacterSet(data, elf)).toBeTruthy();
+    for (const invalid of [-1, 2, null, '0', 0.5]) {
+      data.layouts.swing['*'][0][1] = invalid;
+      expect(parseCharacterSet(data, elf)).toBeNull();
+    }
+    data.layouts.swing['*'][0][1] = 1;
+    weapon.frames[1].turn = 181;
+    expect(parseCharacterSet(data, elf)).toBeNull();
+  });
+
   it('moves a single crop with the sampled head across different scales, phases, actions and facings', async () => {
     const { pose, equipment, warm } = fixture(modular());
     equipment.set(LAYER_HAIR, { itemId: 8244 });

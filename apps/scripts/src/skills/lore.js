@@ -13,7 +13,7 @@
 // Prior values landed every gain on the wrong slot and rolled the wrong
 // skill on every check.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill as skillOf } from '../_rules.js';
 import { itemBySerial, mobileBySerial } from '../_entities.js';
 
 const SKILL_ANIMAL_LORE = 3;
@@ -27,11 +27,6 @@ export default function register(api) {
   function withinRange(a, b, range = RANGE) {
     if (a.map !== b.map) return false;
     return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= range;
-  }
-
-  function skillOf(mob, id) {
-    if (!mob?.skills) return 0;
-    return normalizeSkillValue(mob.skills[id] ?? mob.skills[String(id)] ?? 0);
   }
 
   // ── Animal Lore ────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 // Store inventory loader — reads scripts/data/config/store-catalogue.json
 // and pushes it into the server engine via setCatalogue.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -15,7 +15,7 @@ export default function register(api) {
     return () => {};
   }
   let list = [];
-  try { list = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+  try { list = readContentJSON(DATA); }
   catch (e) { api.log?.(`store-inventory: ${e.message}`); return () => {}; }
   sys.setCatalogue(list);
   api.log?.(`store-inventory: loaded ${list.length} SKUs`);

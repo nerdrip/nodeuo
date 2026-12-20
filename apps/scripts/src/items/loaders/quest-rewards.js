@@ -2,9 +2,10 @@
 // into the world template registry so quest chains (chain-loader.js) can
 // resolve reward tags to real items with proper itemId + hue + label.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
+import { getDefaultTemplate } from '../../_item-types.js';
 
 const HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const DATA = path.resolve(HERE, '../../data/world/quest-reward-items.json');
@@ -15,10 +16,10 @@ export default function register(api) {
     return () => {};
   }
   let list = [];
-  try { list = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+  try { list = readContentJSON(DATA); }
   catch (e) { api.log?.(`quest-rewards: ${e.message}`); return () => {}; }
   const registered = [];
-  const existing = tag => api.templates.getTemplate?.(tag) ?? api.templates.get?.(tag);
+  const existing = tag => getDefaultTemplate(api.templates, tag);
   for (const a of list) {
     try {
       if (existing(a.tag)) continue;

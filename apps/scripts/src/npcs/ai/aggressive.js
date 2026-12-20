@@ -7,6 +7,7 @@
 // `api.monsters`. This script is purely behavior + a spawn command.
 
 import { applyNpcOutfit, hasNpcClothing } from '../vendors/_spawn.js';
+import { hasStudioProfile, pickHumanoidPreset } from '../../_studio-outfits.js';
 import { allMobiles, nearbyClients, sendToClientsNear } from '../../_spatial.js';
 import { equipped } from '../../_inventory.js';
 import { approach, face, focus, inReach, isHumanoid, meleeDamage, retreat } from './_pursuit.js';
@@ -114,38 +115,6 @@ function reconcileAiBindings(api) {
 }
 
 
-/** Heuristic preset picker for humanoid monsters. Templates in
- *  monsters.json don't ship an outfit field, so brigands / evil-mages /
- *  ronin / chaos dragoons all spawned naked through `[xmlload` and
- *  `spawner.tick`. Map cfg metadata (name keywords + magery + body) to
- *  one of the OUTFIT presets defined in items/clothing-presets.js. */
-function pickHumanoidPreset(kind, cfg) {
-  if (!HUMANOID_BODIES.has(cfg.body | 0)) return null;
-  const name = (kind || cfg.name || '').toLowerCase();
-  // Order matters — most specific first.
-  if (name.includes('mage')   || name.includes('lich')  || name.includes('necro')
-      || name.includes('zealot') || (cfg.magery | 0) >= 60) {
-    return 'mage';
-  }
-  if (name.includes('ninja')  || name.includes('ronin') || name.includes('shadow')) {
-    return 'bandit';
-  }
-  if (name.includes('brigand') || name.includes('bandit') || name.includes('thief')
-      || name.includes('pirate') || name.includes('rogue')) {
-    return 'bandit';
-  }
-  if (name.includes('knight')  || name.includes('warrior') || name.includes('dragoon')
-      || name.includes('paladin') || name.includes('champion')) {
-    return 'warrior';
-  }
-  if (name.includes('lord') || name.includes('noble') || name.includes('king')
-      || name.includes('queen') || name.includes('count')) {
-    return 'noble';
-  }
-  // Fallback for nameless humanoid spawns.
-  return 'peasant';
-}
-
 /** @param {import('@uo/server/src/scripts.js').ScriptAPI} api */
 export default function register(api) {
   if (!api.ai || !api.combat || !api.protocol) {
@@ -178,7 +147,7 @@ export default function register(api) {
       };
     },
     tick(ctx, mob, state) {
-      const cfg = cfgFor(state.kind ?? mob.kind);
+      const cfg = (mob.npcKind && api.npcs?.get?.(mob.npcKind)) || cfgFor(state.kind ?? mob.kind);
       const now = ctx.now;
       const target = focus(api, ctx, mob, state, cfg, 6, true);
       if (formation(api, ctx, mob, state, target, 'close')?.moved || !target) return;
@@ -253,7 +222,7 @@ export default function register(api) {
         ctx.state.sendSystemMessage('Choose a creature in the visual [mobs catalogue, or use [spawnmob <kind>.');
         return;
       }
-      const kind = args[0].trim().toLowerCase();
+      const kind = args[0].trim();
       if (!api.monsters.get(kind)) {
         ctx.state.sendSystemMessage(`Unknown kind. Try: ${kinds.join(', ')}.`);
         return;
@@ -342,7 +311,7 @@ export default function register(api) {
     if (!cfg) continue;
     if (!mob.controlMaster && !mob.summoned && !mob.ghost && HUMANOID_BODIES.has(mob.body)
       && !hasNpcClothing(api, mob)) {
-      applyNpcOutfit(api, mob, cfg.outfit ?? pickHumanoidPreset(kind, cfg));
+      applyNpcOutfit(api, mob, cfg.outfit ?? pickHumanoidPreset(kind, cfg), { authored: cfg.studioDefinition, restoring: true });
     }
     stampStealable(mob);
     // Persisted `mob.aiBehavior` wins (set by spawnAggressive). Saves
@@ -399,7 +368,8 @@ function spawnAggressive(api, world, kind, pos) {
   //   - everything else (rats, dragons, named bosses) keeps cfg.name.
   // pos.name (when provided by a caller) always wins — that's how
   // regional-npcs + boss-spawners pin canon characters in place.
-  let displayName = pos?.name ?? null;
+  const profile = hasStudioProfile(api.monsters, cfg);
+  let displayName = pos?.name ?? (profile ? cfg.name : null);
   if (!displayName) {
     const poolKey = MONSTER_NAME_POOLS[kind];
     if (poolKey) displayName = api.names?.pickMonster?.(poolKey);
@@ -414,8 +384,10 @@ function spawnAggressive(api, world, kind, pos) {
     name: displayName, bodyId: cfg.bodyId ?? cfg.body, hue: cfg.hue ?? 0,
     x: pos.x, y: pos.y, z: pos.z, map: pos.map,
     notoriety: cfg.notoriety,
-    hp: cfg.hp, hpMax: cfg.hp,
+    hp: cfg.hp, hpMax: cfg.hpMax ?? cfg.hp,
     str: cfg.str,
+    dex: cfg.dex,
+    skills: { ...cfg.skills },
     // `weaponSkill` is consumed by combat-formulas.effectiveWeaponSkill as a
     // fallback for mobiles without a `skills` dict. Roughly a third of str
     // matches the "untrained but big" feel — wolves brawl, dragons swing.
@@ -437,6 +409,17 @@ function spawnAggressive(api, world, kind, pos) {
   // each restored mob should run, and every wild creature stands inert.
   mob.definitionId = cfg.definitionId ?? kind;
   mob.kind = mob.definitionId;
+  if (profile) {
+    if (cfg.title) mob.title = cfg.title;
+    if (cfg.fame != null) mob.fame = cfg.fame;
+    if (cfg.karma != null) mob.karma = cfg.karma;
+    mob._studioArmor = mob.armor = cfg.ar ?? mob.armor;
+    if (cfg.resists) {
+      const { phys, fire, cold, pois, engy } = cfg.resists;
+      mob.resist = { physical: phys, fire, cold, poison: pois, energy: engy };
+      mob.resists = { phys, fire, cold, poison: pois, energy: engy };
+    }
+  }
   mob.homeX = pos.x; mob.homeY = pos.y;
   const [goldLo, goldHi] = cfg.gold ?? [0, 0];
   mob.gold = goldLo + Math.floor(Math.random() * Math.max(1, goldHi - goldLo + 1));
@@ -484,7 +467,7 @@ function spawnAggressive(api, world, kind, pos) {
   }
   stampStealable(mob);
   const preset = cfg.outfit ?? pickHumanoidPreset(kind, cfg);
-  if (preset) applyNpcOutfit(api, mob, preset);
+  if (preset) applyNpcOutfit(api, mob, preset, { authored: cfg.studioDefinition });
   // Most spawns on a large shard have no observers. Skip the inventory
   // lookup and both packet builders for them, encode just once otherwise.
   const observers = [...nearbyClients(api, mob)];

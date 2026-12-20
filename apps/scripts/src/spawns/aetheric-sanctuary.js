@@ -12,7 +12,7 @@
 
 // Encounter blueprints (region name regex source + boss + waves +
 // artifact pools) — `data/world/spawns/aetheric-sanctuary.json`.
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 import { allMobiles } from '../_spatial.js';
@@ -23,7 +23,7 @@ const __DATA = path.resolve(__HERE, '../data/world/spawns/aetheric-sanctuary.jso
 
 let ENCOUNTERS = [];
 try {
-  const cfg = JSON.parse(fs.readFileSync(__DATA, 'utf8'));
+  const cfg = readContentJSON(__DATA);
   ENCOUNTERS = (cfg.encounters ?? []).map((e) => ({
     ...e,
     // region is stored as a string in JSON; compile to RegExp here so

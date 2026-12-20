@@ -75,7 +75,8 @@ test('held gear clears the eyes and nose during combat and riding', { skip: !set
         const [hx, hy] = pose.points.eyes ?? [head[0]-[0,5,8][source], head[1]+17];
         for (const part of held) {
           const layout = layouts[part.layout], rows = (layout[group] ?? layout['*'])[d];
-          const row = rows[Math.floor(i * rows.length / banks[d].length)];
+          const entry = rows[Math.floor(i * rows.length / banks[d].length)];
+          const row = part.frames ? part.frames[entry] : entry;
           const [px, py, z] = pose.points[part.attach];
           if ((row.z ?? z) < 0) continue;
           const angle = (row.turn ?? 0) * Math.PI / 180;
@@ -107,7 +108,8 @@ test('drawn bow and crossbow meet the string hand on foot, on a mount and in fli
         const { bow, right, left } = frame.points;
         const [tx,ty] = frame.pose === 14 ? right : left;
         for (const part of bows) {
-          const row = layouts[part.layout][g][d][k];
+          const entry = layouts[part.layout][g][d][k];
+          const row = part.frames ? part.frames[entry] : entry;
           const distance = row.w - row.cx - 12;
           const a = row.turn * Math.PI / 180;
           const error = Math.hypot(bow[0]+Math.cos(a)*distance-tx, bow[1]+Math.sin(a)*distance-ty);

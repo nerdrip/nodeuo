@@ -12,7 +12,7 @@
 //
 // Requires Imbuing 30+ (same as `[imbue`). Item is consumed on success.
 
-import { normalizeSkillValue } from '../../_rules.js';
+import { effectiveSkill } from '../../_rules.js';
 import { findBackpack, isInPack } from '../../_inventory.js';
 import { destroyItemBySerial } from '../../_items.js';
 import { itemBySerial } from '../../_entities.js';
@@ -53,8 +53,7 @@ export default function (api) {
     access: 'Player',
     run(ctx) {
       const mob = ctx.sender;
-      const rawSkill = mob.skills?.[SKILL_IMBUING] ?? mob.skills?.[String(SKILL_IMBUING)] ?? 0;
-      const skill = normalizeSkillValue(rawSkill);
+      const skill = effectiveSkill(mob, SKILL_IMBUING);
       if (skill < MIN_SKILL) {
         ctx.state.sendSystemMessage(`You need at least ${MIN_SKILL} Imbuing.`);
         return;

@@ -5,7 +5,8 @@
 // Each sign carries `labelNumber` (cliloc id) so the client can read its
 // real "<Britain Bank>" / "<Magincia Reagent Shop>" name via the OPL flow.
 
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { worldCatalog } from '../../_world-catalog.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { allItems } from '../../_spatial.js';
@@ -16,22 +17,18 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // admin → commands → src, then data/world/.
 const SIGNS_PATH = resolve(__dirname, '..', '..', 'data', 'world', 'signs.json');
 
-let _cache = null;
-function loadCatalog() {
-  if (_cache) return _cache;
+export function loadCatalog() {
   if (!existsSync(SIGNS_PATH)) return [];
   try {
-    const raw = JSON.parse(readFileSync(SIGNS_PATH, 'utf8'));
-    _cache = remapLegacyShape(raw).map((entry) => {
+    return worldCatalog(SIGNS_PATH, raw => remapLegacyShape(raw).map((entry) => {
       // The extracted Tanner sign at Royal City used ServUO's historic
       // internal map ordinal 6. Our web shard exposes Ter Mur as facet 5.
       if ((entry.map | 0) === 6 && (entry.x | 0) === 812 && (entry.y | 0) === 3389) {
         return { ...entry, map: 5 };
       }
       return entry;
-    });
-  } catch (e) { console.warn('[signgen] read failed', e.message); _cache = []; }
-  return _cache;
+    }));
+  } catch (e) { console.warn('[signgen] read failed', e.message); return []; }
 }
 
 /**
@@ -98,7 +95,7 @@ export function applySigns(api, opts = {}) {
   for (const it of allItems({ world })) {
     if (it.script !== 'sign' || !it.isDecoration || it.parent) continue;
     if ((it.map | 0) === 6 && (it.x | 0) === 812 && (it.y | 0) === 3389) {
-      invalidLegacySigns.push(it.serial);
+      if (!wantFacets || wantFacets.has(5)) invalidLegacySigns.push(it.serial);
       continue;
     }
     existingKeys.add(signKey(it));

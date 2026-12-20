@@ -4,7 +4,7 @@
 // nearby (campfire / oven / forge); we accept both runtime items and
 // map statics within two tiles.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { itemBySerial } from '../_entities.js';
 import { destroyItemBySerial } from '../_items.js';
 import { isInPack } from '../_inventory.js';
@@ -86,9 +86,7 @@ export default function register(api) {
           return;
         }
         cooldown.set(mob, now);
-        const skill = normalizeSkillValue(
-          mob.skills?.[SKILL_COOKING] ?? mob.skills?.[String(SKILL_COOKING)] ?? 0,
-        );
+        const skill = effectiveSkill(mob, SKILL_COOKING);
         const chance = Math.min(0.95, Math.max(0.10, skill / 100));
         if (Math.random() < chance) {
           item.itemId = cookedId;

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { chromium } from '../../apps/client/node_modules/playwright/index.mjs';
 import { LabSupervisor } from '../../apps/server/src/lab/supervisor.js';
 
-const out = path.resolve('artifacts/atelier');
+const out = path.resolve(process.argv[2] ?? 'artifacts/atelier');
 const lab = new LabSupervisor({
   scriptsDir: 'apps/scripts/src',
   saveDir: path.join('artifacts', randomUUID()),
@@ -21,7 +21,7 @@ try {
   assert.equal(lab.error, '');
   assert.equal(lab.info.failed, 0, JSON.stringify(lab.info.scriptErrors));
   const base = 'http://127.0.0.1:' + lab.ports.admin;
-  browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'msedge' });
+  browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined) });
   page = await browser.newPage({ viewport: { width: 1440, height: 975 }, acceptDownloads: true });
   page.setDefaultTimeout(9000);
   const errors = [];

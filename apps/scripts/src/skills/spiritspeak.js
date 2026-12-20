@@ -5,7 +5,7 @@
 // We surface it as a self-buff with skill-scaled duration, plus a sparkle
 // effect for visual feedback.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { allItems, sendToClientsNear } from '../_spatial.js';
 const SKILL_SPIRITSPEAK = 33;
 const COOLDOWN_MS = 8000;
@@ -25,8 +25,7 @@ export default function register(api) {
         ctx.state.sendSystemMessage('You are still in communion with spirits.');
         return;
       }
-      const rawSkill = sender.skills?.[SKILL_SPIRITSPEAK] ?? sender.skills?.[String(SKILL_SPIRITSPEAK)] ?? 0;
-      const skill = normalizeSkillValue(rawSkill);
+      const skill = effectiveSkill(sender, SKILL_SPIRITSPEAK);
       // Skill check — fail at low skill.
       if (Math.random() * 100 > skill) {
         ctx.state.sendSystemMessage('The spirits do not answer.');

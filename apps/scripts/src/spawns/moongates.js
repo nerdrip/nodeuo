@@ -24,7 +24,7 @@
 // Network data lives in `data/world/spawns/moongates.json` — one entry
 // per facet with its graphic + per-gate coords. Edit the JSON to add a
 // gate or change a facet's graphic.
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import { moveItem } from '../_movement.js';
 import url from 'node:url';
@@ -36,7 +36,7 @@ const __DATA = path.resolve(__HERE, '../data/world/spawns/moongates.json');
 
 let FACET_GATES = [];
 try {
-  const cfg = JSON.parse(fs.readFileSync(__DATA, 'utf8'));
+  const cfg = readContentJSON(__DATA);
   FACET_GATES = (cfg.facets ?? []).map((f) => ({
     map: f.map, graphic: f.graphic, gates: f.gates,
   }));
@@ -77,7 +77,7 @@ export function applyMoongates(api, opts = {}) {
   const orphans = [];
   const existingGateKeys = new Set();
   for (const it of allItems({ world })) {
-    if (it.script !== 'public-moongate') continue;
+    if (it.script !== 'public-moongate' || (wantFacets && !wantFacets.has(it.map))) continue;
     const facet = FACET_GATES.find((f) => f.map === (it.map | 0));
     if (!facet) {
       // Facet was dropped from the spec — delete the orphan instead of
@@ -177,7 +177,9 @@ export function deleteMoongates(api, opts = {}) {
 // An explicitly clean world stays empty until `[createworld` invokes the
 // exported apply function.
 export default function register(api) {
-  if (api.world?._createWorldDone === false) return () => deleteMoongates(api);
+  // A partial import survives hot reload. Its gates belong to the world,
+  // even when a full population pass has not yet enabled normal spawning.
+  if (api.world?._createWorldDone === false) return () => {};
   const r = applyMoongates(api);
   if (r.added > 0) {
     api.log?.(`moongates: ${r.added} placed across ${FACET_GATES.length} facets`);

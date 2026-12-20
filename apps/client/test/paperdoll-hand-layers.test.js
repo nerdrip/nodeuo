@@ -32,6 +32,24 @@ describe('paperdoll hand coverage', () => {
 });
 
 describe('Classic paperdoll composition', () => {
+  it('keeps definition-specific wear tracks out of the shared art cache and separates the two modes', () => {
+    const manager = new assets.constructor();
+    manager.graphicsVersion = 'classic';
+    manager.tiledata = { statics: { 1: { animId: 611 }, 5399: { animId: 434 } } };
+    manager.mobilesAtlas = { equipConv: { 606: { 1234: { animBody: 1235, hue: 17 } } } };
+    manager.gumpAtlas = { tiles: { 60434: {} } };
+    const eq = { itemId: 1, originalsPaperdollItemId: 5399, paperdollFemaleGumpId: 60077 };
+    expect(manager.resolveEquipAnim(606, 1, 0).animBody).toBe(611);
+    expect(manager.resolveEquipAnim(606, 1, 0, 1234)).toEqual({ animBody: 1235, hue: 17 });
+    expect(manager.resolveEquipAnim(606, 1, 5, 1234).hue).toBe(5);
+    expect(manager.resolveEquipAnim(606, 1, 0).animBody).toBe(611);
+    expect(equipmentPaperdollGump(manager, 401, eq)).toBe(60077);
+    expect(equipmentPaperdollGump(manager, 401, { ...eq, paperdollFemaleGumpId: 0, paperdollGumpId: 50077 })).toBe(50077);
+    manager.graphicsVersion = 'originals';
+    expect(manager.resolveEquipAnim(606, 1, 0, 1234).animBody).toBe(611);
+    expect(equipmentPaperdollGump(manager, 401, eq)).toBe(60434);
+  });
+
   it('uses the equipment animation IDs for worn armor and quiver ordering', () => {
     const graphics = { [LAYER_ARMS]: 0x210, [LAYER_TORSO]: 0x399, [LAYER_PANTS]: 0x200, [LAYER_CLOAK]: 0x380 };
     const order = paperdollLayerOrder(layer => graphics[layer] ?? 0, true);

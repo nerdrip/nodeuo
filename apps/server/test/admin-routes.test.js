@@ -140,7 +140,10 @@ describe('admin route safety and editor behavior', () => {
     expect(source).toBeTruthy();
     expect(() => parse(source, { ecmaVersion: 'latest', sourceType: 'script' })).not.toThrow();
     const nav = /<nav id="tabs">([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
-    expect(nav).not.toMatch(/data-tab="(?:items|scripts|data|data-editor|world-design|animations|world)"/);
+    expect(nav).not.toMatch(/data-tab="(?:items|scripts|data|data-editor|world-design|animations)"/);
+    expect(nav).toContain('data-tab="world" data-min-rank="4"');
+    expect(nav).toContain('data-tab="dressingroom" data-min-rank="4"');
+    expect(source).toContain("registerTab('dressingroom', () => { location.assign('/dressing-room'); })");
     expect(nav).toContain('data-tab="studio"');
     expect(nav).toContain('data-tab="assets"');
     expect(nav).toContain('data-tab="scriptstudio"');

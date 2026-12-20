@@ -6,7 +6,9 @@
 // special satchels, and a few named/normal creatures that are not in the
 // generated monster catalogue.
 
-import { spawnNPC } from './vendors/_spawn.js';
+import { applyNpcOutfit, broadcastNpc, spawnNPC } from './vendors/_spawn.js';
+import { getDefaultMobile } from '../_mobile-types.js';
+import { getDefaultTemplate } from '../_item-types.js';
 import { mobileBySerial } from '../_entities.js';
 import { createMobile, destroyMobileBySerial } from '../_mobiles.js';
 import { sendToClientsNear, allMobiles } from '../_spatial.js';
@@ -629,7 +631,7 @@ function mergeClasses(prev, next) {
 
 function upsertRegistry(disposers, registry, tmpl) {
   if (!registry?.register || !registry?.get) return;
-  const prev = registry.get(tmpl.kind);
+  const prev = getDefaultMobile(registry, tmpl.kind);
   if (!prev && !Number.isFinite(tmpl.body)) return;
   const next = {
     ...(prev ?? {}),
@@ -645,7 +647,7 @@ function upsertRegistry(disposers, registry, tmpl) {
 
 function upsertTemplate(disposers, templates, tmpl) {
   if (!templates?.registerTemplate) return;
-  const prev = templates.getTemplate?.(tmpl.name) ?? templates.get?.(tmpl.name);
+  const prev = getDefaultTemplate(templates, tmpl.name);
   templates.registerTemplate(tmpl);
   disposers.push(() => {
     if (prev) templates.registerTemplate(prev);
@@ -835,6 +837,8 @@ function registerCommands(api, disposers) {
         servuoClasses: cfg.servuoClasses,
       });
       if (mob) {
+        applyNpcOutfit(api, mob, 'peasant', { cosmetic: true });
+        broadcastNpc(api, mob);
         try { api.ai?.attach?.(mob, 'idle'); } catch {}
         ctx.state.sendSystemMessage(`Summoned ${cfg.name} for ${seconds}s.`);
       }

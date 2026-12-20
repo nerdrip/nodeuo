@@ -5,7 +5,8 @@
 // AI/buy/sell wiring is shared. Commands registered: [vendor (provisioner),
 // [blacksmith, [mage, [armorer, [innkeeper.
 
-import { normalizeSkillValue } from '../../_rules.js';
+import { effectiveSkill } from '../../_rules.js';
+import { hasStudioProfile, vendorOutfit, vendorSlot } from '../../_studio-outfits.js';
 import { packItems } from '../../_inventory.js';
 import { applyNpcOutfit, broadcastNpc, hasNpcClothing } from './_spawn.js';
 import { harbourGreeting, inVesper, quoteImports } from '../../commands/system/_vesper.js';
@@ -286,6 +287,7 @@ function findNearbyPlayer(world, npc) {
 // to a generic male provisioner). The data is read at module-load time
 // from `apps/scripts/src/data/config/vendor-inventory.json`.
 import fs from 'node:fs';
+import { readContentJSON } from '../../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 import { allMobiles, nearbyClients } from '../../_spatial.js';
@@ -297,7 +299,7 @@ const __HERE = path.dirname(url.fileURLToPath(import.meta.url));
 function loadExtractedVendorInventory() {
   const file = path.join(__HERE, '..', '..', 'data', 'config', 'vendor-inventory.json');
   if (!fs.existsSync(file)) return null;
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
+  try { return readContentJSON(file); }
   catch { return null; }
 }
 
@@ -873,49 +875,15 @@ export const VENDOR_KINDS = {
   },
 };
 
-/**
- * ServUO BaseVendor.InitOutfit equips a shirt, trousers or skirt, and
- * footwear. Craft-specific InitOutfit overrides add pieces on top.
- * Resolve art and layers from items.json, exactly as for named NPCs.
- */
-function shopClothes(shirtHue, pantsHue, shoes = 'shoes') {
-  return [
-    { template: 'shirt', hue: shirtHue },
-    { template: 'long-pants', hue: pantsHue },
-    { template: shoes },
-  ];
-}
-
-const innkeeperOutfit = [...shopClothes(1153, 1107), { template: 'half-apron', hue: 1153 }];
-const VENDOR_OUTFITS = {
-  provisioner: shopClothes(904, 954),
-  banker: 'noble',
-  healer: [...shopClothes(904, 954), { template: 'robe', hue: 56 }],
-  animal_trainer: [...shopClothes(1109, 1109, 'boots'), { template: 'cloak', hue: 1109 }],
-  blacksmith: [
-    ...shopClothes(904, 1110, 'boots'), { template: 'full-apron', hue: 1107 }, { template: 'bascinet' },
-  ],
-  mage: 'mage',
-  armorer: [
-    ...shopClothes(904, 1110, 'boots'), { template: 'half-apron', hue: 53 }, { template: 'bascinet' },
-  ],
-  innkeeper: innkeeperOutfit,
-  barkeeper: innkeeperOutfit,
-  baker: [...shopClothes(0, 1107), { template: 'full-apron' }],
-  fisherman: shopClothes(952, 1110),
-  tailor: [
-    { template: 'shirt', hue: 1153 }, { template: 'skirt', hue: 1107 }, { template: 'shoes', hue: 1107 },
-  ],
-  scribe: [...shopClothes(904, 954), { template: 'robe', hue: 41 }],
-  jeweler: shopClothes(1153, 1107),
-  bowyer: shopClothes(1109, 1109, 'boots'),
-  tinker: shopClothes(1107, 1107),
-};
-
-function applyVendorOutfit(api, mob, kindKey, template) {
+function applyVendorOutfit(api, mob, kindKey, template, restoring = false) {
   const preset = template?.outfit;
-  const custom = Array.isArray(preset) || preset === 'none' || preset === 'naked';
-  applyNpcOutfit(api, mob, custom ? preset : (VENDOR_OUTFITS[kindKey] ?? preset));
+  const authored = !!template?.studioDefinition;
+  const base = authored && api.npcs?.getDefault?.(template.definitionId);
+  // Renaming a smith should not replace their trade apron with the generic
+  // warrior preset. Respect it only if the editor actually changed it.
+  const explicit = Array.isArray(preset) || Array.isArray(preset?.variants) || preset === 'none' || preset === 'naked'
+    || (authored && preset && (base?.outfit !== preset || base.vendorKind !== template.vendorKind));
+  applyNpcOutfit(api, mob, explicit ? preset : (vendorOutfit(kindKey) ?? preset), { authored: authored && !!explicit, restoring });
 }
 
 function spendVendorGold(api, protocol, buyerState, buyer, packSerial, totalCost) {
@@ -974,12 +942,15 @@ export default function (api) {
     // service of a recognised shop (e.g. GypsyBanker).
     const assigned = assignedBehavior(mob);
     if (assigned) return assigned;
-    if (fallback !== 'vendor') return fallback;
     const tmpl = api.npcs?.get?.(mob.definitionId ?? mob.npcKind ?? mob.vendorKind);
+    if (fallback !== 'vendor') return fallback;
+    if (tmpl?.flags?.includes('aggressive')) return 'aggressive';
+    if (!tmpl?.behavior && tmpl?.ai === 'melee') return 'aggressive';
     if (tmpl?.behavior === 'stablemaster') return 'vendor';
     if (tmpl?.behavior === 'beggar') return 'wander';
-    if (tmpl?.behavior === 'wander' && tmpl.role === 'npc' && mob.vendorKind !== 'wanderer') return 'vendor';
-    return tmpl?.behavior || mob.aiBehavior || fallback;
+    const profile = hasStudioProfile(api.npcs, tmpl);
+    if (!profile && tmpl?.behavior === 'wander' && tmpl.role === 'npc' && mob.vendorKind !== 'wanderer') return 'vendor';
+    return tmpl?.behavior || (profile && tmpl.ai) || mob.aiBehavior || fallback;
   }
 
   function applySpeechProfile(mob, behavior, kind, trades) {
@@ -999,6 +970,16 @@ export default function (api) {
   function hydrateVendorStock(row) {
     const resolved = api.itemTypes?.resolve?.(row.type ?? row.definitionId) ?? null;
     if (!resolved) return row;
+    // A vendor owns its price and quantity. A Studio definition owns its
+    // appearance and behaviour, including fields that were explicitly reset.
+    // Never infer an ID for untyped stock from its graphic.
+    if (resolved.studioDefinition) return {
+      ...row, ...resolved, itemId: resolved.artId, hue: resolved.defaultHue ?? resolved.hue ?? 0,
+      price: row.price, stock: row.stock, equipLayer: resolved.equipLayer,
+      clothing: resolved.clothing, paperdollGumpId: resolved.paperdollGumpId,
+      paperdollMaleGumpId: resolved.paperdollMaleGumpId,
+      paperdollFemaleGumpId: resolved.paperdollFemaleGumpId,
+    };
     return {
       ...resolved,
       ...row,
@@ -1015,8 +996,8 @@ export default function (api) {
   }
 
   function hydrateSellOverride(row) {
-    if (Number.isInteger(row.itemId) && row.itemId > 0) return row;
     const resolved = api.itemTypes?.resolve?.(row.type) ?? null;
+    if (!resolved?.studioDefinition && Number.isInteger(row.itemId) && row.itemId > 0) return row;
     return Number.isInteger(resolved?.itemId) && resolved.itemId > 0
       ? { ...row, itemId: resolved.itemId }
       : null;
@@ -1304,6 +1285,23 @@ export default function (api) {
   // Resolve catalogue metadata once per kind in this script generation.
   // Quantities, prices and synthetic serials still belong to each shop.
   const resolvedStock = new Map();
+  function stockFor(kind) {
+    if (!resolvedStock.has(kind)) resolvedStock.set(kind, kind.stock.map(hydrateVendorStock));
+    return resolvedStock.get(kind);
+  }
+
+  function stockDefinition(s) {
+    return {
+      itemId: s.itemId, hue: s.hue ?? 0, description: s.name,
+      tagId: s.tagId, definitionId: s.definitionId, script: s.script,
+      kind: s.kind, category: s.category, weight: s.weight, stackable: s.stackable,
+      recipeUnlock: s.recipeUnlock, spellcraftUnlock: s.spellcraftUnlock, spellcraftXp: s.spellcraftXp,
+      accountBound: s.accountBound, blessed: s.blessed, newbied: s.newbied,
+      clothing: s.clothing, equipLayer: s.equipLayer,
+      paperdollGumpId: s.paperdollGumpId, paperdollMaleGumpId: s.paperdollMaleGumpId,
+      paperdollFemaleGumpId: s.paperdollFemaleGumpId, studioDefinition: s.studioDefinition,
+    };
+  }
 
   // New shops and persisted NPCs must quote and settle the same transaction.
   function bindTrade(mob, kind) {
@@ -1326,29 +1324,13 @@ export default function (api) {
     // SBInfo entries supply `stock` (e.g. 10 cure potions); hand-authored
     // kinds default to Infinity (back-compat — they never deplete).
     // currentStock is the live amount; maxStock is the cap restocked to.
-    if (!resolvedStock.has(kind)) resolvedStock.set(kind, kind.stock.map(hydrateVendorStock));
-    const stockItems = resolvedStock.get(kind).map((s, i) => {
+    const stockItems = stockFor(kind).map((s, i) => {
       const maxStock = Number.isFinite(s.stock) && s.stock > 0 ? s.stock : Infinity;
       return {
         serial: (0x70000000 + ((mob.serial & 0xFFFFFF) << 8) + ((i + 1) & 0xFF)) >>> 0,
-        itemId: s.itemId,
-        hue: s.hue ?? 0,
+        ...stockDefinition(s),
         amount: maxStock,
         price: s.price,
-        description: s.name,
-        tagId: s.tagId,
-        definitionId: s.definitionId,
-        script: s.script,
-        kind: s.kind,
-        category: s.category,
-        weight: s.weight,
-        stackable: s.stackable,
-        recipeUnlock: s.recipeUnlock,
-        spellcraftUnlock: s.spellcraftUnlock,
-        spellcraftXp: s.spellcraftXp,
-        accountBound: s.accountBound, blessed: s.blessed, newbied: s.newbied,
-        clothing: s.clothing, equipLayer: s.equipLayer,
-        paperdollGumpId: s.paperdollGumpId, paperdollFemaleGumpId: s.paperdollFemaleGumpId,
         maxStock,
         currentStock: maxStock,
       };
@@ -1375,6 +1357,16 @@ export default function (api) {
     };
     vendors.register({
       vendorSerial: mob.serial,
+      // Reusing a live shop preserves depletion, restock deadlines and
+      // quoted prices while reflecting edits and restores on the next sale.
+      refreshDefinitions(rows) {
+        for (let i = 0; i < stockItems.length; i++) {
+          const item = stockItems[i], source = rows[i];
+          if (!source || (!item.studioDefinition && !source.studioDefinition)) continue;
+          if (item.definitionId?.toLowerCase() !== source.definitionId?.toLowerCase()) continue;
+          Object.assign(item, stockDefinition(source));
+        }
+      },
       listStock: () => stockItems,
       quoteStock: buyer => quote(buyer, stockItems),
       listSellable: () => Array.from(sellPrices(), ([itemId, price]) => ({ itemId, price })),
@@ -1438,9 +1430,7 @@ export default function (api) {
         // The discount stacks with haggle (different mechanic) and is
         // permanent (no one-shot consume).
         const SKILL_BEGGING = 7;
-        const rawBeggingSkill = buyer.skills?.[SKILL_BEGGING]
-                             ?? buyer.skills?.[String(SKILL_BEGGING)] ?? 0;
-        const beggingSkill = normalizeSkillValue(rawBeggingSkill);
+        const beggingSkill = effectiveSkill(buyer, SKILL_BEGGING);
         if (beggingSkill >= 50) {
           const pct = Math.min(0.10, (beggingSkill - 50) / 50 * 0.10);
           if (pct > 0) {
@@ -1505,7 +1495,8 @@ export default function (api) {
                 spellcraftXp: def.spellcraftXp,
                 accountBound: def.accountBound, blessed: def.blessed, newbied: def.newbied,
                 clothing: def.clothing, equipLayer: def.equipLayer,
-                paperdollGumpId: def.paperdollGumpId, paperdollFemaleGumpId: def.paperdollFemaleGumpId,
+                paperdollGumpId: def.paperdollGumpId, paperdollMaleGumpId: def.paperdollMaleGumpId,
+                paperdollFemaleGumpId: def.paperdollFemaleGumpId,
               }, { notify: false, randomGrid: true });
               if (!item) throw new Error('backpack unavailable');
               created.push({ item, def, amount });
@@ -1675,7 +1666,7 @@ export default function (api) {
         world.markEntityProperties?.(mob, 'mobile');
       }
       if (restoring && !hasNpcClothing(api, mob)) {
-        applyVendorOutfit(api, mob, kindKey, api.npcs?.get?.(mob.definitionId ?? requested));
+        applyVendorOutfit(api, mob, kindKey, api.npcs?.get?.(mob.definitionId ?? requested), true);
       }
       // Resolve AI and its subscriptions together on both spawn and restore.
       const fallbackBehavior = serviceBehavior(kindKey);
@@ -1684,7 +1675,11 @@ export default function (api) {
       applySpeechProfile(mob, preferredBehavior, kind, trades);
       // The shop can survive a script reload independently of its AI.
       if (!trades) vendors.unregister?.(mob.serial);
-      else if (!vendors.get?.(mob.serial)) bindTrade(mob, kind);
+      else {
+        const trading = vendors.get?.(mob.serial);
+        if (trading) trading.refreshDefinitions?.(stockFor(kind));
+        else bindTrade(mob, kind);
+      }
       if (api.ai && api.ai.bindings?.get?.(mob.serial)?.behavior !== preferredBehavior) {
         try {
           api.ai.attach(mob, preferredBehavior);
@@ -1702,84 +1697,12 @@ export default function (api) {
       }
     }
   }
-  // Alias map: external callers (regional-npcs JSON, ServUO-port data,
-  // xmlload, quest scripts) use looser kind names. Map them onto our
-  // canonical VENDOR_KINDS slot before lookup so missing kinds become
-  // a real config error, not a typo trap. Module-scoped so the
-  // `hasKind` exporter below can apply the same resolution rules.
-  const VENDOR_ALIAS = {
-    smith: 'blacksmith', fletcher: 'bowyer',
-    // ServUO uses `stablemaster` / `animaltrainer` (no underscore) in
-    // its XML; our canonical kind is `animal_trainer` (with underscore).
-    // Map both forms back to the canonical slot.
-    stablemaster: 'stable_master',
-    animaltrainer: 'animal_trainer', gypsyanimaltrainer: 'animal_trainer', trainer: 'animal_trainer',
-    mapmaker: 'cartographer', vet: 'animal_trainer',
-    // ServUO XmlSpawner aliases — Scripts/Mobiles/Vendors namespace.
-    // These appear in `Spawns/trammel.xml` etc. as PascalCase or short
-    // forms that don't match our canonical VENDOR_KINDS keys.
-    minter: 'banker', gypsybanker: 'banker', bankerfemale: 'banker',
-    towncrier: 'wanderer', tinkerguildmaster: 'tinker',
-    tailorguildmaster: 'tailor', mageguildmaster: 'mage',
-    blacksmithguildmaster: 'blacksmith', healerguildmaster: 'healer',
-    fishermanguildmaster: 'fisherman', rangerguildmaster: 'wanderer',
-    cartographerguildmaster: 'cartographer',
-    // Tavern / cookery — ServUO routes Cook to the food vendor pool
-    // and Barkeeper/Bartender/Tavernkeeper to innkeeper. Waiter is a
-    // server NPC with no shop, falls back to wanderer.
-    cook: 'baker', barkeeper: 'innkeeper', bartender: 'innkeeper',
-    tavernkeeper: 'innkeeper', waiter: 'wanderer',
-    // Hire-NPCs (mercenaries, bards-for-hire, sailors) — no shop, just
-    // ambient flavor. Wanderer covers the AI bind.
-    hirebard: 'bard', hiresailor: 'wanderer', hirefighter: 'wanderer',
-    merchant: 'provisioner', naturalist: 'wanderer',
-    realestatebroker: 'provisioner', shipwrightguildmaster: 'shipwright',
-    // Skinner / tanner specialise in leather → maps to furtrader (sells
-    // hides and pelts in ServUO).
-    tanner: 'furtrader', skinner: 'furtrader',
-    // Combat / faction-ish vendors — these have proper shop tables in
-    // VENDOR_KINDS but XmlSpawner writes the underscore-less form.
-    armsdealer: 'arms_dealer', weaponsmith: 'arms_dealer',
-    potionseller: 'potion_seller', gargisharmorer: 'gargish_armorer',
-    thiefguildmaster: 'thief_guild', thief: 'thief_guild',
-    pettrainer: 'pet_trainer', furtraderguildmaster: 'furtrader',
-    // Scribes / mage variants — XmlSpawner writes both `scribe` and
-    // `mage`; both already exist in VENDOR_KINDS so the direct-hit
-    // path returns them without consulting this alias. Listed here
-    // for documentation only.
-    // scribe (in VENDOR_KINDS), alchemist (in VENDOR_KINDS).
-    // Flavor archetypes without a real shop — fall back to wanderer
-    // (a generic non-vendor villager). Used by regional-npcs.json
-    // entries like `paladin`, `monk`, `miner`, `ranger`, `bard`.
-    paladin: 'wanderer', monk: 'wanderer', miner: 'wanderer',
-    ranger: 'wanderer', sister: 'wanderer', brother: 'wanderer',
-    // Stable-related variants ServUO uses interchangeably.
-    rancher: 'animal_trainer', shepherd: 'animal_trainer',
-    veterinarian: 'animal_trainer',
-    // Healer subtypes.
-    evilhealer: 'healer', wanderinghealer: 'healer',
-    evilwanderinghealer: 'healer', gargishwanderinghealer: 'healer',
-    wanderingshaman: 'healer', gypsyfortuneteller: 'healer',
-    // Misc one-off vendors.
-    realtor: 'provisioner', taxidermistguildmaster: 'taxidermist',
-    architect: 'carpenter', glassman: 'glassblower',
-  };
-  /** Resolve any external kind key (with alias) to a canonical
-   *  VENDOR_KINDS slot, or null if neither the literal nor the alias
-   *  matches. Lowercase-safe — ServUO PascalCase names are normalised
-   *  by xmlload before reaching us. */
-  function vendorSlot(kindKey) {
-    if (!kindKey) return null;
-    const key = String(kindKey).trim().toLowerCase().replaceAll('-', '_');
-    if (Object.hasOwn(VENDOR_KINDS, key)) return key;
-    const compact = key.replaceAll('_', '');
-    if (Object.hasOwn(VENDOR_KINDS, compact)) return compact;
-    const aliased = VENDOR_ALIAS[compact];
-    return aliased && Object.hasOwn(VENDOR_KINDS, aliased) ? aliased : null;
-  }
-
   function resolveVendorKind(kindKey) {
-    return vendorSlot(kindKey) ?? vendorSlot(api.npcs?.get?.(kindKey)?.vendorKind);
+    const tmpl = api.npcs?.get?.(kindKey);
+    if (tmpl?.studioDefinition && tmpl.vendorKind && tmpl.vendorKind !== api.npcs.getDefault?.(tmpl.definitionId)?.vendorKind) {
+      return vendorSlot(tmpl.vendorKind, VENDOR_KINDS);
+    }
+    return vendorSlot(kindKey, VENDOR_KINDS) ?? vendorSlot(tmpl?.vendorKind, VENDOR_KINDS);
   }
 
   // A populated save can contain thousands of shops. Snapshot the actors,
@@ -1818,6 +1741,7 @@ export default function (api) {
      *  xmlload uses this to decide whether a spawn entry is a vendor
      *  (route to api.vendors.spawnAt) or a monster (existing path). */
     hasKind: (kindKey) => resolveVendorKind(kindKey) != null,
+    automaticOutfit: (kindKey) => vendorOutfit(resolveVendorKind(kindKey)) ?? null,
     /** Read-only list of canonical vendor kind keys. */
     kinds: () => Object.keys(VENDOR_KINDS),
     search: (query) => searchVendorCatalog(query).map(({ search: _search, ...entry }) => entry),
@@ -1850,8 +1774,9 @@ export default function (api) {
       const tmpl = api.npcs?.get?.(requestedKey)
         ?? (resolvedKey !== 'wanderer' ? api.npcs?.get?.(resolvedKey) : undefined);
       const body = pos.bodyId ?? pos.body ?? tmpl?.bodyId ?? tmpl?.body ?? kind.body;
-      const displayName = pos.name ?? api.names?.pickForMob?.({ body }) ?? kind.name;
-      const stats = tmpl?.stats ?? tmpl ?? {};
+      const displayName = pos.name ?? (hasStudioProfile(api.npcs, tmpl) ? tmpl.name : null)
+        ?? api.names?.pickForMob?.({ body }) ?? tmpl?.name ?? kind.name;
+      const stats = tmpl?.stats ? { ...tmpl, ...tmpl.stats } : tmpl ?? {};
       const rollStat = (value, fallback) => Array.isArray(value)
         ? ((value[0] | 0) + Math.floor(Math.random() * Math.max(1, (value[1] | 0) - (value[0] | 0) + 1)))
         : (Number.isFinite(value) ? value : fallback);
@@ -1874,12 +1799,14 @@ export default function (api) {
       mob.npcRole = resolvedKey;
       if (tmpl?.servuoClass) mob.servuoClass = tmpl.servuoClass;
       if (tmpl?.flags?.includes?.('guard')) mob.isGuard = true;
+      if (tmpl?.flags?.includes?.('boss')) mob.boss = true;
+      if (tmpl?.loot) mob.lootTable = tmpl.loot;
       if (kind.faction) mob.faction = kind.faction;
       // Title is the role suffix ("the banker"); spawnAt callers can
       // override via pos.title (regional NPCs use "the banker of Britain").
       mob.title = pos.title ?? tmpl?.title ?? kind.title
         ?? `the ${resolvedKey.replace(/_/g, ' ')}`;
-      if (pos.outfit != null) applyNpcOutfit(api, mob, pos.outfit);
+      if (pos.outfit != null) applyNpcOutfit(api, mob, pos.outfit, { authored: !!tmpl?.outfit?.variants });
       else applyVendorOutfit(api, mob, resolvedKey, tmpl);
       bindShops([mob], false);
       broadcastNpc(api, mob);
@@ -2005,6 +1932,21 @@ export default function (api) {
     ?? setInterval(tickVendorTitleDecay, TITLE_DECAY_INTERVAL_MS);
   if (typeof titleDecayTimer.unref === 'function') titleDecayTimer.unref();
 
+  commands.register({
+    name: 'spawnnpc',
+    access: 'Admin',
+    help: '[spawnnpc <definitionId> — spawn an NPC from NPC Studio at your feet.',
+    run(ctx, args) {
+      const npc = api.npcs?.get?.(String(args[0] ?? '').trim());
+      if (!npc) {
+        ctx.state.sendSystemMessage('Choose an NPC definition ID from NPC Studio.');
+        return;
+      }
+      const { x, y, z, map } = ctx.sender ?? ctx.state.mobile;
+      const mob = api.vendors.spawnAt(npc.definitionId, { x, y, z, map, name: npc.name });
+      if (mob) ctx.state.sendSystemMessage(`Spawned ${mob.name} (0x${mob.serial.toString(16)}).`);
+    },
+  });
   for (const [name, kind, help] of cmdSpecs) {
     commands.register({
       name,
@@ -2035,6 +1977,7 @@ export default function (api) {
   });
   return () => {
     releaseDestroyHook?.();
+    commands.unregister('spawnnpc');
     for (const [name] of cmdSpecs) commands.unregister(name);
     api.ai?.unregisterBehavior?.('vendor');
     // BUGFIX #27 (PHASE BK): the restock timer was left running across

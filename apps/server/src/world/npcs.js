@@ -9,6 +9,8 @@
 // which read this registry to find spawn-time defaults: body, hue, name,
 // title, etc. The raw data lives in `apps/scripts/src/data/config/npcs.json`.
 
+import { MobileRegistry } from './mobile-registry.js';
+
 /**
  * @typedef {Object} NpcTemplate
  * @property {string} definitionId         stable gameplay key (e.g. 'town-crier')
@@ -23,7 +25,7 @@
  * @property {number} [notoriety]          default 1 (Innocent)
  * @property {string} [vocation]           'crier' | 'guard' | 'beggar' | 'merchant' | …
  * @property {string} [behavior]           AI behaviour name (default: 'wander' or 'idle')
- * @property {Array<{itemId:number, layer:number, hue?:number}>} [outfit]  starter equipment
+ * @property {string|Array|{variants:Array<{name:string, weight:number, items:Array}>}} [outfit] starter equipment
  * @property {{ table?: string, gold?: [number, number] }} [drops]         on death
  */
 
@@ -32,10 +34,9 @@
 const compact = key => String(key ?? '').replace(/[-_]/g, '').toLowerCase();
 const aliases = npc => new Set([npc.definitionId, npc.servuoClass].filter(Boolean).map(compact));
 
-export class NpcRegistry {
+export class NpcRegistry extends MobileRegistry {
   constructor() {
-    /** @type {Map<string, NpcTemplate>} */
-    this.templates = new Map();
+    super();
     this.aliases = new Map();
   }
 
@@ -75,16 +76,10 @@ export class NpcRegistry {
     this.templates.delete(kind);
   }
 
-  get(kind) {
+  getDefault(kind) {
     const exact = this.templates.get(kind) ?? this.templates.get(String(kind ?? '').toLowerCase());
     if (exact) return exact;
     const candidates = this.aliases.get(compact(kind));
     if (candidates?.size === 1) return candidates.values().next().value;
-  }
-  kinds() { return [...this.templates.keys()].sort(); }
-
-  variants(bodyId) {
-    const id = Number(bodyId);
-    return [...this.templates.values()].filter((template) => template.bodyId === id);
   }
 }

@@ -8,6 +8,8 @@
 // carrying the C# inheritance tree across.
 
 import { packItems } from '../_inventory.js';
+import { getDefaultMobile } from '../_mobile-types.js';
+import { getDefaultTemplate } from '../_item-types.js';
 import { destroyItemBySerial } from '../_items.js';
 
 export const SERVUO_P1_QUEST_HELPER_CLASSES = Object.freeze([
@@ -415,7 +417,7 @@ function mergeClasses(prev, next) {
 
 function upsertRegistry(disposers, registry, tmpl) {
   if (!registry?.register || !registry?.get) return;
-  const prev = registry.get(tmpl.kind);
+  const prev = getDefaultMobile(registry, tmpl.kind);
   const next = { ...(prev ?? {}), ...tmpl, servuoClasses: mergeClasses(prev, tmpl) };
   registry.register(next);
   disposers.push(() => {
@@ -426,7 +428,7 @@ function upsertRegistry(disposers, registry, tmpl) {
 
 function upsertTemplate(disposers, templates, tmpl) {
   if (!templates?.registerTemplate) return;
-  const prev = templates.getTemplate?.(tmpl.name);
+  const prev = getDefaultTemplate(templates, tmpl.name);
   templates.registerTemplate(tmpl);
   disposers.push(() => {
     if (prev) templates.registerTemplate(prev);

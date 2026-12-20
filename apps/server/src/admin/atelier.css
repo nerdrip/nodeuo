@@ -42,6 +42,7 @@
   color: #a7e7d4;
   letter-spacing: 2px;
 }
+#atelier a { color: var(--at-mint); }
 #atelier :is(nav, .at-row, .at-flow) {
   margin: 12px 0;
 }
@@ -171,6 +172,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+#atelier[aria-busy="true"] { opacity: .7; }
 @media (max-width: 880px) {
   #atelier .at-meta {
     grid-template-columns: repeat(2, minmax(0, 1fr));

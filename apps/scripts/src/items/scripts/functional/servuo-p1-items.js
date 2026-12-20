@@ -5,6 +5,7 @@ import {
   equipped, findInPack, isInPack, isPackedOrWorn,
 } from '../../../_inventory.js';
 import { nearbyClients } from '../../../_spatial.js';
+import { applyNpcOutfit, broadcastNpc } from '../../../npcs/vendors/_spawn.js';
 import { broadcastItemUpdate } from '../_shared/broadcast.js';
 
 const CADD_SOCKET = 'Caddellite';
@@ -390,6 +391,8 @@ export function buildKronusScroll(api) {
             servuoClasses: ['SummonedPaladin', 'CallingTimer'],
           });
           if (paladin) {
+            applyNpcOutfit(api, paladin, 'warrior', { cosmetic: true });
+            broadcastNpc(api, paladin);
             say(mob, 'A summoned paladin answers the Calling of Kronus.');
             try { api.combat?.animate?.(w ?? world, paladin, 0x10, { frameCount: 7 }); } catch { /* advisory */ }
           }
@@ -662,10 +665,12 @@ export function buildMaabusCoffin(api) {
       const loc = item.maabusSpawnLocation ?? { x: (item.x | 0) + 1, y: item.y | 0, z: item.z | 0, map: item.map ?? 1 };
       item.itemId = item.maabusEmptyItemId ?? item.itemId;
       broadcastItemUpdate(api, world, item);
+      const appearance = api.npcs?.get?.('maabus');
       const maabus = createMobile(api, world, {
         kind: 'maabus',
         name: 'Maabus',
-        body: 0x190,
+        body: appearance?.bodyId ?? appearance?.body ?? 0x94,
+        hue: appearance?.hue ?? 0x03B2,
         x: loc.x | 0,
         y: loc.y | 0,
         z: loc.z | 0,
@@ -679,6 +684,7 @@ export function buildMaabusCoffin(api) {
         servuoClass: 'Maabus',
         servuoClasses: ['Maabus', 'MaabusCoffin'],
       });
+      if (maabus) broadcastNpc(api, maabus);
       item.maabusMobileSerial = maabus?.serial ?? 0;
       say(user, 'The coffin opens and Maabus rises.');
       makeFreeTimer(api, world, maabus, 10_000, () => {

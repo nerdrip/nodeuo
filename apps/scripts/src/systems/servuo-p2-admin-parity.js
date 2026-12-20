@@ -5,6 +5,7 @@
 // one module with data-driven commands and small runtime services.
 
 import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import os from 'node:os';
 import path from 'node:path';
 import url from 'node:url';
@@ -19,7 +20,7 @@ const PARITY_PATH = path.resolve(HERE, '../data/config/servuo-p2-admin-parity.js
 
 function loadRows() {
   try {
-    const rows = JSON.parse(fs.readFileSync(PARITY_PATH, 'utf8'));
+    const rows = readContentJSON(PARITY_PATH);
     return Array.isArray(rows) ? rows : [];
   } catch {
     return [];

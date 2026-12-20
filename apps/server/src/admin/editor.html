@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>UO·Node — Iso World Editor</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="/admin-assets/walk-preview.css">
 <style>
   * { box-sizing: border-box; }
@@ -100,6 +102,7 @@
   @media(max-width:1000px){#root{grid-template-columns:minmax(0,1fr) 330px}.topbar #goto-loc{width:140px!important}#toolhud{top:91px;right:auto;left:8px}#editor-toast{top:130px}}
   @media(max-width:760px){#root{grid-template-columns:1fr}#side{position:absolute;right:0;top:48px;bottom:0;width:min(92vw,380px);z-index:12;box-shadow:-15px 0 40px #000b}#root.side-collapsed #side{display:none}.topbar #goto-loc{display:none}}
 </style>
+<link rel="stylesheet" href="/admin-assets/map-workbench.css">
 <script src="/admin-assets/admin-core.js"></script>
 </head>
 <body>
@@ -108,6 +111,7 @@
     <div class="topbar">
       <a href="/">← Admin</a>
       <button id="side-toggle" type="button" title="Toggle editor tools">☰ Tools</button>
+      <button id="pan-map" type="button" aria-pressed="false" title="Drag the map without painting">Pan</button>
       <span class="spacer"></span>
       <span>Facet:</span>
       <select id="facet" aria-label="Map facet">
@@ -131,6 +135,7 @@
     <div id="hud">camera (<b id="hud-cx">—</b>, <b id="hud-cy">—</b>) · zoom <b id="hud-z">1.0</b>x · hover (<b id="hud-hx">—</b>, <b id="hud-hy">—</b>) · z=<b id="hud-hz">—</b></div>
     <div id="toolhud">Tool: <span id="toolname">—</span></div>
     <div id="stack"></div>
+    <button id="cancel-terrain" hidden>Preview · Cancel</button>
     <div id="editor-toast" role="status"></div>
     <div id="loading">
       <div>Loading atlases…</div>
@@ -139,65 +144,99 @@
     </div>
   </div>
 
-  <div id="side">
-    <button data-tool="play" class="walk-launch" title="Choose a start tile for a private walk test">▶ Play from here</button>
-    <h3>Tool</h3>
-    <div class="tool-grid">
-      <button data-tool="paintLand" class="primary">🖌 Paint land</button>
-      <button data-tool="placeStatic">🧱 Place static</button>
-      <button data-tool="remove">🗑 Remove</button>
-      <button data-tool="pick">🎯 Pick</button>
-      <button data-tool="tp">🚀 TP</button>
-      <button data-tool="inspect">👁 Inspect</button>
-      <button data-tool="select">▱ Select / transform</button>
-      <button data-tool="path">〰 Draw path</button>
-      <button data-tool="placePrefab">▦ Place prefab</button>
-      <button data-tool="placeMulti">⌂ Place house / multi</button>
+  <aside id="side" aria-label="Map tools">
+    <div class="map-heading"><strong>Map editor</strong><button data-tool="play" class="walk-launch">▷ Play from here</button></div>
+    <nav id="map-tabs" aria-label="Tool groups">
+      <button data-tab="paint" aria-pressed="true">Brush</button>
+      <button data-tab="area" aria-pressed="false">Terrain</button>
+      <button data-tab="build" aria-pressed="false">Build</button>
+      <button data-tab="view" aria-pressed="false">View</button>
+    </nav>
+    <div id="map-panes">
+      <section data-pane="paint">
+        <div class="tool-grid">
+          <button data-tool="paintLand" class="primary">Paint land</button>
+          <button data-tool="placeStatic">Place static</button>
+          <button data-tool="path">Draw path</button>
+          <button data-tool="pick">Pick tile</button>
+          <button data-tool="remove">Remove</button>
+          <button data-tool="inspect">Inspect</button>
+        </div>
+        <p id="brush-hint" class="hint"></p>
+        <div id="active-brush">
+          <canvas width="48" height="48" id="brush-image" aria-label="Current tile"></canvas>
+          <div><strong id="brush-name"></strong><small id="brush-kind">land</small></div>
+          <label>Tile ID<input id="brush-id" aria-label="Brush tile ID" type="text" value="0x0003"></label>
+        </div>
+        <div class="map-grid three">
+          <label>Size<select id="brush-size" aria-label="Brush size"><option value="1">1 × 1</option><option value="2">2 × 2</option><option value="3">3 × 3</option><option value="4">4 × 4</option><option value="5">5 × 5</option><option value="6">6 × 6</option><option value="7">7 × 7</option><option value="8">8 × 8</option><option value="9">9 × 9</option><option value="10">10 × 10</option><option value="11">11 × 11</option><option value="12">12 × 12</option><option value="13">13 × 13</option><option value="14">14 × 14</option><option value="15">15 × 15</option><option value="16">16 × 16</option></select></label>
+          <label>Elevation<select id="brush-mode"><option value="surface">Surface</option><option value="fixed">Fixed Z</option><option value="delta">Offset</option></select></label>
+          <label id="brush-height">Z<input id="brush-z" aria-label="Brush elevation Z" type="number" value="0" min="-128" max="127"></label>
+        </div>
+        <div class="map-grid" id="brush-extras">
+          <label id="path-spacing" hidden>Path spacing<input id="brush-spacing" aria-label="Path spacing" type="number" min="1" max="16" value="1"></label>
+          <label data-static hidden>Hue<input id="brush-hue" type="number" min="0" max="65535" value="0"></label>
+          <label data-static hidden>Preset<select id="brush-hue-preset" title="Common hue variants" style="min-width:112px">
+        <option value="0">Default hue</option><option value="33">Red</option><option value="68">Orange</option>
+        <option value="88">Gold</option><option value="115">Green</option><option value="126">Teal</option>
+        <option value="130">Blue</option><option value="142">Violet</option><option value="902">Ice</option>
+      </select></label>
+        </div>
+        <div class="section-title"><h3>Palette</h3><div class="palette-kind">
+      <label><input type="radio" name="kind" value="land" checked /> Land</label>
+      <label><input type="radio" name="kind" value="static" /> Statics</label>
+    </div></div>
+        <div class="palette-toolbar">
+      <input id="search" placeholder="Search name or 0xNNNN…" />
+      <select id="palette-category" title="Static category">
+        <option value="all">All categories</option><option value="architecture">Architecture</option>
+        <option value="doors">Doors & gates</option><option value="furniture">Furniture</option>
+        <option value="lighting">Lighting</option><option value="nature">Nature</option>
+        <option value="containers">Containers</option><option value="signs">Signs & banners</option>
+        <option value="misc">Miscellaneous</option>
+      </select>
     </div>
-    <div class="selection-actions" style="margin-top:6px">
+<div id="palette"></div>
+    <div class="palette-memory">
+      <button id="palette-favorite" type="button" title="Toggle current tile favorite" aria-label="Toggle current tile favorite">☆ Favorite</button>
+      <select id="palette-memory" title="Favorites and recently used tiles"><option value="">Favorites / recent…</option></select>
+    </div>
+    <div class="palette-footer"><span id="palette-meta">—</span><button id="palette-prev" aria-label="Previous palette page">←</button><button id="palette-next" aria-label="Next palette page">→</button></div>
+      </section>
+      <section data-pane="area" hidden>
+        <div class="section-title"><h3>Terrain builder</h3><span id="area-count"></span></div>
+        <div class="map-grid">
+          <button data-tool="select" title="Drag a rectangle on the map (V)">Select on map</button>
+          <button id="area-centre">Centre on camera</button>
+        </div>
+        <div class="map-grid four">
+          <label>Start X<input id="area-x" type="number" min="0" max="65535" required></label>
+          <label>Start Y<input id="area-y" type="number" min="0" max="65535" required></label>
+          <label>Width<input id="area-w" type="number" min="1" max="64" required value="12"></label>
+          <label>Height<input id="area-h" type="number" min="1" max="64" required value="12"></label>
+        </div>
+        <div class="map-grid">
+          <label>Shape<select id="area-shape"><option value="level">Flat ground</option><option value="surface">Replace surface</option><option value="offset">Raise or lower</option><option value="slope">Ramp</option><option value="hill">Hill or valley</option><option value="island">Island</option></select></label>
+          <label data-for="level surface slope hill island">Ground<select id="area-tile"></select></label>
+          <label data-for="level slope island"><span id="area-base-label">Elevation Z</span><input id="area-base" type="number" min="-128" max="127" value="0" required></label>
+          <label data-for="offset slope hill island"><span id="area-rise-label">Height change</span><input id="area-rise" type="number" min="-255" max="255" value="6" required></label>
+          <label data-for="slope">Rises towards<select id="area-axis"><option value="x">East (+X)</option><option value="-x">West (−X)</option><option value="y">South (+Y)</option><option value="-y">North (−Y)</option></select></label>
+          <label data-for="island">Shore width<input id="area-shore" type="number" min="0" max="8" value="1" required></label>
+          <label data-for="island">Coast seed<input id="area-seed" type="number" min="0" max="2147483647" value="42" required></label>
+        </div>
+        <label class="inline-choice"><input type="checkbox" id="area-protect" checked> Skip tiles with buildings or objects</label>
+        <div id="area-stats" role="status"></div>
+        <div class="map-grid"><button id="area-preview">Preview on map</button><button id="area-apply" class="primary" disabled>Add to draft</button></div>
+        <p class="hint">Preview uses loaded tiles. Nothing reaches the server until you review and save the draft.</p>
+        <details id="selection-tools"><summary>Move or edit selected objects</summary>
+          <div class="selection-actions" style="margin-top:6px">
       <button onclick="ed.nudgeSelection(-1,0)" title="Move west">←</button><button onclick="ed.nudgeSelection(0,-1)" title="Move north">↑</button><button onclick="ed.nudgeSelection(0,1)" title="Move south">↓</button><button onclick="ed.nudgeSelection(1,0)" title="Move east">→</button>
       <button onclick="ed.rotateSelection()">↻ Rotate</button><button onclick="ed.mirrorSelection()">⇋ Mirror</button><button onclick="ed.duplicateSelection()">⧉ Copy</button><button onclick="ed.deleteSelection()">⌫ Delete</button>
       <button onclick="ed.adjustSelectionElevation(-1)" title="Lower selected statics one Z unit">Z−</button><button onclick="ed.adjustSelectionElevation(1)" title="Raise selected statics one Z unit">Z+</button><button onclick="ed.editSelectionProperties()" title="Set hue or adjust elevation">⚙ Properties</button><button onclick="ed.clearSelection()" title="Clear selection">× Clear</button>
     </div>
-    <div style="font-size:10px;opacity:.6;margin-top:4px">
-      <span class="kbd">WASD</span> pan · <span class="kbd">+/-</span> zoom · <span class="kbd">middle-drag</span> pan · <span class="kbd">RMB</span> remove · <span class="kbd">B/M</span> static/land · <span class="kbd">V</span> select · <span class="kbd">L</span> path (<span class="kbd">Alt</span> waypoint) · <span class="kbd">F</span> prefab · <span class="kbd">H</span> house · <span class="kbd">space</span> mobs
-    </div>
-
-    <h3>Brush</h3>
-    <div class="row">
-      <span style="min-width:36px">ID</span>
-      <input id="brush-id" aria-label="Brush tile ID" type="text" value="0x0003" style="width:90px;font-family:Consolas" />
-      <span id="brush-kind" class="pill" style="color:#80c0ff">land</span>
-    </div>
-    <div class="row">
-      <span style="min-width:36px">Z</span>
-      <input id="brush-z" aria-label="Brush elevation Z" type="number" value="0" min="-128" max="127" style="width:70px" />
-      <label style="font-size:11px">
-        <input type="checkbox" id="brush-z-override" />
-        override
-      </label>
-    </div>
-    <div class="row">
-      <span style="min-width:36px">Hue</span>
-      <input id="brush-hue" aria-label="Brush hue" type="number" value="0" min="0" max="65535" style="width:80px" />
-      <select id="brush-hue-preset" title="Common hue variants" style="min-width:112px">
-        <option value="0">Default hue</option><option value="33">Red</option><option value="68">Orange</option>
-        <option value="88">Gold</option><option value="115">Green</option><option value="126">Teal</option>
-        <option value="130">Blue</option><option value="142">Violet</option><option value="902">Ice</option>
-      </select>
-    </div>
-    <div class="row">
-      <span style="min-width:36px">Size</span>
-      <select id="brush-size" aria-label="Brush size">
-        <option value="1">1×1</option>
-        <option value="2">2×2</option>
-        <option value="3">3×3</option>
-        <option value="5">5×5</option>
-        <option value="8">8×8</option>
-      </select>
-    </div>
-
-    <details id="landscape">
+          <button class="wide" onclick="ed.savePrefab()">Save selection as prefab</button>
+        </details>
+        <details id="landscape">
       <summary>Landscape layers</summary>
       <p>Scatter objects across a selection. The brush skips occupied ground, water and steep slopes. Save all publishes every draft layer.</p>
       <div class="row"><select data-preset aria-label="Landscape preset">
@@ -211,55 +250,25 @@
       </div>
       <button data-queue>Scatter in selection</button><div data-layers></div>
     </details>
-
-    <h3>Palette</h3>
-    <div class="palette-toolbar">
-      <input id="search" placeholder="Search name or 0xNNNN…" />
-      <select id="palette-category" title="Static category">
-        <option value="all">All categories</option><option value="architecture">Architecture</option>
-        <option value="doors">Doors & gates</option><option value="furniture">Furniture</option>
-        <option value="lighting">Lighting</option><option value="nature">Nature</option>
-        <option value="containers">Containers</option><option value="signs">Signs & banners</option>
-        <option value="misc">Miscellaneous</option>
-      </select>
-      <span>Spacing</span>
-      <input id="brush-spacing" aria-label="Path spacing" type="number" min="1" max="16" value="1" style="width:56px" />
-    </div>
-    <div class="palette-kind">
-      <label><input type="radio" name="kind" value="land" checked /> Land</label>
-      <label><input type="radio" name="kind" value="static" /> Statics</label>
-    </div>
-    <div id="palette"></div>
-    <div class="palette-memory">
-      <button id="palette-favorite" type="button" title="Toggle current tile favorite" aria-label="Toggle current tile favorite">☆ Favorite</button>
-      <select id="palette-memory" title="Favorites and recently used tiles"><option value="">Favorites / recent…</option></select>
-    </div>
-    <div class="palette-footer"><span id="palette-meta">—</span><button id="palette-prev" aria-label="Previous palette page">←</button><button id="palette-next" aria-label="Next palette page">→</button></div>
-
-    <h3>Pending edits</h3>
-    <div id="pending" style="font-size:11px">
-      <div>Land paints: <b id="pend-land">0</b></div>
-      <div>Statics added: <b id="pend-add">0</b></div>
-      <div>Statics removed: <b id="pend-rem">0</b></div>
-    </div>
-    <div class="row" style="margin-top:6px">
-      <button class="primary" onclick="ed.saveAll()">💾 Save all</button>
-      <button id="undo-btn" onclick="ed.undoPending()" disabled>↶ Undo</button>
-      <button id="redo-btn" onclick="ed.redoPending()" disabled>↷ Redo</button>
-      <button onclick="ed.discardAll()">↶ Discard</button>
-    </div>
-    <div id="draft-state" class="draft-state">Draft: clean</div>
-    <div style="font-size:10px;opacity:.6;margin-top:4px">
-      Edits stay client-side as a pending overlay until Save. Discard reverts to the on-disk state. Baked map statics (from the source <code>statics*.bin</code>) are read-only — Remove only marks runtime items + your pending additions.
-    </div>
-    <details style="margin-top:8px">
-      <summary>Danger zone</summary>
-      <div class="row" style="margin-top:4px">
-        <button class="danger" onclick="ed.resetLandOverlay()">🗑 Wipe ALL land overlay</button>
-      </div>
-    </details>
-
-    <h3>View</h3>
+      </section>
+      <section data-pane="build" hidden>
+        <h3>Structures</h3>
+        <div class="map-grid">
+          <button onclick="ed.browsePrefabs()">Browse prefabs</button>
+          <button onclick="ed.browseMultis()">Houses &amp; multis</button>
+          <button data-tool="placePrefab">Place prefab</button>
+          <button data-tool="placeMulti">Place multi</button>
+        </div>
+        <p id="structure-summary" class="hint">Pick a design to preview its footprint on the map. Create prefabs from a selection in Terrain.</p>
+        <h3>Spawners</h3>
+        <button class="wide" onclick="ed.startAddSpawner()">Draw a new spawn area</button>
+        <p class="hint">Drag a rectangle on the map. Ctrl-click an existing spawn area to edit it.</p>
+        <h3>Travel</h3>
+        <button class="wide" data-tool="tp">Teleport to a tile</button>
+        <p class="hint">Spawners, houses and teleport actions have their own confirmation and run independently of the draft.</p>
+      </section>
+      <section data-pane="view" hidden>
+<h3>View</h3>
     <div class="row">
       <button onclick="ed.zoom(1.5)">+</button>
       <button onclick="ed.zoom(0.6667)">−</button>
@@ -300,26 +309,28 @@
     <div class="row"><button onclick="ed.exportPatch()">Export patch</button><button onclick="document.getElementById('patch-file').click()">Import patch</button></div>
     <input id="patch-file" type="file" accept="application/json,.json" hidden>
     <div id="map-perf" style="font:10px ui-monospace,monospace;color:var(--muted);margin-top:6px">chunk: —</div>
-
-    <h3>Spawners</h3>
-    <div class="row">
-      <button onclick="ed.startAddSpawner()" title="Draw a rect on the map, then fill in the form">➕ Add Spawner (Shift+drag)</button>
+        <details><summary>Keyboard shortcuts</summary><div style="font-size:10px;opacity:.6;margin-top:4px">
+      <span class="kbd">WASD</span> pan · <span class="kbd">+/-</span> zoom · <span class="kbd">middle-drag</span> pan · <span class="kbd">RMB</span> remove · <span class="kbd">B/M</span> static/land · <span class="kbd">V</span> select · <span class="kbd">L</span> path (<span class="kbd">Alt</span> waypoint) · <span class="kbd">F</span> prefab · <span class="kbd">H</span> house · <span class="kbd">space</span> mobs
+    </div></details>
+        <details style="margin-top:8px">
+      <summary>Danger zone</summary>
+      <div class="row" style="margin-top:4px">
+        <button class="danger" onclick="ed.resetLandOverlay()">🗑 Wipe ALL land overlay</button>
+      </div>
+    </details>
+      </section>
     </div>
-    <div style="font-size:10px;opacity:.6">
-      Hold <span class="kbd">shift</span> + drag to mark a rect, then open the form to pick monster kinds.
-      Click any existing spawner outline to edit / delete.
-    </div>
-
-    <h3>Prefabs</h3>
-    <div class="row">
-      <button onclick="ed.savePrefab()">💾 Save selection</button>
-      <button onclick="ed.browsePrefabs()">📂 Browse</button>
-      <button onclick="ed.browseMultis()">⌂ Houses & multis</button>
-    </div>
-    <div style="font-size:10px;opacity:.6">
-      Hold <span class="kbd">shift</span> and drag in the canvas to mark a rectangle for the next prefab save (or rect-fill paint).
-    </div>
-  </div>
+    <footer id="map-footer">
+      <div id="pending"><span><b id="pend-land">0</b> land</span><span><b id="pend-add">0</b> added</span><span><b id="pend-rem">0</b> removed</span></div>
+      <div id="draft-actions">
+        <button id="undo-btn" onclick="ed.undoPending()" title="Undo (Ctrl+Z)" disabled>Undo</button>
+        <button id="redo-btn" onclick="ed.redoPending()" title="Redo (Ctrl+Y)" disabled>Redo</button>
+        <button id="map-discard" onclick="ed.discardAll()" disabled>Discard</button>
+        <button class="primary" id="map-save" onclick="ed.saveAll()" title="Review draft (Ctrl+S)" disabled>Save all</button>
+      </div>
+      <div id="draft-state" class="draft-state">Draft clean</div>
+    </footer>
+  </aside>
 </div>
 
 <dialog id="editor-dialog" class="editor-modal" aria-labelledby="editor-dialog-title">
@@ -334,7 +345,9 @@
     <div class="modal-card"><b data-adds></b><small>static additions</small></div>
     <div class="modal-card"><b data-removes></b><small>static removals</small></div>
   </div>
-  <p>Facet <span data-facet></span>. The server validates complete batches before mutation and retains rejected operations for retry.</p>
+  <p>Map · <b data-facet></b></p>
+  <p data-area></p>
+  <p>Each batch of up to 4,096 changes is saved separately. If a batch fails, the remaining changes stay in your draft.</p>
 </template>
 <template id="save-prefab">
   <label>Name<input id="prefab-save-name" maxlength="64" style="width:100%"></label>
@@ -371,19 +384,20 @@
   <p>Delete <b></b>? Active mobs survive their normal lifecycle.</p>
 </template>
 <template id="palette-tile">
-  <div class="pal">
+  <button type="button" class="pal">
     <canvas width="44" height="44"></canvas>
     <div style="flex:1;min-width:0">
       <div class="name"></div>
       <div class="id"></div>
     </div>
-  </div>
+  </button>
 </template>
 
 <script type="module">
 import { inspectOnMap } from '/admin-assets/npc-lens.js';
 import { createMovement } from '/admin-assets/movement-core.js';
 import { playFromHere } from '/admin-assets/walk-preview.js';
+import { mountMapWorkbench } from '/admin-assets/map-workbench.js';
 import { mountLandscape } from '/admin-assets/landscape-brush.js';
 'use strict';
 
@@ -693,7 +707,7 @@ const ed = window.ed = {
   // Trammel), which surprised the user when their custom spawn rect
   // changes were on Felucca but the editor kept reopening on Trammel.
   facet: (() => {
-    const n = Number(localStorage.getItem('uo-editor-facet'));
+    const n = Number(localStorage.getItem('uo-editor-facet') ?? 1);
     return Number.isFinite(n) && n >= 0 && n <= 5 ? n : 1;
   })(),
   // World coords of camera center.
@@ -706,7 +720,8 @@ const ed = window.ed = {
   brushId: 0x0003,
   brushZ: 0,
   brushHue: 0,
-  brushZOverride: false,
+  brushZOverride: false, brushOffset: false,
+  brushIds: {land:3, static:0x0cca},
   brushSize: 1,
   brushSpacing: 1,
 
@@ -801,6 +816,8 @@ const ed = window.ed = {
       editorToast('Finish or discard the current facet draft before changing maps.', 'error');
       return false;
     }
+    this.workbench?.cancel();
+    this.cancelSpawner?.();
     this.facet=next;
     select.value=String(next);
     this.undoStack=[];this.redoStack=[];this.updateHistoryButtons();
@@ -855,12 +872,22 @@ const ed = window.ed = {
     if (!payload || payload.version !== 1 || !Array.isArray(payload.land) || !Array.isArray(payload.statics)) {
       throw new Error('Unsupported or malformed map patch.');
     }
+    const removes=payload.removes??[];
+    const valid=(n,min,max)=>Number.isInteger(n) && n>=min && n<=max;
+    const point=t=>validWorldXY(t?.x,t?.y) && valid(t.z,-128,127);
+    if (!Array.isArray(removes) || [removes,payload.land,payload.statics].some(rows=>rows.length>16384))
+      throw Error('A patch accepts at most 16,384 entries per section.');
+    if (payload.land.some(t=>!point(t) || !valid(t.tileId,0,0x3fff)) ||
+        payload.statics.some(t=>!point(t) || !valid(t.itemId,1,0xbfff) || !valid(t.hue??0,0,65535)) ||
+        removes.some(n=>!valid(n,1,0xffffffff))) throw Error('Invalid map position, elevation, art ID, hue or serial.');
+    if(new Set(payload.land.map(t=>t.x+'|'+t.y)).size!==payload.land.length)
+      throw Error('A land cell appears twice in this patch.');
     if(!this.changeFacet(payload.facet??this.facet))throw Error('Patch facet does not match the current draft.');
     this.recordHistory();
-    this.pendingLand = payload.land.slice(0, 16384).map((entry) => ({ ...entry }));
+    this.pendingLand = payload.land.map(({x,y,z,tileId})=>({x,y,z,tileId}));
     this.reindexPendingLand();
-    this.pendingAdds = payload.statics.slice(0, 16384).map((entry) => ({ ...entry, _id: ++this.pendingAddSeq }));
-    this.pendingRemoves = new Set((payload.removes || []).slice(0, 16384));
+    this.pendingAdds = payload.statics.map(({x,y,z,itemId,hue=0})=>({x,y,z,itemId,hue,_id:++this.pendingAddSeq}));
+    this.pendingRemoves = new Set(removes);
     this.updatePendingHud(); this.reloadSlice(true);
   },
   zoom(arg) {
@@ -932,6 +959,8 @@ const ed = window.ed = {
     if (redo) redo.disabled = this.redoStack.length === 0;
   },
   async saveAll() {
+    if (this.saving) return;
+    if (this.landPreview) return editorToast('Add the terrain preview to your draft or cancel it first.','error');
     const total = this.pendingLand.length + this.pendingAdds.length + this.pendingRemoves.size;
     if (!total) return editorToast('Nothing to save.');
     const accepted = await editorDialog({ title: 'Review world transaction',
@@ -940,10 +969,27 @@ const ed = window.ed = {
         body.querySelector('[data-land]').textContent = this.pendingLand.length;
         body.querySelector('[data-adds]').textContent = this.pendingAdds.length;
         body.querySelector('[data-removes]').textContent = this.pendingRemoves.size;
-        body.querySelector('[data-facet]').textContent = this.facet;
+        body.querySelector('[data-facet]').textContent = document.getElementById('facet').selectedOptions[0].textContent;
+        const cells=[...this.pendingLand,...this.pendingAdds];
+        if (cells.length) {
+          const range=axis=>cells.reduce(([lo,hi],p)=>[Math.min(lo,p[axis]),Math.max(hi,p[axis])],[Infinity,-Infinity]).join(' … ');
+          body.querySelector('[data-area]').textContent='Land and additions · X '+range('x')+' · Y '+range('y')+' · Z '+range('z');
+        }
       },
       confirmLabel: `Save ${total} operations` });
     if (!accepted) return;
+    const root=document.getElementById('root');
+    this.saving=root.inert=true;
+    root.setAttribute('aria-busy','true');
+    try {
+      await this.commitBatches();
+    } finally {
+      this.saving=root.inert=false;
+      root.removeAttribute('aria-busy');
+      this.scheduleDraft(true);
+    }
+  },
+  async commitBatches() {
     let savedLand = 0, savedAdds = 0, savedRemoves = 0;
     while (this.pendingLand.length) {
       const edits = this.pendingLand.slice(0, 4096);
@@ -955,6 +1001,7 @@ const ed = window.ed = {
         return editorToast(`Land save stopped after ${savedLand} operation(s): ${result.error}. Uncommitted operations remain queued.`, 'error');
       }
       this.pendingLand.splice(0, edits.length); this.reindexPendingLand(); savedLand += edits.length;
+      this.scheduleDraft(true);
     }
     while (this.pendingAdds.length || this.pendingRemoves.size) {
       const addCount = Math.min(4096, this.pendingAdds.length);
@@ -973,6 +1020,7 @@ const ed = window.ed = {
       for (const serial of removals) this.pendingRemoves.delete(serial);
       savedAdds += result.added ?? additions.length;
       savedRemoves += result.removed ?? removals.length;
+      this.scheduleDraft(true);
     }
     this.updatePendingHud();
     this.undoStack = []; this.redoStack = []; this.updateHistoryButtons();
@@ -1185,6 +1233,7 @@ const ed = window.ed = {
     document.getElementById('pend-add').textContent  = this.pendingAdds.length;
     document.getElementById('pend-rem').textContent  = this.pendingRemoves.size;
     this.refreshLandscape?.();
+    this.workbench?.draft();
     this.scheduleDraft();
   },
 
@@ -1233,19 +1282,22 @@ const ed = window.ed = {
     };
   },
 
-  scheduleDraft() {
+  scheduleDraft(flush=false) {
     clearTimeout(this._draftTimer);
     const count = this.pendingLand.length + this.pendingAdds.length + this.pendingRemoves.size;
     const label = document.getElementById('draft-state');
     if (label) label.textContent = count ? `Draft: ${count} pending operation(s) · autosaving…` : 'Draft: clean';
-    this._draftTimer = setTimeout(() => {
+    const store=()=>{
+      this._draftTimer=null;
       try {
         if (!count) localStorage.removeItem('uo-editor-draft');
         else localStorage.setItem('uo-editor-draft', JSON.stringify({ version: 1, facet: this.facet,
           camera: [this.cx, this.cy], savedAt: Date.now(), ...this.pendingSnapshot() }));
-        if (label && count) label.textContent = `Draft: ${count} pending operation(s) · recovered after reload`;
+        if (label && count) label.textContent = `Draft: ${count} pending operation(s) · saved in browser`;
       } catch { if (label) label.textContent = 'Draft: browser storage unavailable'; }
-    }, 350);
+    };
+    if (flush || !count) store();
+    else this._draftTimer=setTimeout(store,350);
   },
 
   restoreDraft() {
@@ -1472,9 +1524,11 @@ const ed = window.ed = {
       if (x>=x0 && x<x0+W2 && y>=y0 && y<y0+H2) this.tiles[(y-y0)*W2+x-x0]=[tileId,z];
     }
     this.sliceFacet = this.facet;
+    this.mapBounds = mapR.bounds;
     this.cells = staticsR.cells;
     this.sliceX0 = x0; this.sliceY0 = y0;
     this.sliceW = W2;  this.sliceH = H2;
+    this.workbench?.loaded();
     const perf = document.getElementById('map-perf');
     if (perf && chunkMetrics) {
       const kib = Number(chunkMetrics.bytes || 0) / 1024;
@@ -1528,6 +1582,9 @@ const ed = window.ed = {
 
   setTool(t) {
     const changed = t !== this.tool;
+    if (t!=='select') this.cancelSpawner?.();
+    this.panMode=false;
+    document.getElementById('pan-map').setAttribute('aria-pressed','false');
     this.tool = t;
     if (t !== 'path') { this.pathStart = null; this.pathSegments = 0; }
     for (const b of document.querySelectorAll('#side [data-tool]')) {
@@ -1539,11 +1596,18 @@ const ed = window.ed = {
     // what the tool actually uses.
     if (t === 'paintLand') this.setBrushKind('land');
     else if (t === 'placeStatic') this.setBrushKind('static');
+    this.workbench?.tool(t);
     if (changed && !this.tiles) this.reloadSlice();
   },
 
   setBrushKind(k) {
+    if (this.tool!=='path' && this.tool!==(k==='land'?'paintLand':'placeStatic')) {
+      this.setTool(k==='land'?'paintLand':'placeStatic');
+      return;
+    }
     this.brushKind = k;
+    this.brushId=this.brushIds[k];
+    this.workbench?.brush();
     this.paletteOffset = 0;
     document.getElementById('brush-kind').textContent = k;
     document.getElementById('brush-kind').style.color = k === 'land' ? '#80c0ff' : '#ffd070';
@@ -1554,9 +1618,14 @@ const ed = window.ed = {
   },
 
   setBrushId(id) {
-    id = id | 0;
-    if (!Number.isFinite(id) || id < 0) return;
-    this.brushId = id;
+    const land=this.brushKind==='land';
+    if (!Number.isInteger(id) || id<(land?0:1) || id>(land?0x3fff:0xbfff)) {
+      document.getElementById('brush-id').value='0x'+this.brushId.toString(16).padStart(4,'0');
+      return editorToast('Invalid '+this.brushKind+' tile ID.', 'error');
+    }
+    this.brushIds[this.brushKind]=this.brushId=id;
+    this.workbench?.brush();
+    if (!['paintLand','placeStatic','path'].includes(this.tool)) this.setTool(land?'paintLand':'placeStatic');
     document.getElementById('brush-id').value = '0x' + id.toString(16).padStart(4, '0');
     for (const el of document.querySelectorAll('#palette .pal')) {
       el.classList.toggle('active', Number(el.dataset.id) === id);
@@ -1650,7 +1719,12 @@ const ed = window.ed = {
   // coords. Returns null if the requested coord is outside the cached
   // slice (caller falls back). Slice includes a 2-tile margin so
   // neighbour-Z lookups at the visible edge succeed.
-  tileAt(wx, wy) {
+  tileAt(wx, wy, preview=false) {
+    if (this.mapBounds && (wx>=this.mapBounds.width || wy>=this.mapBounds.height)) return null;
+    if (preview && this.landPreview) {
+      const tile=this.landPreview.get(wx+'|'+wy);
+      if (tile) return tile;
+    }
     // Bail when the slice hasn't been fetched yet — `this.tiles` is
     // null at boot until reloadSlice() returns, and the spawner-edit
     // click path could land here on a stale coord causing `null[NaN]`
@@ -1664,13 +1738,13 @@ const ed = window.ed = {
   // NORTH corner (top in iso). The east, south, west corners pick up
   // Z from neighbour tiles. Returns 4 Zs in (N, E, S, W) order. For
   // missing neighbours falls back to this tile's Z (flat boundary).
-  cornerZ(wx, wy) {
-    const t = this.tileAt(wx, wy);
+  cornerZ(wx, wy, preview=false) {
+    const t = this.tileAt(wx, wy, preview);
     if (!t) return [0, 0, 0, 0];
     const own = t[1] | 0;
-    const e = this.tileAt(wx + 1, wy);       // east neighbour's NW = our NE
-    const s = this.tileAt(wx + 1, wy + 1);   // SE neighbour's NW = our SE
-    const w = this.tileAt(wx, wy + 1);       // south neighbour's NW = our SW
+    const e = this.tileAt(wx + 1, wy, preview);       // east neighbour's NW = our NE
+    const s = this.tileAt(wx + 1, wy + 1, preview);   // SE neighbour's NW = our SE
+    const w = this.tileAt(wx, wy + 1, preview);       // south neighbour's NW = our SW
     return [own, (e ? e[1] : own) | 0, (s ? s[1] : own) | 0, (w ? w[1] : own) | 0];
   },
 
@@ -1701,7 +1775,7 @@ const ed = window.ed = {
     // along the shore. UO water graphics range 0xA8..0xCC.
     const tileZ = Math.round(half);  // visual radius of a tile (zoomed)
     const drawLandTile = (wx, wy, isWater) => {
-      const t = this.tileAt(wx, wy);
+      const t = this.tileAt(wx, wy, true);
       if (!t) return;
       const id = t[0];
       const tileIsWater = (id >= 0xA8 && id <= 0xCC);
@@ -1716,7 +1790,7 @@ const ed = window.ed = {
           || cy + tileZ < -2 || cy - tileZ > cv.height + 320 * zoom) return;
       const entry = AT.landIdx?.tiles?.[id];
       const page = entry ? AT.landPages[entry.page] : null;
-      const [zN, zE, zS, zW] = this.cornerZ(wx, wy);
+      const [zN, zE, zS, zW] = this.cornerZ(wx, wy, true);
       const nP = { x: cx,          y: cy - tileZ - zN * Z_STEP * zoom };
       const eP = { x: cx + tileZ,  y: cy         - zE * Z_STEP * zoom };
       const sP = { x: cx,          y: cy + tileZ - zS * Z_STEP * zoom };
@@ -1881,17 +1955,23 @@ const ed = window.ed = {
     }
 
     // ---- HOVER HIGHLIGHT --------------------------------------------
-    if (this.hover.x != null) {
-      const sp = worldToScreen(this.hover.x, this.hover.y, this.hover.z);
-      const sx = ox + sp.x * zoom, sy = oy + sp.y * zoom;
-      ctx.strokeStyle = '#ffd070';
-      ctx.lineWidth = 2;
+    if (!this.panMode && this.hover.x != null) {
+      const painting=['paintLand','placeStatic','path'].includes(this.tool);
+      const n=painting?this.brushSize:1,start=-Math.floor((n-1)/2);
+      ctx.strokeStyle='#ffd070';
+      ctx.lineWidth=n>1?1:2;
       ctx.beginPath();
-      ctx.moveTo(sx, sy - TILE_HALF_H * zoom);
-      ctx.lineTo(sx + half, sy);
-      ctx.lineTo(sx, sy + TILE_HALF_H * zoom);
-      ctx.lineTo(sx - half, sy);
-      ctx.closePath();
+      for (let i=start;i<start+n;i++) for (let j=start;j<start+n;j++) {
+        const x=this.hover.x+i,y=this.hover.y+j;
+        if (!this.tileAt(x,y)) continue;
+        const sp=worldToScreen(x,y,painting?this.placementZAtWorld(x,y):this.hover.z);
+        const sx=ox+sp.x*zoom,sy=oy+sp.y*zoom;
+        ctx.moveTo(sx,sy-TILE_HALF_H*zoom);
+        ctx.lineTo(sx+half,sy);
+        ctx.lineTo(sx,sy+TILE_HALF_H*zoom);
+        ctx.lineTo(sx-half,sy);
+        ctx.closePath();
+      }
       ctx.stroke();
     }
 
@@ -2159,8 +2239,8 @@ const ed = window.ed = {
 
   placementZAtWorld(wx, wy) {
     if (this.brushZOverride) return this.brushZ;
-    if (this.zSliceEnabled) return this.zSliceCenter;
-    return this.zAtWorld(wx, wy);
+    const z=this.zSliceEnabled ? this.zSliceCenter : this.zAtWorld(wx,wy);
+    return this.brushOffset ? Math.max(-128,Math.min(127,z+this.brushZ)) : z;
   },
 
   // Mouse → world tile via inverse iso, accounting for the tile's z.
@@ -2234,9 +2314,16 @@ function setup() {
   });
   const cv = document.getElementById('cv');
 
+  ed.workbench=mountMapWorkbench({ed,notice:editorToast,drawTilePreview,landNameOf,staticNameOf,
+    loadLand:id=>{
+      const page=AT.landIdx?.tiles?.[id]?.page;
+      if (page!=null) ensureLandPage(page).then(()=>ed.requestRender());
+    },
+  });
   // Resize canvas to fill stage.
   function resize() {
     const stage = document.getElementById('stage');
+    document.getElementById('root').style.setProperty('--toolbar-height',stage.querySelector('.topbar').offsetHeight+'px');
     cv.width = stage.clientWidth;
     cv.height = Math.max(1,stage.clientHeight - stage.querySelector('.topbar').offsetHeight);
     ed.recomputeView();
@@ -2299,7 +2386,8 @@ function setup() {
       const newCx = ed.panDrag.cx - (fy + fx) / 2 | 0;
       const newCy = ed.panDrag.cy - (fy - fx) / 2 | 0;
       if (newCx !== ed.cx || newCy !== ed.cy) {
-        ed.cx = newCx; ed.cy = newCy;
+        ed.cx = Math.max(0,Math.min((ed.mapBounds?.width??65536)-1,newCx));
+        ed.cy = Math.max(0,Math.min((ed.mapBounds?.height??65536)-1,newCy));
         ed.reloadSliceSoon(80);
         ed.requestRender();    // immediate visual feedback w/ cached slice
       }
@@ -2331,7 +2419,7 @@ function setup() {
     document.getElementById('stack').innerHTML = lines.join('\n');
 
     // Rect drag (shift held).
-    if (ed.rectStart && (e.buttons & 1)) {
+    if (ed.draggingRect && ed.rectStart && (e.buttons & 1)) {
       ed.rectEnd = { x: t.x, y: t.y };
     }
     if (ed.paintDrag && (e.buttons & 1) && key !== ed.paintDragKey) {
@@ -2347,7 +2435,12 @@ function setup() {
   });
 
   cv.addEventListener('mousedown', async (e) => {
-    if (ed.sliceFacet!==ed.facet && e.button!==1) return;
+    if (ed.panMode && e.button===0) {
+      ed.panDrag={x:e.clientX,y:e.clientY,cx:ed.cx,cy:ed.cy};
+      return;
+    }
+    if (ed.saving || (ed.sliceFacet!==ed.facet && e.button!==1) || (e.ctrlKey && e.button===0)) return;
+    if (e.button!==1) ed.workbench.cancel();
     if(e.button===0 && ed.tool==='inspect' && ed.showMobs){
       const rect=cv.getBoundingClientRect();
       const x=(e.clientX-rect.left)*cv.width/rect.width,y=(e.clientY-rect.top)*cv.height/rect.height;
@@ -2375,6 +2468,7 @@ function setup() {
     }
     if (e.button === 0 && (e.shiftKey || ed.tool === 'select')) {
       const t = ed.mouseToTile(e);
+      ed.draggingRect=true;
       ed.rectStart = { x: t.x, y: t.y };
       ed.rectEnd = { x: t.x, y: t.y };
       ed.requestRender();
@@ -2391,16 +2485,24 @@ function setup() {
     // Tool dispatch on left click.
     const t = ed.mouseToTile(e);
     if (e.button === 0 && ['paintLand', 'placeStatic'].includes(ed.tool)) {
-      ed.recordHistory(); ed.paintDrag = true; ed.paintDragKey = `${t.x}|${t.y}|${t.z}`;
+      ed.recordHistory(); ed.strokeCells=new Set(); ed.paintDrag = true; ed.paintDragKey = `${t.x}|${t.y}|${t.z}`;
       await doTool(ed.tool, t, { skipHistory: true });
     } else await doTool(ed.tool, t, { continuePath: e.altKey });
   });
 
   cv.addEventListener('mouseup', async (e) => {
+    if (ed.panMode) {ed.panDrag=null;return;}
     if (ed.tool === 'play' && e.button !== 1) return;
     ed.paintDrag = false; ed.paintDragKey = '';
     if (e.button === 1) { ed.panDrag = null; return; }
-    if (ed.rectStart && ed.rectEnd) {
+    if (ed.draggingRect && ed.rectStart && ed.rectEnd) {
+      ed.draggingRect=false;
+      const bounds=ed.rectBounds();
+      if (['paintLand','placeStatic'].includes(ed.tool) &&
+          (!ed.tileAt(bounds.x0,bounds.y0) || !ed.tileAt(bounds.x1,bounds.y1))) {
+        ed.clearSelection();
+        return editorToast('Select a rectangle entirely inside loaded terrain.', 'error');
+      }
       // Rect-fill paint when in land paint tool; otherwise leave the
       // rect so "Save Prefab" can pick it up.
       if (ed.tool === 'paintLand') {
@@ -2466,12 +2568,36 @@ function setup() {
         });
         if (consumed) { ed.rectStart = null; ed.rectEnd = null; }
       }
+      if (ed.rectStart) ed.workbench.selected();
     }
     ed.requestRender();
   });
 
   cv.addEventListener('contextmenu', (e) => e.preventDefault());
 
+  const endGesture=()=>{ ed.strokeCells=null; ed.draggingRect=false; ed.paintDrag=false; ed.panDrag=null; };
+  window.addEventListener('mouseup',endGesture);
+  window.addEventListener('blur',()=>{heldKeys.clear();endGesture();});
+  window.addEventListener('pagehide',()=>{ if (ed._draftTimer) ed.scheduleDraft(true); });
+  // A single primary pen or touch contact uses the same gesture and
+  // transaction boundaries as the mouse. Suppress synthetic mouse taps.
+  let touchId=null;
+  for (const type of ['pointerdown','pointermove','pointerup','pointercancel']) {
+    cv.addEventListener(type,e=>{
+      if (e.pointerType==='mouse' || !e.isPrimary) return;
+      e.preventDefault();
+      if (type==='pointerdown') {
+        touchId=e.pointerId;
+        cv.setPointerCapture(touchId);
+      }
+      if (e.pointerId!==touchId) return;
+      if (type==='pointercancel') {touchId=null;endGesture();return;}
+      cv.dispatchEvent(new MouseEvent(type.replace('pointer','mouse'),{
+        clientX:e.clientX,clientY:e.clientY,button:0,buttons:type==='pointerup'?0:1,bubbles:true,
+      }));
+      if (type==='pointerup') touchId=null;
+    });
+  }
   // Wheel zoom — towards cursor.
   cv.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -2487,7 +2613,11 @@ function setup() {
   // Keyboard pan + tool shortcuts.
   const heldKeys = new Set();
   window.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (ed.saving || document.querySelector('dialog[open]') || document.getElementById('spawner-modal')?.offsetWidth ||
+        e.target.closest('input,textarea,select,[contenteditable=true]')) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='s') {
+      e.preventDefault(); ed.saveAll(); return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       if (e.shiftKey) ed.redoPending(); else ed.undoPending();
@@ -2496,7 +2626,11 @@ function setup() {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
       e.preventDefault(); ed.redoPending(); return;
     }
+    if (e.ctrlKey || e.metaKey || e.altKey || (e.key===' ' && e.target.tagName==='BUTTON')) return;
     if (e.key === 'Escape') {
+      if (ed.panMode) {document.getElementById('pan-map').click();return;}
+      ed.cancelSpawner?.();
+      if (ed.landPreview) { ed.workbench.cancel(); return; }
       if (ed.pathStart) { ed.pathStart = null; ed.pathSegments = 0; editorToast('Path cancelled.'); }
       else ed.clearSelection();
       ed.requestRender(); return;
@@ -2538,7 +2672,7 @@ function setup() {
   // tick. The 2-tile slice margin keeps slope-warp neighbours valid up
   // to 2 tiles past the visible window so brief pans don't show cliffs.
   setInterval(() => {
-    if (document.hidden || heldKeys.size === 0) return;
+    if (ed.saving || document.hidden || heldKeys.size===0 || document.querySelector('dialog[open]')) return;
     if (document.activeElement?.tagName === 'INPUT') return;
     let dx = 0, dy = 0;
     if (heldKeys.has('a') || heldKeys.has('arrowleft'))  { dx -= 1; dy += 1; }
@@ -2547,8 +2681,8 @@ function setup() {
     if (heldKeys.has('s') || heldKeys.has('arrowdown'))  { dx += 1; dy += 1; }
     if (dx || dy) {
       const step = Math.max(1, Math.round(2 / ed.zoomLevel));
-      ed.cx += dx * step;
-      ed.cy += dy * step;
+      ed.cx = Math.max(0,Math.min((ed.mapBounds?.width??65536)-1,ed.cx+dx*step));
+      ed.cy = Math.max(0,Math.min((ed.mapBounds?.height??65536)-1,ed.cy+dy*step));
       ed.reloadSliceSoon(140);
       ed.requestRender();
     }
@@ -2558,7 +2692,7 @@ function setup() {
   document.querySelectorAll('#side [data-tool]').forEach((b) =>
     b.addEventListener('click', () => ed.setTool(b.dataset.tool)));
   document.getElementById('brush-id').addEventListener('change', (e) =>
-    ed.setBrushId(parseInt(e.target.value, 0)));
+    ed.setBrushId(e.target.value.trim() ? Number(e.target.value) : NaN));
   document.getElementById('brush-z').addEventListener('change', (e) =>
     ed.brushZ = Math.max(-128, Math.min(127, Number(e.target.value) | 0)));
   document.getElementById('brush-hue').addEventListener('change', (e) =>
@@ -2567,10 +2701,13 @@ function setup() {
     ed.brushHue = Math.max(0, Math.min(0xFFFF, Number(event.target.value) | 0));
     document.getElementById('brush-hue').value = String(ed.brushHue);
   });
-  document.getElementById('brush-z-override').addEventListener('change', (e) =>
-    ed.brushZOverride = e.target.checked);
+  document.getElementById('brush-mode').addEventListener('change', (e) => {
+    ed.brushZOverride=e.target.value==='fixed';
+    ed.brushOffset=e.target.value==='delta';
+    ed.workbench.brush();
+  });
   document.getElementById('brush-size').addEventListener('change', (e) =>
-    ed.brushSize = Number(e.target.value) | 0);
+    { ed.brushSize = Number(e.target.value) | 0; ed.requestRender(); });
   document.getElementById('brush-spacing').addEventListener('change', (e) =>
     ed.brushSpacing = Math.max(1, Math.min(16, Number(e.target.value) | 0)));
   document.getElementById('side-toggle').addEventListener('click', () => {
@@ -2625,7 +2762,15 @@ function setup() {
   document.getElementById('patch-file').addEventListener('change', async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    try { ed.importPatch(JSON.parse(await file.text())); editorToast('Patch imported into pending changes.', 'ok'); }
+    try {
+      if (file.size>16*1024*1024) throw Error('Map patch is larger than 16 MiB.');
+      const payload=JSON.parse(await file.text());
+      if (ed.saving) throw Error('Wait until saving has finished.');
+      if ((ed.pendingLand.length || ed.pendingAdds.length || ed.pendingRemoves.size) &&
+          !await editorDialog({title:'Replace current draft?',message:'Importing replaces pending changes. You can undo this step.',confirmLabel:'Replace draft'})) return;
+      ed.importPatch(payload);
+      editorToast('Patch imported into pending changes.', 'ok');
+    }
     catch (error) { editorToast(`Patch import failed: ${error.message}`, 'error'); }
     finally { event.target.value = ''; }
   });
@@ -2669,7 +2814,7 @@ function setup() {
   // Skip when an input/textarea/contenteditable is focused so typing
   // coordinates in the goto box doesn't yank the map underneath the user.
   window.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (ed.saving || document.querySelector('dialog[open]') || document.getElementById('spawner-modal')?.offsetWidth || e.ctrlKey || e.metaKey || e.altKey) return;
     const tag = (e.target?.tagName ?? '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
     if (e.target?.isContentEditable) return;
@@ -2682,11 +2827,14 @@ function setup() {
   });
 }
 
-function applyLandBrush(t) {
+function applyLandBrush(t,visited=ed.strokeCells) {
   const start = -Math.floor((ed.brushSize - 1) / 2), end = start + ed.brushSize;
   for (let oy = start; oy < end; oy++) for (let ox = start; ox < end; ox++) {
     const x = t.x + ox, y = t.y + oy;
-    if (!validWorldXY(x, y)) continue;
+    if (!validWorldXY(x,y) || !ed.tileAt(x,y)) continue;
+    const pos=x+'|'+y;
+    if (visited?.has(pos)) continue;
+    visited?.add(pos);
     const z = ed.placementZAtWorld(x, y);
     ed.setPendingLand({ x, y, tileId: ed.brushId, z });
     const dx = x - ed.sliceX0, dy = y - ed.sliceY0;
@@ -2694,11 +2842,14 @@ function applyLandBrush(t) {
   }
 }
 
-function applyStaticBrush(t) {
+function applyStaticBrush(t,visited=ed.strokeCells) {
   const start = -Math.floor((ed.brushSize - 1) / 2), end = start + ed.brushSize;
   for (let oy = start; oy < end; oy++) for (let ox = start; ox < end; ox++) {
     const x = t.x + ox, y = t.y + oy;
-    if (!validWorldXY(x, y)) continue;
+    if (!validWorldXY(x,y) || !ed.tileAt(x,y)) continue;
+    const pos=x+'|'+y;
+    if (visited?.has(pos)) continue;
+    visited?.add(pos);
     const z = ed.placementZAtWorld(x, y);
     ed.pendingAdds.push({ _id: ++ed.pendingAddSeq, x, y, z, itemId: ed.brushId, hue: ed.brushHue });
   }
@@ -2731,15 +2882,17 @@ async function doTool(tool, t, { skipHistory = false, continuePath = false } = {
   if (tool === 'placeMulti') { await ed.placeActiveMulti(t); return; }
   if (tool === 'path') {
     if (!ed.pathStart) { ed.pathStart = { ...t }; ed.pathSegments = 0; ed.requestRender(); editorToast('Path start set. Alt-click adds a waypoint; a normal click finishes.', 'ok'); return; }
-    ed.recordHistory();
     let segment = lineTiles(ed.pathStart, t);
     if (ed.pathSegments > 0) segment = segment.slice(1);
     const points = segment.filter((_point, index) => index % ed.brushSpacing === 0);
     if (points.length * ed.brushSize * ed.brushSize > 4096) {
       return editorToast('This path segment exceeds the 4096-operation gesture limit. Increase spacing or shorten it.', 'error');
     }
+    if (points.some(p=>!ed.tileAt(p.x,p.y))) return editorToast('Keep this segment inside the loaded area.','error');
+    ed.recordHistory();
+    const visited=new Set();
     for (const point of points) {
-      if (ed.brushKind === 'land') applyLandBrush(point); else applyStaticBrush(point);
+      if (ed.brushKind === 'land') applyLandBrush(point,visited); else applyStaticBrush(point,visited);
     }
     ed.pathSegments++;
     if (continuePath) ed.pathStart = { ...t };
@@ -3117,8 +3270,13 @@ function escapeHtml(s) {
   // Public hooks consumed by editor toolbar + canvas click handler.
   ed.startAddSpawner = async () => {
     await loadKinds();
+    ed.setTool('select');
     armedAdd = true;
-    statusBanner('Shift+drag a rectangle on the map to mark the spawner area.');
+    ed.workbench.show('build');
+    statusBanner('Drag a rectangle for the spawner. Press Esc to cancel.');
+  };
+  ed.cancelSpawner=()=>{
+    if (armedAdd) { armedAdd=false; statusBanner(''); }
   };
   ed.openSpawnerEditor = async (spawner) => {
     await loadKinds();
@@ -3145,7 +3303,7 @@ function escapeHtml(s) {
       if (armedAdd) return;
       if (!ed.spawners?.length) return;
       // Only handle ctrl+click as a spawner-edit gesture so we don't
-      if (ed.tool === 'play') return;
+      if (ed.tool === 'play' || ed.panMode) return;
       // intercept the existing brush/pick clicks. Operator workflow:
       //   plain click   → brush (existing)
       //   ctrl + click  → open spawner editor for the clicked rect

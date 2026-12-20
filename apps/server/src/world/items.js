@@ -8,8 +8,10 @@ import { dispatchItemEvent } from './item-scripts.js';
 import { staticWeightFor } from './movement.js';
 import {
   getItemByDefinition as contentItemByDefinition,
+  getDefaultItemByDefinition,
   getItemByTag as contentItemByTag,
 } from '../content/items/index.js';
+import { defaultItemType, studioEquipLayer } from './item-types.js';
 import { getRecipe } from '../systems/crafting/registry.js';
 import { runtimeGovernor } from '../systems/runtime-governor.js';
 import { EntityDirty } from './interest-management.js';
@@ -21,6 +23,7 @@ import { EntityDirty } from './interest-management.js';
 // new content attributes (for example `farm`, `shipKind`, `powerHour` and
 // quiver bonuses) on day one.
 const CONTENT_DEFINITION_SKIP = new Set([
+  'itemStudio', 'studioDefinition', // Rules and provenance stay in the template.
   'serial', 'id', 'definitionId', 'artId', 'itemId', 'effect', 'onCreate', 'contentDef',
 ]);
 const PERSISTENCE_MARK_SKIP = new Set([
@@ -135,6 +138,9 @@ function applyItemCreationExtensions(item, data) {
  * @property {number} [paperdollGumpId] equipped-paperdoll art, independent of itemId/artId
  * @property {number} [paperdollMaleGumpId] optional sex-specific equipped-paperdoll art
  * @property {number} [paperdollFemaleGumpId] optional sex-specific equipped-paperdoll art
+ * @property {number} [classicAnimationId] Classic animation while equipped
+ * @property {number} [originalsAnimationItemId] Originals model while equipped
+ * @property {number} [originalsPaperdollItemId] Originals model on paperdolls and portraits
  * @property {number} [gridX]           grid position inside parent container (0..~160)
  * @property {number} [gridY]
  * @property {number} [gridLocation]    SA slot index
@@ -297,6 +303,7 @@ export function createItem(world, data) {
   // never mutates the shared catalogue row or a sibling item.
   applyItemDefinitionDefaults(item, contentDef);
   applyItemCreationExtensions(item, data);
+  if (contentDef?.studioDefinition) item._studioDefaults = studioDefaults(contentDef);
   if (item.kind === 'shield' && item.shield == null) item.shield = true;
   // Runtime behaviour is selected exclusively by stable definition identity.
   // `artId` is presentation data and is intentionally NOT consulted: any
@@ -361,6 +368,35 @@ function resolveContentDefinition(data = {}) {
   return null;
 }
 
+// Only edited items carry this small snapshot. Names, dyes and scripts can
+// change on individual copies. Update each only while it still matches the
+// previous template. Never use a graphic or a suffix guess to identify it.
+function studioDefaults(definition) {
+  return {
+    name: definition.label ?? definition.name,
+    hue: definition.defaultHue ?? definition.hue ?? 0,
+    script: definition.script ?? null,
+    weight: definition.weight ?? null,
+    slot: definition.slot ?? null,
+    clothing: definition.clothing ?? null,
+  };
+}
+
+function refreshStudioDefaults(item, definition, native) {
+  const previous = item._studioDefaults ?? (native && studioDefaults(native));
+  const current = studioDefaults(definition);
+  let changed = 0;
+  for (const [key, value] of Object.entries(current)) {
+    if (!previous || (item[key] ?? null) !== previous[key] || value === previous[key]) continue;
+    if (value == null) delete item[key];
+    else item[key] = value;
+    changed++;
+  }
+  if (definition.studioDefinition) item._studioDefaults = current;
+  else delete item._studioDefaults;
+  return changed;
+}
+
 /**
  * Rehydrate old persisted items after content scripts have registered their
  * definitions. Older crafted items may instead have a recipe id whose output
@@ -371,9 +407,15 @@ export function rehydrateWorldItemDefinitions(world) {
   const result = { items: 0, fields: 0, scripts: 0 };
   for (const item of world?.items?.values?.() ?? []) {
     let definition = null;
+    let native;
     try {
       if (item.definitionId) definition = contentItemByDefinition?.(item.definitionId) ?? null;
       if (!definition && item.tagId) definition = contentItemByTag?.(item.tagId) ?? null;
+      const id = item.definitionId ?? item.template;
+      if (id && (item._studioDefaults || definition?.studioDefinition)) {
+        native = defaultItemType(id, getDefaultItemByDefinition(id));
+        if (!definition?.studioDefinition && native) definition = native;
+      }
       if (!item.definitionId && !item.tagId && Number.isInteger(item.craftRecipeId)) {
         const recipe = getRecipe(item.craftRecipeId);
         if (recipe?.outputDefinitionId && recipe.outputItemId === Number(item.artId ?? item.itemId)) {
@@ -386,7 +428,11 @@ export function rehydrateWorldItemDefinitions(world) {
     }
     if (!definition) continue;
     const hadScript = !!item.script;
-    let fields = applyItemDefinitionDefaults(item, definition);
+    const studio = !!(definition.studioDefinition || item._studioDefaults);
+    let fields = studio ? refreshStudioDefaults(item, definition, native) : 0;
+    // A template can include engine-only data (e.g. the registry key as
+    // its name). Only use it to unwind the fields managed by Studio.
+    if (!studio || definition.studioDefinition) fields += applyItemDefinitionDefaults(item, definition);
     if (!item.definitionId && !item.tagId) {
       item.definitionId = definition.definitionId;
       fields++;
@@ -407,16 +453,31 @@ export function rehydrateWorldItemDefinitions(world) {
     }
     for (const key of ['paperdollGumpId', 'paperdollMaleGumpId', 'paperdollFemaleGumpId']) {
       const configured = Number(definition[key]);
-      if (configured > 0 && !(Number(item[key]) > 0)) { item[key] = configured; fields++; }
+      if (studio) {
+        if ((item[key] ?? 0) !== (configured || 0)) { item[key] = configured || 0; fields++; }
+      } else if (configured > 0 && !(Number(item[key]) > 0)) { item[key] = configured; fields++; }
+    }
+    // These are definition-owned visual bindings. An explicit zero clears
+    // an old binding on peers that merge sparse appearance updates.
+    for (const key of ['classicAnimationId', 'originalsAnimationItemId', 'originalsPaperdollItemId']) {
+      const configured = definition[key] ?? 0;
+      if ((item[key] ?? 0) !== configured) { item[key] = configured; fields++; }
     }
     const owner = world?.mobiles?.get?.(item.parent);
-    const configuredLayer = Number(definition.equipLayer) | 0;
+    const configuredLayer = Number(definition.equipLayer ?? (studio && studioEquipLayer(definition))) | 0;
+    if (studio && (item.equipLayer ?? 0) !== configuredLayer) {
+      item.equipLayer = configuredLayer;
+      fields++;
+    }
     if (owner && configuredLayer > 0 && item.layer !== configuredLayer
         && item.layer !== 21 && item.layer !== 0x1D) {
       item.layer = configuredLayer;
       fields++;
     }
     if (!fields) continue;
+    if (owner && item.layer > 0 && item.layer < 25) {
+      world.interest?.mark?.(item.serial, EntityDirty.Appearance | EntityDirty.Parent, 'item');
+    }
     result.items++;
     result.fields += fields;
     if (!hadScript && item.script) result.scripts++;
@@ -847,7 +908,9 @@ export function isCustomSpellScroll(item) {
 }
 
 function isStackableItem(item) {
-  return item && item.stackable !== false && !isCustomSpellScroll(item) && isStackableItemId(item.itemId);
+  if (!item || item.stackable === false || isCustomSpellScroll(item)) return false;
+  if (item.container || item.gumpId) return false;
+  return isStackableItemId(item.itemId) || (item.stackable === true && !!item.definitionId);
 }
 
 /**

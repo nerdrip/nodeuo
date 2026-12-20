@@ -12,7 +12,7 @@
 // chance — a coarser granularity than OSI's 0.1, but simpler and good
 // enough for a Node-port shard.
 
-import { effectiveSkill, normalizeSkillValue } from './combat-formulas.js';
+import { baseSkill, normalizeSkillValue } from './combat-formulas.js';
 
 const SKILL_CAP_TOTAL  = 720;     // OSI default 700.0 → we round up
 const SKILL_CAP_SINGLE_DEFAULT = 100;  // base ceiling — power-scrolls raise it
@@ -163,7 +163,8 @@ export function tryGainWithDecay(mob, skillId, difficulty, rng = Math.random) {
     rng = Math.random;
   }
   if (!mob.skills) mob.skills = {};
-  const cur = effectiveSkill(mob, skillId);
+  // Training and cap arithmetic must never write an equipment bonus back.
+  const cur = baseSkill(mob, skillId);
   const cap = skillCapFor(mob, skillId);
   const lock = mob.skillLocks?.[skillId];
   if (cur >= cap || lock === 'locked' || lock === 'down' || lock === 1 || lock === 2) {
@@ -188,7 +189,7 @@ export function tryGainWithDecay(mob, skillId, difficulty, rng = Math.random) {
   const decay = gain > room ? decayForGain(mob, skillId, roundSkill(gain - room)) : null;
   if (!decay) gain = Math.min(room, gain);
   if (gain <= 0) { metric.totalCapped++; return null; }
-  // Persist on the numeric key — effectiveSkill reads either form, but
+  // Persist on the numeric key — baseSkill reads either form, but
   // numeric is the canonical storage shape.
   const next = roundSkill(cur + gain);
   mob.skills[skillId] = next;

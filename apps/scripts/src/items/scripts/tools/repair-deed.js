@@ -3,7 +3,7 @@
 // or armor. Each deed is bound to a craft skill (blacksmithy /
 // tailoring / carpentry) and uses that skill for the chance roll.
 
-import { normalizeSkillValue } from '../../../_rules.js';
+import { effectiveSkill } from '../../../_rules.js';
 import { destroyItemBySerial } from '../../../_items.js';
 import { itemBySerial } from '../../../_entities.js';
 
@@ -27,8 +27,7 @@ export default function buildRepairDeedScript(api) {
       if (!user) return true;
       const kind = item.repairKind ?? 'smith';
       const skillId = SKILL_BY_KIND[kind] ?? SKILL_BLACKSMITHY;
-      const rawSkill = user.skills?.[skillId] ?? user.skills?.[String(skillId)] ?? 0;
-      const skill = normalizeSkillValue(rawSkill);
+      const skill = effectiveSkill(user, skillId);
       if (skill < 30) {
         user.client?.sendSystemMessage?.('You lack the skill to use this deed.');
         return true;

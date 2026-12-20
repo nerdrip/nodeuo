@@ -14,7 +14,7 @@
 // `castSpell` via `noManaCost` flag). The reagent gate also skips
 // (scrolls bypass reagents). LOS / skill / target rules still apply.
 
-import { normalizeSkillValue } from '../../_rules.js';
+import { effectiveSkill } from '../../_rules.js';
 import { ALL as AUTHORED_SPELLS } from '../../spells/index.js';
 
 // --- script loader pattern: queue at module-load, flush in default register() ---
@@ -38,8 +38,7 @@ function scrollEffect(user, scope) {
   // caster doesn't have skill — that's the right user-facing feedback
   // for "you fail to invoke the scroll." We pre-validate skill here so
   // we can refund (skip consume) when the caster doesn't qualify.
-  const rawSkill = user.skills?.[spell.skillId] ?? user.skills?.[String(spell.skillId)] ?? 0;
-  const skill = normalizeSkillValue(rawSkill);
+  const skill = effectiveSkill(user, spell.skillId);
   // ServUO `SpellScroll.cs::Cast` uses `RequiredSkillScroll = minSkill - 200`
   // (translated here to -20 skill points). A 5th-circle scroll
   // requires 45 instead of 65 skill — the whole point of scrolls is

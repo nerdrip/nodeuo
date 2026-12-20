@@ -5,7 +5,7 @@
 // system message.
 
 import { adjustKarma, flagCriminal } from '../_notoriety.js';
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import {
   childrenOf,
   equipped,
@@ -149,9 +149,7 @@ export default function register(api) {
         // movable=false (vendor-stall chest), 0 otherwise.
         if (!victim && targetItem) {
           cooldown.set(mob, now);
-          const stealing = normalizeSkillValue(
-            mob.skills?.[SKILL_STEALING] ?? mob.skills?.[String(SKILL_STEALING)] ?? 0,
-          );
+          const stealing = effectiveSkill(mob, SKILL_STEALING);
           const containerPenalty = targetItem.movable === false ? 10 : 0;
           const roll = Math.random() * 100;
           if (roll < stealing - containerPenalty) {
@@ -201,13 +199,9 @@ export default function register(api) {
           return;
         }
         cooldown.set(mob, now);
-        const stealing = normalizeSkillValue(
-          mob.skills?.[SKILL_STEALING] ?? mob.skills?.[String(SKILL_STEALING)] ?? 0,
-        );
+        const stealing = effectiveSkill(mob, SKILL_STEALING);
         // Opposed roll vs victim's Hiding for the "no one notices" branch.
-        const detection = normalizeSkillValue(
-          victim.skills?.[22] ?? victim.skills?.['22'] ?? 0,
-        ) + 30;
+        const detection = effectiveSkill(victim, 22) + 30;
         const roll = Math.random() * 100;
         const succeeded = roll < stealing;
 

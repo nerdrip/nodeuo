@@ -3,16 +3,10 @@
 // poison level. Implementation is dead-simple — read `item.poison` (set
 // by Poisoning skill or item template) and message back.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill as readSkill } from '../_rules.js';
 import { itemBySerial } from '../_entities.js';
 
 const SKILL_TASTEID = 37;
-
-function readSkill(mob, id) {
-  if (!mob?.skills) return 0;
-  const raw = mob.skills[id] ?? mob.skills[String(id)] ?? 0;
-  return normalizeSkillValue(raw);
-}
 
 export default function register(api) {
   if (!api.targeting || !api.world) return () => {};

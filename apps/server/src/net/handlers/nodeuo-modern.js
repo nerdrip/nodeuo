@@ -214,7 +214,49 @@ function flushAppearances(state, viewer, batch) {
   if (rows.length) send(rows);
 }
 
+// A 0x78 introduction or 0x2E update can arrive long after the component
+// snapshot. Neither carries the equipped art overrides. Send the concrete
+// worn rows once after the binary packet, rechecking ownership and visibility.
+function queueWornArt(state, packet) {
+  if (!state._nodeUOWorld?.ready || !state.supportsNodeUO?.(NodeUOFeature.WorldDelta)) return;
+  const equip = packet[0] === 0x2e;
+  if (equip ? packet.length !== 15 : packet[0] !== 0x78 || packet.length <= 23) return;
+  const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength);
+  const parent = view.getUint32(equip ? 9 : 3);
+  const world = state.ctx.world;
+  const ids = equip ? [view.getUint32(1)] : world._childrenByParent?.get(parent);
+  if (!ids) return;
+  for (const serial of ids) {
+    const item = world.items.get(serial);
+    if (item?.parent !== parent || !hasWornArt(item)) continue;
+    if (!state._wornArtBatch) {
+      const batch = state._wornArtBatch = new Map(), viewer = state.mobile;
+      queueMicrotask(() => {
+        state._wornArtBatch = null;
+        if (state._closed || !viewer || state.mobile !== viewer) return;
+        const changes = [];
+        for (const [id, owner] of batch) {
+          const current = world.items.get(id);
+          if (current?.parent === owner && hasWornArt(current) && visibleTo(state, owner, 'mobile')) {
+            changes.push({ serial: id, mask: NodeUOWorldField.Appearance | NodeUOWorldField.Parent });
+          }
+        }
+        if (changes.length) trySendNodeUOEntityBatch(state, changes);
+      });
+    }
+    state._wornArtBatch.set(serial, parent);
+  }
+}
+
+export function hasWornArt(item) {
+  return item?.layer > 0 && item.layer < 25 && (item.classicAnimationId != null
+    || item.originalsAnimationItemId != null || item.originalsPaperdollItemId != null
+    || item.paperdollGumpId != null || item.paperdollMaleGumpId != null || item.paperdollFemaleGumpId != null
+    || item.itemId > 0x7fff);
+}
+
 export function queueAppearance(state, packet) {
+  if (state.nodeUOJsonTransport) queueWornArt(state, packet);
   if (packet.length < 19 || packet[0] !== 0x78 || !state.nodeUOJsonTransport
     || !state.supportsNodeUO?.(NodeUOFeature.SemanticAnimation)) return;
   const serial = ((packet[3] << 24) | (packet[4] << 16) | (packet[5] << 8) | packet[6]) >>> 0;
@@ -255,6 +297,10 @@ export function entityDeltaRow(entity, mask, kind = null) {
     paperdollGumpId: entity.paperdollGumpId,
     paperdollMaleGumpId: entity.paperdollMaleGumpId,
     paperdollFemaleGumpId: entity.paperdollFemaleGumpId,
+    equipLayer: entity.equipLayer,
+    classicAnimationId: entity.classicAnimationId,
+    originalsAnimationItemId: entity.originalsAnimationItemId,
+    originalsPaperdollItemId: entity.originalsPaperdollItemId,
     hp: entity.hp, hpMax: entity.hpMax, mana: entity.mana, manaMax: entity.manaMax,
     stam: entity.stam, stamMax: entity.stamMax, parent: entity.parent, layer: entity.layer,
     statusBits: statusBits(entity),
@@ -330,6 +376,10 @@ function componentEntityRow(world, row, revision = 0, subscription = null, viewe
     paperdollGumpId: row.paperdollGumpId,
     paperdollMaleGumpId: row.paperdollMaleGumpId,
     paperdollFemaleGumpId: row.paperdollFemaleGumpId,
+    equipLayer: row.equipLayer,
+    classicAnimationId: row.classicAnimationId,
+    originalsAnimationItemId: row.originalsAnimationItemId,
+    originalsPaperdollItemId: row.originalsPaperdollItemId,
   };
   if (mask & NodeUOWorldField.Vitals) components.vitals = {
     hp: row.hp, hpMax: row.hpMax, mana: row.mana, manaMax: row.manaMax,
@@ -1556,11 +1606,19 @@ export function trySendNodeUOCombatDamage(state, feedback = {}, emission = {}) {
 }
 
 function containerRow(item) {
-  return {
+  const row = {
     serial: item?.serial >>> 0, itemId: item?.itemId | 0, amount: Math.max(1, item?.amount | 0),
     hue: item?.hue | 0, gridX: item?.gridX | 0, gridY: item?.gridY | 0,
     gridLocation: item?.gridLocation | 0, layer: item?.layer | 0,
   };
+  if (item?.equipLayer > 0) {
+    row.equipLayer = item.equipLayer;
+    for (const key of ['paperdollGumpId', 'paperdollMaleGumpId', 'paperdollFemaleGumpId',
+      'classicAnimationId', 'originalsAnimationItemId', 'originalsPaperdollItemId']) {
+      if (item[key] != null) row[key] = item[key];
+    }
+  }
+  return row;
 }
 
 export function trySendNodeUOContainer(state, {

@@ -12,7 +12,8 @@
 // teleporter lifecycle (apps/scripts/src/items/scripts/world/teleporter.js)
 // already handles cross-facet transfer including 0xBF 0x08 emit.
 
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { worldCatalog } from '../../_world-catalog.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { allItems } from '../../_spatial.js';
@@ -26,13 +27,10 @@ const TELE_PATH = resolve(__dirname, '..', '..', 'data', 'world', 'teleporters.j
 const TELE_GRAPHIC = 0x1BCB; // canonical invisible floor trigger
 const LEGACY_VISIBLE_TELE_GRAPHIC = 0x1BC3;
 
-let _cache = null;
-function loadCatalog() {
-  if (_cache) return _cache;
+export function loadCatalog() {
   if (!existsSync(TELE_PATH)) return [];
-  try { _cache = JSON.parse(readFileSync(TELE_PATH, 'utf8')); }
-  catch (e) { console.warn('[telgen] read failed', e.message); _cache = []; }
-  return _cache;
+  try { return worldCatalog(TELE_PATH); }
+  catch (e) { console.warn('[telgen] read failed', e.message); return []; }
 }
 
 const teleKey = ({ map, x, y, z, teleportTo, destX, destY, destZ, destMap }) => {
@@ -42,11 +40,11 @@ const teleKey = ({ map, x, y, z, teleportTo, destX, destY, destZ, destMap }) => 
 
 /** Upgrade old telgen decorations without touching intentionally visible
  * spell gates or custom GM teleporters. */
-export function repairGeneratedTeleporters(api) {
+export function repairGeneratedTeleporters(api, wantFacets = null) {
   const existingKeys = new Set();
   let repaired = 0;
   for (const it of allItems({ world: api.world })) {
-    if (it.script !== 'teleporter' || !it.isDecoration) continue;
+    if (it.script !== 'teleporter' || !it.isDecoration || (wantFacets && !wantFacets.has(it.map))) continue;
     let changed = false;
     if (it.visible !== false) { it.visible = false; changed = true; }
     if ((it.itemId | 0) === LEGACY_VISIBLE_TELE_GRAPHIC) {
@@ -65,7 +63,7 @@ export function applyTeleporters(api, opts = {}) {
   const wantFacets = opts.facets ? new Set(opts.facets) : null;
   const world = api.world;
   if (!world._telesApplied) world._telesApplied = new Set();
-  const { repaired, existingKeys } = repairGeneratedTeleporters(api);
+  const { repaired, existingKeys } = repairGeneratedTeleporters(api, wantFacets);
   let added = 0; let skipped = 0; let failed = 0;
   for (const e of catalog) {
     if (wantFacets && !wantFacets.has(e.map)) continue;

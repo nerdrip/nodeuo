@@ -227,9 +227,10 @@ export default function register(api) {
   });
   const locate = site => api.game.findItemNear(site, it => at(it,site), {range:1});
   const unseed = registerWorldContentSeed(api,ARENA,{
-    apply() {
+    apply({ facets } = {}) {
       const result = {added:0, failed:0};
       for (const site of [ALTAR,EXIT]) {
+        if (facets && !facets.includes(site.map)) continue;
         if (locate(site)) continue;
         const pos = standing(api,site);
         if (pos && api.game.item.create(pos)) result.added++;
@@ -237,8 +238,9 @@ export default function register(api) {
       }
       return result;
     },
-    remove() {
+    remove({ facets } = {}) {
       let removed = 0;
+      if (facets && !facets.includes(WEALD.map)) return {removed};
       const altar = locate(ALTAR);
       if (altar && activeEncounter(api,altar)) return {removed, failed:1};
       for (const site of [ALTAR,EXIT]) {

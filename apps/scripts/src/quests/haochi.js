@@ -1,6 +1,7 @@
 // The seven local Tokuno trials. Landmarks are installed by [createworld;
 // all progress lives on the existing per-character chain entry.
 import { registerWorldContentSeed } from '../_world-content.js';
+import { getDefaultMobile } from '../_mobile-types.js';
 import { applyNpcOutfit, broadcastNpc, hasNpcClothing } from '../npcs/vendors/_spawn.js';
 
 const CHAIN = 'haochis-trials';
@@ -205,9 +206,9 @@ function arrive(api, { player, gate, origin }) {
 export default function register(api) {
   if (!api.monsters || !api.game?.mobile || !api.ai || !api.events) return () => {};
   const focused = new Set();
-  const ownsTemplate = !api.monsters.get(DUEL_OPPONENT.definitionId);
+  const ownsTemplate = !getDefaultMobile(api.monsters, DUEL_OPPONENT.definitionId);
   if (ownsTemplate) api.monsters.register(DUEL_OPPONENT);
-  const template = api.monsters.get(DUEL_OPPONENT.definitionId);
+  const template = getDefaultMobile(api.monsters, DUEL_OPPONENT.definitionId);
   const unseed = seed(api);
   api.ai.registerBehavior({
     name: PILGRIM,
@@ -258,6 +259,6 @@ export default function register(api) {
     for (const player of focused) api.statusEffects.remove(player, TRANCE, api.world);
     api.ai.unregisterBehavior(PILGRIM);
     unseed();
-    if (ownsTemplate && api.monsters.get(DUEL_OPPONENT.definitionId) === template) api.monsters.unregister(DUEL_OPPONENT.definitionId);
+    if (ownsTemplate && getDefaultMobile(api.monsters, DUEL_OPPONENT.definitionId) === template) api.monsters.unregister(DUEL_OPPONENT.definitionId);
   };
 }

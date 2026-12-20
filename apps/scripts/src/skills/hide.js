@@ -7,14 +7,9 @@
 // awarded against difficulty 50.
 
 import { hide } from '../_visibility.js';
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill as skillOf } from '../_rules.js';
 
 const SKILL_HIDING = 22;
-
-function skillOf(mob, id) {
-  if (!mob?.skills) return 0;
-  return normalizeSkillValue(mob.skills[id] ?? mob.skills[String(id)] ?? 0);
-}
 
 /** @param {import('@uo/server/src/scripts.js').ScriptAPI} api */
 export default function register(api) {

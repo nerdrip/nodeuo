@@ -1,6 +1,8 @@
 // Nearby actors only need the first pose. For our own player, wait for
 // the outfit to load before preparing the small Classic movement sheets.
 import { assets } from '../assets/asset-manager.js';
+import { animationItemId } from '../assets/equipment-presentation.js';
+import { bus } from '../core/event-bus.js';
 import { predictedCreatureBounds } from '../assets/creature-visibility.js';
 import { warmOriginalWearableFit } from '../assets/originals-wearable-fit.js';
 import { characterPose, warmCharacterSet } from '../assets/originals-character-set.js';
@@ -18,6 +20,41 @@ export function mountBodyFor(mountItem, info) {
 const MAX_NEARBY = 48;
 const MAX_BODY_POSES = 12;
 const MAX_OUTFITS = 4;
+const NEARBY_RADIUS = 7;
+
+// Initial 0x78 snapshots can arrive while LoginScene is streaming the map,
+// before MobileRenderer subscribes. Queue the same sheets the first visible
+// frame will need, without waiting for them or starting a second wardrobe.
+export function prepareArrivalCharacters() {
+  const player = world.player;
+  const catalog = assets._originalArt;
+  if (!player || assets.graphicsVersion !== 'originals' || !catalog?.characterSets) return;
+  const offered = new Map();
+  function offer(mob) {
+    if (!mob?.body || mob.isDead || world.player !== player || catalog !== assets._originalArt) return;
+    if (mob !== player && ((mob.map ?? 1) !== (player.map ?? 1)
+      || Math.abs(mob.x - player.x) > NEARBY_RADIUS || Math.abs(mob.y - player.y) > NEARBY_RADIUS
+      || (!offered.has(mob) && offered.size >= MAX_NEARBY))) return;
+    const body = assets.mobileDefinitionArtBody(mob.body, mob.definitionId);
+    if (!catalog.characterSets[body]?.world) return;
+    const key = [body, mob._equipmentRevision].join('/');
+    if (offered.get(mob) === key) return;
+    const load = warmCharacterSet(assets, body);
+    if (!load) return;
+    offered.set(mob, key);
+    void load.then(looks => {
+      if (!looks || world.player !== player || catalog !== assets._originalArt || offered.get(mob) !== key
+        || world.mobiles.get(mob.serial) !== mob || mob.isDead) return;
+      // All actions of a compact character share the idle sheet.
+      characterPose(assets, body, mob.equipment, 4, animationFacing(mob.direction), 0);
+    });
+  }
+  offer(player);
+  for (const mob of world.mobilesNear(player.x, player.y, player.map, NEARBY_RADIUS)) offer(mob);
+  const arrivals = bus.on('mobile:incoming', offer);
+  const changes = bus.on('mobile:equip', info => offer(world.mobiles.get(info.mobile >>> 0)));
+  return () => { arrivals(); changes(); };
+}
 
 export function mobileAppearance(mob) {
   const body = assets.mobileDefinitionArtBody(mob.body, mob.definitionId);
@@ -31,7 +68,7 @@ export function mobileAppearance(mob) {
     inWarMode: !!mob.warMode,
     isFlying: !!mob.isFlying,
     armed: !!(equipment?.has(1) || offhand),
-    armed2H: !!(assets.tiledata?.statics?.[offhand?.itemId]?.flags & 2),
+    armed2H: !!(assets.tiledata?.statics?.[animationItemId(offhand, assets.graphicsVersion)]?.flags & 2),
   };
   return { body, equipment, mount, context };
 }
@@ -43,9 +80,9 @@ function prepareRestPose(mob, direction, poses, outfits) {
     && assets._originalArt?.characterSets?.[body]?.world) {
     const catalog = assets._originalArt;
     const load = warmCharacterSet(assets, body);
-    // A resident character atlas already covers the entire outfit, even
-    // on a new facing. Keep the ordinary warmup for unsupported equipment.
-    if (load && characterPose(assets, body, equipment, group, direction, 0)) return true;
+    // A matching atlas already covers the entire outfit, even while its
+    // PNGs are decoding. Keep ordinary warmup for unsupported equipment.
+    if (load && characterPose(assets, body, equipment, group, direction, 0, 0, true)) return true;
     load?.then(looks => {
       if (looks && catalog === assets._originalArt && world.mobiles.get(mob.serial) === mob) {
         characterPose(assets, body, mob.equipment, group, direction, 0);
@@ -81,9 +118,10 @@ function prepareOutfit({ mob, direction, body, mount, group, context, rest }, pr
   const gargoyle = mob.body === BODY_GARGOYLE_FEMALE || mob.body === BODY_GARGOYLE_MALE;
   for (const [layer, item] of equipment) {
     if (layer <= 0 || layer === LAYER_BACKPACK || layer >= LAYER_MOUNT) continue;
-    const { animBody } = assets.resolveEquipAnim(mob.body, item.itemId, item.hue);
+    const model = animationItemId(item, assets.graphicsVersion);
+    const { animBody } = assets.resolveEquipAnim(mob.body, model, item.hue, item.classicAnimationId);
     if (!animBody) continue;
-    const wearer = assets.equipmentArtContext(animBody, mob.body, item.itemId);
+    const wearer = assets.equipmentArtContext(animBody, mob.body, model);
     const bank =
       gargoyle && !mount ? resolveRenderableGroup(animBody, Action.Idle, context, direction, wearer) : group;
     const pose = assets.mobileFrameTexture(animBody, bank, direction, 0, wearer).catch(() => {});
@@ -145,8 +183,8 @@ export class MobilePreparation {
         this.pending.size >= MAX_NEARBY ||
         (this.pending.size >= MAX_OUTFITS && !canRenderWearables(mob.body)) ||
         p.map !== mob.map ||
-        Math.abs(p.x - mob.x) > 7 ||
-        Math.abs(p.y - mob.y) > 7)
+        Math.abs(p.x - mob.x) > NEARBY_RADIUS ||
+        Math.abs(p.y - mob.y) > NEARBY_RADIUS)
     )
       return;
     if (!this.pending.size) queueMicrotask(() => this.flush());

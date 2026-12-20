@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Texture } from 'pixi.js';
 import { assets } from '../src/assets/asset-manager.js';
 import { dragDrop } from '../src/managers/drag-drop.js';
+import { net } from '../src/net/net-client.js';
+import { PaperdollGump } from '../src/ui/gumps/paperdoll-gump.js';
 import { macroManager } from '../src/managers/macro-manager.js';
 import { world } from '../src/world/world.js';
 import { uiManagerInstance } from '../src/ui/ui-manager-singleton.js';
@@ -54,6 +56,29 @@ afterEach(() => {
 });
 
 describe('container list', () => {
+  it('drags an inventory-only graphic onto its authored slot after the lift removes the container row', () => {
+    const send = vi.spyOn(net, 'send').mockReturnValue(true);
+    const serial = 0x40000061;
+    const piece = { serial, itemId: 0x0ff1, hue: 14, amount: 1, parent: 17, equipLayer: 22,
+      originalsPaperdollItemId: 0x1f03, paperdollFemaleGumpId: 60123 };
+    const doll = new PaperdollGump(world.player.serial, { classicView: true });
+    try {
+      bag = new ContainerGump(17);
+      world.replaceContainerContents(17, [piece]);
+      bag._onContents({ containerSerial: 17, items: [piece] });
+      bag._byItem.get(serial).onDragStart(0);
+      world.removeEntity(serial);
+      expect(dragDrop.held).toMatchObject({ serial, itemId: piece.itemId, layer: 22,
+        originalsPaperdollItemId: piece.originalsPaperdollItemId, paperdollFemaleGumpId: 60123 });
+      doll._equipFromHeld();
+      expect([...send.mock.lastCall[0]]).toEqual([0x13, 0x40, 0, 0, 0x61, 22, 0, 0, 0, 99]);
+    } finally {
+      dragDrop.held = null;
+      world.removeEntity(serial);
+      doll.dispose();
+    }
+  });
+
   it('filters and sorts a bounded set of visible rows, then restores native positions', async () => {
     bag = new ContainerGump(17);
     const items = Array.from({ length: 60 }, (_, i) => item(i + 1, `Sword ${60 - i}`, i + 1));

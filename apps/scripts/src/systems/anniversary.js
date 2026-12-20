@@ -2,7 +2,7 @@
 // pushes the table into the server's anniversary engine via setTiers.
 // Engine: apps/server/src/systems/events/anniversary.js.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -16,7 +16,7 @@ export default function register(api) {
     return () => {};
   }
   let tiers = [];
-  try { tiers = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+  try { tiers = readContentJSON(DATA); }
   catch (e) { api.log?.(`anniversary: ${e.message}`); return () => {}; }
   sys.setTiers(tiers);
   api.log?.(`anniversary: loaded ${tiers.length} tiers`);

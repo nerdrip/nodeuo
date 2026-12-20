@@ -1,6 +1,7 @@
 // Fit the death pose and worn layers to a lootable item. The tile renderer
 // owns the item and can display its native sprite while the fit loads.
 import { assets } from '../assets/asset-manager.js';
+import { animationItemId } from '../assets/equipment-presentation.js';
 import { characterPose, reusableCharacterPose, warmCharacterSet } from '../assets/originals-character-set.js';
 import { loadOriginalMobileFitCycles, originalsFitDescriptor } from '../assets/originals-wearable-fit.js';
 import { CHARACTER_FALL_MS } from '../managers/corpse-manager.js';
@@ -46,8 +47,9 @@ export async function loadOriginalCorpseFit(animBody, facing, appearance) {
   for (const layer of pickLayerOrder(anim.direction)) {
     const item = appearance.equipment.get(layer);
     if (!item) continue;
-    const { animBody: id, hue } = assets.resolveEquipAnim(appearance.body, item.itemId, item.hue);
-    layers.push({ layer, id, hue, itemId: item.itemId });
+    const itemId = animationItemId(item, assets.graphicsVersion);
+    const { animBody: id, hue } = assets.resolveEquipAnim(appearance.body, itemId, item.hue, item.classicAnimationId);
+    layers.push({ layer, id, hue, itemId });
   }
   await Promise.all(layers.filter(({ id }) => !assets.isMobileBodyMetadataReady(id, appearance.body))
     .map(({ id }) => assets.ensureMobileBody(id, appearance.body)));
@@ -80,7 +82,7 @@ function mountCharacterCorpse(parent, it, vis, hue, appearance, { last, mirror, 
         sp.position.set(x, y);
         sp._worldX = it.x | 0;
         sp._worldY = it.y | 0;
-        const dye = layer ? appearance.equipment.get(layer)?.hue
+        const dye = layer ? appearance.equipment.get(piece.sourceLayer ?? layer)?.hue
           : assets.mobileRenderHue?.(appearance.body, hue) ?? hue;
         const tint = piece.dye === 'none' ? 0 : dye || (piece.dye === 'skin' ? 0x841c : 0);
         if (tint && assets.huesTexture && assets.huesMeta) {

@@ -32,7 +32,7 @@ In **Performance lab**, use the live timeline and the incident selector. Each co
 
 Run `pnpm release:check` from the repository root with installed dependencies, all six maps extracted and a browser available to the Playwright audits. The dependency audit requires registry access. The command checks Git whitespace, architecture limits and the Script Studio reference. It loads the XML catalogue twice and checks the NPC factories and outfits. Run `pnpm audit:xml-live` to repeat just the catalogue checks.
 
-The remaining steps cover dependencies, launcher and bridge tests, both protocol packages, the extractor, selected server regressions, save and recovery drills, mixed sockets, two admin browser checks, the client test suite, the production client build and nine smoke tests. Failure stops the run. Publication and deployment are separate steps.
+The remaining steps cover dependencies, launcher and bridge tests, both protocol packages, the extractor, selected server regressions, save and recovery drills, mixed sockets, five admin browser checks (catalogues, world setup, NPC outfits, Director and performance), the client test suite, the production client build and nine smoke tests. Failure stops the run. Publication and deployment are separate steps.
 
 Use `pnpm release:check --github` to match open alerts with the candidate using the authenticated GitHub CLI. See the [production upgrade guide](production-security.md) for network settings and rollout steps.
 

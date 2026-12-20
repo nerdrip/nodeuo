@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Item Studio · NodeUO Admin</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/admin-assets/item-studio.css">
+  <script defer src="/admin-assets/item-studio.js"></script>
+</head>
+<body>
+<header>
+  <a href="/" class="back" title="Back to admin">← Admin</a>
+  <svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+    <path d="M16 1 30 9v16l-14 8L2 25V9z M2 9l14 8 14-8M16 17v16M9 5l14 8v7l-4 2"/>
+  </svg>
+  <h1>Item Studio</h1>
+  <span id="status" role="status">Loading catalogue…</span>
+  <div class="actions">
+    <button id="discard" disabled>Discard</button><button id="copy" disabled>Duplicate</button>
+    <button class="primary" id="save" disabled>Save item</button>
+  </div>
+</header>
+<main>
+  <aside class="card">
+    <div class="tools">
+      <div class="row"><h2>Catalogue</h2><button id="new" disabled>＋ New item</button></div>
+      <input id="search" type="search" aria-label="Search items" placeholder="Name, ID or graphic…">
+      <div class="origin-filters" role="group" aria-label="Definition origin">
+        <button data-origin="all" aria-pressed="true">All</button>
+        <button data-origin="default" aria-pressed="false">Default</button>
+        <button data-origin="override" aria-pressed="false">Override</button>
+        <button data-origin="custom" aria-pressed="false">Custom</button>
+      </div>
+      <div class="filters">
+        <select id="scope" aria-label="Source">
+          <option value="all">All sources</option><option value="server">Server</option><option value="library">Library</option>
+          <option value="runtime">Scripts</option>
+          <option value="missing">Needs graphic</option>
+        </select>
+        <select id="filter" aria-label="Equipment filter"><option value="-1">All items</option><option value="-2">Wearable</option><option value="0">Not worn</option></select>
+      </div>
+      <div class="row compact"><span class="eyebrow" id="count"></span><button id="reload" title="Reload catalogue">↻ Refresh</button></div>
+    </div>
+    <div id="results"></div>
+  </aside>
+  <section class="card editor">
+    <div id="title"></div>
+    <nav id="tabs" aria-label="Item settings">
+      <button data-tab="details" aria-pressed="true">Details</button><button data-tab="appearance">Appearance</button>
+      <button data-tab="bonuses">Bonuses</button><button data-tab="effects">Effects</button>
+    </nav>
+    <div id="form"></div>
+    <div id="summary"></div>
+  </section>
+  <section class="card stage">
+    <div class="row"><h2>Preview</h2><select id="body" aria-label="Character">
+      <option value="400">Human · Male</option><option value="401">Human · Female</option>
+      <option value="605">Elf · Male</option><option value="606">Elf · Female</option>
+      <option value="666">Gargoyle · Male</option><option value="667">Gargoyle · Female</option></select></div>
+    <div class="row" id="modes" hidden></div>
+    <div id="display"></div>
+    <div id="controls">
+      <div class="row">
+        <button id="play" title="Play or pause animation" aria-label="Pause">Ⅱ</button>
+        <select id="motion" aria-label="Animation"><option value="4">Idle</option><option value="0">Walk</option><option value="2">Run</option><option value="9">Slash</option><option value="10">Thrust</option><option value="12">Two-handed</option><option value="16">Cast</option><option value="17">Area spell</option><option value="18">Bow</option><option value="19">Crossbow</option><option value="20">Hit</option><option value="21">Fall forward</option><option value="22">Fall back</option></select>
+        <select id="direction" aria-label="Facing"><option value="0">Front</option><option value="1">Front ¾</option><option value="2">Side</option><option value="3">Back ¾</option><option value="4">Back</option></select>
+      </div>
+      <input id="phase" type="range" min="0" max="99" value="0" aria-label="Animation progress">
+    </div>
+    <div id="previewNote" class="note"></div>
+  </section>
+</main>
+<dialog id="picker">
+  <div class="row"><h2 id="pickTitle">Choose graphic</h2><button data-close>Close</button></div>
+  <label class="check" id="showAll" hidden><input type="checkbox" id="allArt">Browse all gumps</label>
+  <input type="search" id="find" aria-label="Find graphic" placeholder="Filter by name or number">
+  <div id="assets"></div><div class="row"><button id="prev">← Previous</button><small id="page"></small><button id="next">Next →</button></div>
+</dialog>
+<dialog id="comparison">
+  <div class="row"><h2>Compare with default</h2><button data-close>Close</button></div>
+  <p id="compareInfo"></p>
+  <div class="differences"></div>
+  <div class="actions"><button id="restore" class="primary">Restore default</button></div>
+</dialog>
+<dialog id="decision"><h2 id="decisionTitle"></h2><p id="decisionText"></p><form method="dialog" class="actions">
+  <button value="cancel">Cancel</button><button class="primary" value="yes" id="confirm">Continue</button>
+</form></dialog>
+<dialog id="auth"><h2>Confirm access</h2><p>Confirm your admin password to apply this change.</p>
+  <form><input type="password" aria-label="Password" required autocomplete="current-password"><p role="alert"></p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Confirm</button></div>
+  </form>
+</dialog>
+<div id="toast" role="alert" hidden></div>
+</body></html>

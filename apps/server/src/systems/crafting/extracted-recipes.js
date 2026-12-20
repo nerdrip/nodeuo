@@ -20,26 +20,9 @@
 //     for a given skill name (lowercase).
 //   - `extractedRecipeSkills()` — sorted list of skill keys present.
 
-import fs from 'node:fs';
-import path from 'node:path';
-import url from 'node:url';
+import { lazyCatalog } from '../../world/content-catalog.js';
 
-const HERE = path.dirname(url.fileURLToPath(import.meta.url));
-const FILE = path.resolve(HERE, '..', '..', '..', '..', 'scripts', 'src', 'data', 'config', 'recipes.json');
-
-let _cache = null;
-
-export function loadExtractedRecipes() {
-  if (_cache !== null) return _cache;
-  if (!fs.existsSync(FILE)) { _cache = {}; return _cache; }
-  try {
-    _cache = JSON.parse(fs.readFileSync(FILE, 'utf8')) ?? {};
-  } catch (e) {
-    console.warn(`[crafting] extracted recipes load failed: ${e.message}`);
-    _cache = {};
-  }
-  return _cache;
-}
+export const loadExtractedRecipes = lazyCatalog('config/recipes.json', () => ({}));
 
 export function extractedRecipesForSkill(skill) {
   const all = loadExtractedRecipes();

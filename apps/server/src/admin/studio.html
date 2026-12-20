@@ -11,18 +11,25 @@
 <script src="/admin-assets/model-library.js"></script>
 <script src="/admin-assets/studio-gumps.js"></script>
 <script src="/admin-assets/studio-workbenches.js"></script>
+<link rel="stylesheet" href="/admin-assets/content-layers.css">
+<script src="/admin-assets/content-layers.js"></script>
 <style>
+  .editor-toolbar a.definition-link{display:inline-flex;align-items:center;color:#e3ba73;text-decoration:none;padding:5px 8px;border:1px solid #6c5735;border-radius:6px}
+  .editor-toolbar a.definition-link:hover{background:#3a3123;color:#ffdf9a}
+  *{box-sizing:border-box}
   html,body{height:100%;overflow:hidden}
-  body{display:grid;grid-template-rows:58px minmax(0,1fr)}
-  .studio-top{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--admin-border);background:rgba(12,16,21,.96)}
+  body{display:grid;margin:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .studio-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:9px 14px;border-bottom:1px solid var(--admin-border);background:rgba(12,16,21,.96)}
+  .studio-links{display:flex;align-items:center;gap:12px;max-width:100%;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
+  .studio-top #status{min-width:0;overflow-wrap:anywhere;flex:1 1 90px}.studio-top .spacer{display:none}
   .studio-top a{color:var(--admin-accent);text-decoration:none;font-weight:700}.studio-top h1{font-size:14px;margin:0;color:var(--admin-accent-strong);letter-spacing:.08em}.spacer{flex:1}
   .profile-button{display:flex;align-items:center;gap:6px;max-width:210px}.profile-button:before{content:'◉';color:var(--admin-success)}.profile-button.factory:before{color:var(--admin-accent)}.profile-button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.profile-grid{display:grid;gap:8px;max-height:55vh;overflow:auto;margin:10px 0}.profile-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:11px;border:1px solid var(--admin-border);border-radius:9px;background:#090d12}.profile-card.active{border-color:var(--admin-success);box-shadow:inset 3px 0 var(--admin-success)}.profile-card h4{margin:0 0 3px;color:var(--admin-accent-strong)}.profile-card p{margin:0;color:var(--admin-muted);font:10px var(--admin-mono)}.profile-card .actions{display:flex;align-items:center;gap:5px}.profile-history{margin-top:7px;padding-top:7px;border-top:1px solid var(--admin-border);display:grid;gap:3px}.profile-history small{color:var(--admin-muted)}.profile-legend{padding:9px 11px;border-left:3px solid var(--admin-info);background:rgba(117,188,232,.07);color:var(--admin-muted)}
-  .studio-shell{display:grid;grid-template-columns:248px minmax(260px,390px) minmax(420px,1fr);min-height:0}
+  .studio-shell{display:grid;grid-template-columns:248px minmax(260px,390px) minmax(0,1fr);min-height:0;min-width:0}
   .studio-shell.external-workbench{grid-template-columns:248px minmax(0,1fr)}
   .studio-shell.external-workbench .studio-list{display:none}
   .studio-shell.external-workbench .studio-editor{padding:0;overflow:hidden}
   .embedded-workbench{display:block;width:100%;height:100%;border:0;background:#080b0f}
-  .studio-sidebar,.studio-list,.studio-editor{min-height:0;overflow:auto;border-right:1px solid var(--admin-border);background:rgba(12,16,21,.75)}
+  .studio-sidebar,.studio-list,.studio-editor{min-height:0;min-width:0;overflow:auto;border-right:1px solid var(--admin-border);background:rgba(12,16,21,.75)}
   .studio-sidebar{padding:10px}.studio-list{background:rgba(8,11,15,.6);overflow:hidden;display:flex;flex-direction:column}.studio-editor{border:0;padding:15px 18px}
   .domain{width:100%;display:flex;align-items:center;gap:9px;text-align:left;margin-bottom:4px;border-color:transparent!important;background:transparent!important}.domain.active{background:rgba(218,174,99,.1)!important;border-color:var(--admin-border)!important;color:var(--admin-accent-strong)!important}.domain small{margin-left:auto;color:var(--admin-muted)}
   .list-head{position:sticky;top:0;z-index:4;padding:11px;background:rgba(13,18,24,.98);border-bottom:1px solid var(--admin-border)}.list-head input,.list-head select{width:100%;margin-bottom:7px}.list-actions{display:flex;gap:6px}.list-actions button{flex:1;padding-inline:6px}
@@ -45,9 +52,41 @@
   .gump-designer{display:grid;grid-template-columns:minmax(480px,1fr) 340px;gap:12px;min-height:430px}.gump-canvas-wrap{min-width:0;overflow:auto;border:1px solid var(--admin-border);border-radius:8px;padding:24px;background-color:#070a0d;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:10px 10px}.gump-stage{position:relative;isolation:isolate;box-shadow:0 15px 40px #000b;background:#111;transform-origin:top left}.gump-node{position:absolute;min-width:6px;min-height:6px;overflow:hidden;cursor:move;outline:1px dashed transparent;color:#eee;font:12px/1.2 var(--admin-font);user-select:none}.gump-node.selected{outline:2px solid var(--admin-info);outline-offset:1px}.gump-node.overflow{box-shadow:inset 0 0 0 2px var(--admin-danger)}.gump-node img{display:block;width:100%;height:100%;object-fit:fill;image-rendering:pixelated;pointer-events:none}.gump-nine{position:absolute;inset:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;pointer-events:none}.gump-nine img{width:auto;height:auto;max-width:none}.gump-nine img:nth-child(2),.gump-nine img:nth-child(8){width:100%;height:auto}.gump-nine img:nth-child(4),.gump-nine img:nth-child(6){width:auto;height:100%}.gump-nine img:nth-child(5){width:100%;height:100%}.gump-node .resize-handle{position:absolute;z-index:2;right:0;bottom:0;width:10px;height:10px;background:var(--admin-info);cursor:nwse-resize}.gump-node-label{white-space:nowrap;text-shadow:1px 1px #000}.gump-node-entry{border:1px inset #a88;background:#f2e4c5;color:#211;padding:2px}.gump-node-html{border:1px solid #816d4b;background:#19140dcc;padding:4px}.gump-node-page{border:1px dashed #877;padding:2px;color:#aaa}.gump-inspector{min-width:0;border:1px solid var(--admin-border);border-radius:8px;padding:11px;background:#0b0f14;overflow:auto}.gump-inspector .gump-control-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.gump-inspector details{margin-top:12px;border-top:1px solid var(--admin-border);padding-top:9px}.gump-inspector summary{cursor:pointer;color:var(--admin-accent);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}.gump-inspector summary small{color:var(--admin-muted);font-weight:400}.gump-layers{display:grid;gap:3px;max-height:250px;overflow:auto;margin-top:8px}.gump-layer{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:5px;text-align:left}.gump-layer.active{border-color:var(--admin-info);color:var(--admin-accent-strong)}.script-modal textarea{width:100%;min-height:55vh;tab-size:2;font:12px/1.5 var(--admin-mono);white-space:pre}.script-meta{display:flex;gap:9px;flex-wrap:wrap;color:var(--admin-muted);font:11px var(--admin-mono)}
   .diff{max-height:48vh;overflow:auto;font:12px/1.5 var(--admin-mono);white-space:pre-wrap;background:#070a0d;padding:10px;border-radius:8px}.diff .add{color:#8adea8}.diff .del{color:#f09289}
   .dirty-dot{color:var(--admin-warning);font-size:18px}.hidden{display:none!important}.load-more{width:calc(100% - 12px);margin:6px}
-  @media(max-width:1150px){.studio-shell{grid-template-columns:210px 310px minmax(380px,1fr)}}
+  .field,.field :is(input,textarea,select){min-width:0;max-width:100%}
+  @media(max-width:1150px){
+    .studio-shell{grid-template-columns:210px 280px minmax(0,1fr)}
+    .studio-links{flex-basis:100%}
+    .studio-top #status{flex:1}
+    .studio-top .spacer{display:none}
+    .form-grid{grid-template-columns:minmax(0,1fr)}
+    .appearance-cards,.spawn-hero{grid-template-columns:minmax(0,1fr)}
+  }
   @media(max-width:1050px){.gump-designer{grid-template-columns:1fr}.gump-inspector{max-height:none}}
-  @media(max-width:820px){html,body{overflow:auto;height:auto}.studio-top{position:sticky;top:0;z-index:20;flex-wrap:wrap}.studio-shell{display:flex;flex-direction:column}.studio-sidebar{display:flex;overflow-x:auto;gap:4px;padding:6px}.domain{min-width:max-content;width:auto}.studio-list{max-height:42vh}.studio-editor{overflow:visible}.form-grid{grid-template-columns:1fr}.definition-hero{grid-template-columns:1fr}.definition-visual{width:100%;height:150px}.appearance-cards,.vendor-columns{grid-template-columns:1fr}}
+  @media(max-width:900px){
+    html,body{overflow:visible;height:auto}
+    .studio-top{position:sticky;top:0;z-index:20;padding:7px 10px;gap:6px}
+    .studio-top #status{flex:1 1 calc(100% - 180px);font-size:12px}
+    .studio-top .profile-button{margin-right:auto;min-width:0;max-width:calc(100% - 260px)}
+    .studio-shell{display:flex;flex-direction:column}
+    .studio-sidebar{display:flex;overflow-x:auto;gap:4px;padding:6px}
+    .domain{min-width:max-content;width:auto}
+    .studio-list{height:clamp(280px,42vh,420px)}
+    .studio-list .record-list{min-height:0}
+    .studio-editor{padding:10px!important}
+    .studio-shell.external-workbench .studio-editor{height:80vh;padding:0!important}
+    .definition-hero,.vendor-columns,.asset-picker-head{grid-template-columns:minmax(0,1fr)}
+    .definition-visual{width:100%;height:150px}
+    .studio-panel,.editor-title{overflow-wrap:anywhere}
+  }
+  @media(max-width:560px){
+    .studio-top h1{font-size:12px}
+    .studio-top #status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .studio-top button{font-size:12px!important;padding-inline:5px}
+    .studio-top .profile-button{max-width:calc(100% - 220px)}
+    .editor-head{gap:10px}
+    .preview-art{width:78px;height:78px}
+    .quick-grid,.workbench-grid,.housing-style-grid{grid-template-columns:minmax(0,1fr)}
+  }
   .mobile-definition-hero{container-type:inline-size;display:flex;flex-wrap:wrap;gap:16px}
   .mobile-definition-hero .motion-stage{
     position:relative;isolation:isolate;flex:1 1 186px;height:228px;
@@ -84,12 +123,28 @@
   .cast-items span,[data-reagent-uses] span{display:inline-flex;align-items:center;font-size:12px;padding:5px 10px;gap:7px;border-radius:8px;background:#0d141a}
   .cast-items img{width:26px;height:26px;object-fit:contain;image-rendering:pixelated}
   .cast-nav:not([hidden]){display:flex;justify-content:space-between;align-items:center;margin-top:10px}
+  .layer-tools:not([hidden]){display:flex;gap:6px;margin-bottom:7px}
+  .layer-tools select{flex:1;min-width:0;margin:0}
+  .layer-tools button{font-size:12px;padding-inline:9px}
+  .profile-changes {margin:10px 0;padding:10px;border:1px solid var(--admin-border);border-radius:8px;font-size:13px}
+  .profile-changes h4{margin:0 0 7px;color:var(--admin-accent)}
+  .profile-changes ul{display:grid;max-height:22vh;overflow:auto;list-style:none;padding:0;margin:0}
+  .profile-changes li{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--admin-border)}
+  .profile-changes a{color:var(--admin-text);text-decoration:underline;overflow-wrap:anywhere;margin-right:auto}
+  .profile-changes a:hover{color:var(--admin-accent)}
+  .editor-toolbar .content-badge{align-self:center}
+  .record .meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:136px}
+  .record .meta .content-badge{font-size:10px;margin-left:4px}
+  @media(max-width:1150px){.record .meta{max-width:98px}}
+  @media(max-width:900px){.studio-list{height:clamp(340px,48vh,450px)}}
+  @media(max-width:650px){.profile-card{grid-template-columns:1fr}.profile-card .actions{flex-wrap:wrap}}
 </style>
 <link rel="stylesheet" href="/admin-assets/studio-gumps.css">
 </head>
 <body>
 <div class="studio-top">
-  <a href="/">← Admin</a><a href="/docs">Docs</a><a href="/script-studio">Script Studio</a><h1>CONTENT STUDIO</h1><span id="dirty" class="dirty-dot" aria-label="unsaved changes"></span>
+  <div class="studio-links"><a href="/">← Admin</a><a href="/docs">Docs</a><a href="/item-studio">Item Studio</a><a href="/npc-studio">NPC Studio</a><a href="/script-studio">Script Studio</a></div>
+  <h1>CONTENT STUDIO</h1><span id="dirty" class="dirty-dot" aria-label="unsaved changes"></span>
   <span id="status" class="muted">Loading catalogue…</span><span class="spacer"></span>
   <button id="profiles" class="profile-button" title="Versioned content profiles"><span>Profiles…</span></button>
   <button id="undo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)" disabled>↷ Redo</button>
@@ -102,8 +157,16 @@
       <div id="gump-sources" class="hidden" aria-label="Gump catalogue"></div>
       <select id="source" aria-label="Source file"></select>
       <input id="filter" type="search" placeholder="Filter records…" aria-label="Filter records">
+      <div id="layer-tools" class="layer-tools" hidden>
+        <select id="layer-filter" aria-label="Filter by layer">
+          <option value="">All layers</option><option value="default">Default</option>
+          <option value="override">Override</option><option value="custom">Custom</option>
+        </select>
+        <button id="review-file" title="Review local changes and restore defaults">Review changes</button>
+      </div>
       <div class="list-actions"><button id="new-record">＋ New</button><button id="bulk">Bulk</button><button id="io">Import/export</button></div>
     </div>
+    <div id="layer-conflict" class="content-conflict" role="alert" hidden></div>
     <div id="records" class="record-list"></div>
   </section>
   <main class="studio-editor" id="editor"><div class="admin-state">Choose a content domain and record.</div></main>
@@ -116,27 +179,93 @@ const $=id=>document.getElementById(id);
 const clone=value=>structuredClone(value);
 const studio={catalog:null,me:null,profiles:null,domain:null,file:null,data:null,pristine:null,mtime:null,records:[],filtered:[],selected:null,visible:120,undo:[],redo:[],undoArmed:false,favorites:new Set(AdminCore.preference('studio.favorites',[])),draftTimer:null,recordList:null,loadRevision:0};
 
-async function request(method,url,body){return AdminCore.requestBroker.request(method,url,body??null,{signal:AdminCore.viewSignal(),dedupe:method==='GET',cacheTtlMs:method==='GET'?1200:0,priority:method==='GET'?1:0,invalidate:method==='GET'?null:'/api/studio/'})}
+async function request(method,url,body){
+  const read=method==='GET';
+  // Avoid canonicalising the entire decoration catalogue for the cache
+  // key of a non-cacheable validation or publish request.
+  return AdminCore.requestBroker.request(method,url,body??null,{
+    signal:AdminCore.viewSignal(),dedupe:read,cacheTtlMs:read?1200:0,priority:read?1:0,
+    key:read?undefined:method+':'+url,invalidate:read?null:'/api/studio/'
+  });
+}
 function contentEndpoint(file){return file==='@client/client-gumps.json'?'/api/studio/client-gump-definitions':`/api/data-tree/file?path=${encodeURIComponent(file)}`}
-function isDirty(){return studio.data!=null&&JSON.stringify(studio.data)!==JSON.stringify(studio.pristine)}
-function updateChrome(){const dirty=isDirty(),canEdit=!!studio.me?.scopes?.edit;$('dirty').textContent=dirty?'●':'';$('save').disabled=!dirty||!canEdit;$('undo').disabled=!studio.undo.length||!canEdit;$('redo').disabled=!studio.redo.length||!canEdit;document.title=`${dirty?'• ':''}Content Studio · UO Node Admin`;if(studio.file)$('status').textContent=`${studio.domain.label} · ${studio.file} · ${studio.records.length} records${dirty?' · draft':''}${canEdit?'':` · read-only (${studio.me?.accessLevel||'viewer'})`}`;const active=studio.profiles?.profiles?.find(profile=>profile.id===studio.profiles.activeProfileId);$('profiles').classList.toggle('factory',!!active?.locked);$('profiles').querySelector('span').textContent=active?`${active.locked?'Defaults':'Profile'} · ${active.label}`:'Profiles…'}
-function recordLabel(record,index){const v=record.value||{};return String(v.name??v.label??v.title??v.definitionId??v.kind??v.type??v.id??v.command??v.result??v.school??record.key??`Record ${index+1}`)}
+function isDirty(){
+  if(studio.data==null)return false;
+  return studio.dirty??=(JSON.stringify(studio.data)!==studio.publishedJSON);
+}
+function writable(){return !!studio.me?.scopes?.edit&&!studio.readOnly&&studio.data!=null&&!studio.busy}
+function noticeLayers(){
+  $('layer-tools').hidden=!studio.layers?.enabled||studio.data==null||!!studio.layerError;
+  ContentLayers.conflict($('layer-conflict'),studio.layerError,studio.me?.scopes?.edit?()=>publish(true):null);
+  $('layer-filter').disabled=!!(studio.layers?.imported&&studio.layers.array);
+}
+function lookup(record){
+  const [key,index]=record.path;
+  const group=index!=null&&studio.layers?.groups.get(key);
+  return group?{layers:group,key:index,data:studio.data[key],group:key}:{layers:studio.layers,key,data:studio.data};
+}
+function layerStatus(record){
+  const {layers,key,data}=lookup(record);
+  return layers?.status(data,key);
+}
+function reviewChanges(record){
+  const props=record?lookup(record):{layers:studio.layers,data:studio.data};
+  if(!props.layers?.enabled||studio.busy)return;
+  ContentLayers.review({...props,file:studio.file,revision:studio.revision,writable:writable(),canOpenStudio:studio.me?.scopes?.administer,
+    before:()=>snapshotUndo(),
+    changed:(key,group=props.group)=>finishRestore(pathKey(group!=null?[group,key]:[key])),
+    reset:data=>{studio.data=data;finishRestore();}});
+}
+function finishRestore(preferred){
+  $('layer-filter').value='';$('filter').value='';
+  noticeLayers();syncRecords(preferred);renderEditor();scheduleDraft();updateUrl();
+  AdminCore.toast('Defaults loaded into this draft. Publish to apply.','success');
+}
+function updateChrome(){const dirty=isDirty(),canEdit=writable();
+  const badge=$('current-layer');
+  if(badge&&studio.selected){
+    const type=layerStatus(studio.selected);
+    if(type!==badge.dataset.origin){
+      const next=ContentLayers.badge(type);next.id=badge.id;badge.replaceWith(next);
+      if($('compare-layer'))$('compare-layer').hidden=type!=='override';
+    }
+  }
+  $('new-record').disabled=!canEdit;$('bulk').disabled=!canEdit;$('dirty').textContent=dirty?'●':'';$('save').disabled=!dirty||!canEdit;$('undo').disabled=!studio.undo.length||!canEdit;$('redo').disabled=!studio.redo.length||!canEdit;document.title=`${dirty?'• ':''}Content Studio · UO Node Admin`;if(studio.file)$('status').textContent=`${studio.domain.label} · ${studio.file} · ${studio.records.length} records${dirty?' · draft':''}${canEdit?'':` · read-only (${studio.me?.accessLevel||'viewer'})`}`;const active=studio.profiles?.profiles?.find(profile=>profile.id===studio.profiles.activeProfileId);$('profiles').classList.toggle('factory',!!active?.locked);$('profiles').querySelector('span').textContent=active?`${active.locked?'Defaults':'Profile'} · ${active.label}`:'Profiles…'}
+function recordLabel(record,index){const v=record.value||{};
+  if(v.x!=null&&v.y!=null&&['links','world'].includes(studio.domain?.id))return `${v.name??v.type??'Teleporter'} · ${v.map} / ${v.x}, ${v.y}, ${v.z}`;
+  return String(v.name??v.label??v.title??v.definitionId??v.kind??v.type??v.id??v.command??v.result??v.school??record.key??`Record ${index+1}`)}
 function recordMeta(record){const v=record.value||{};const id=v.definitionId??v.id??v.artId??v.itemId??v.bodyId??v.body??v.serial??record.key;return id==null?'':typeof id==='number'?`${id} · 0x${(id>>>0).toString(16)}`:String(id)}
 function pathKey(path){return path.map(part=>String(part).replaceAll('/','~1')).join('/')}
 function getAt(path){let value=studio.data;for(const part of path)value=value?.[part];return value}
 function setAt(path,value){let host=studio.data;for(let i=0;i<path.length-1;i++)host=host[path[i]];host[path.at(-1)]=value}
 function deriveRecords(data){const out=[];if(Array.isArray(data)){data.forEach((value,index)=>out.push({path:[index],key:index,value}));return out}if(data&&typeof data==='object'){for(const [key,value] of Object.entries(data)){if(Array.isArray(value)){value.forEach((entry,index)=>out.push({path:[key,index],key:`${key}/${index}`,group:key,value:entry}))}else out.push({path:[key],key,value})}}return out}
 function selectedId(){return studio.selected?pathKey(studio.selected.path):null}
-function syncRecords(preferred){studio.records=deriveRecords(studio.data);studio.selected=studio.records.find(record=>pathKey(record.path)===(preferred||selectedId()))||studio.records[0]||null;filterRecords();updateChrome()}
-function resetRecordList(){studio.recordList?.destroy();studio.recordList=null}
+function syncRecords(preferred){
+  studio.dirty=undefined;
+  studio.records=deriveRecords(studio.data);
+  const target=preferred??selectedId();
+  studio.selected=target!=null&&studio.records.find(record=>pathKey(record.path)===target)||studio.records[0]||null;
+  filterRecords();
+  if(target!=null&&studio.selected){
+    const index=studio.filtered.indexOf(studio.selected);
+    if(index>=0)studio.recordList.scrollToIndex(index);
+  }
+  updateChrome();
+}
+function resetRecordList(){studio.recordList?.destroy();studio.recordList=null;clearTimeout(studio.searchTimer);$('records').onclick=null}
 
 async function boot(){AdminCore.beginView();await AdminCore.syncPreferences();studio.favorites=new Set(AdminCore.preference('studio.favorites',[]));const params=new URLSearchParams(location.search);[studio.catalog,studio.me,studio.profiles]=await Promise.all([request('GET','/api/studio/catalog'),request('GET','/api/auth/me'),request('GET','/api/studio/profiles')]);window.ModelLibrary?.init(studio.me);const canEdit=!!studio.me?.scopes?.edit;for(const id of ['new-record','bulk','save','undo','redo'])$(id).disabled=!canEdit;renderDomains();const domain=studio.catalog.domains.find(d=>d.id===params.get('domain'))||studio.catalog.domains[0];await openDomain(domain.id,params.get('file'),params.get('record'))}
 function renderDomains(){$('domains').innerHTML=studio.catalog.domains.map(domain=>`<button class="domain" data-domain="${AdminCore.escapeHtml(domain.id)}" title="${AdminCore.escapeHtml(domain.tags.join(', '))}"><span>${domain.icon}</span><span>${AdminCore.escapeHtml(domain.label)}</span><small>${domain.files.length}</small></button>`).join('');$('domains').querySelectorAll('[data-domain]').forEach(button=>button.onclick=()=>openDomain(button.dataset.domain));for(const domain of studio.catalog.domains)AdminCore.addCommand({id:`studio:${domain.id}`,label:`Studio: ${domain.label}`,keywords:domain.tags.join(' '),run:()=>openDomain(domain.id)})}
 async function openDomain(id,file,record){
+  if(studio.busy)return;
   if(isDirty()&&!confirm('Discard the current unpublished draft?'))return;
   const domain=studio.catalog.domains.find(entry=>entry.id===id);
   if(!domain)return;
+  if(isDirty())clearDraft();
   studio.domain=domain;
+  $('filter').value='';
+  $('layer-tools').hidden=true;
+  $('layer-conflict').hidden=true;
   const gumps=id==='gumps';
   document.querySelector('.studio-shell').classList.toggle('editing-gumps',gumps);
   $('gump-sources').classList.toggle('hidden',!gumps);
@@ -165,7 +294,8 @@ async function openDomain(id,file,record){
   $('source').innerHTML=domain.files.map(path=>`<option value="${AdminCore.escapeHtml(path)}">${AdminCore.escapeHtml(path)}</option>`).join('');
   if(!domain.files.length){
     studio.loadRevision++;AdminCore.beginView();resetRecordList();
-    studio.file=null;studio.data=[];studio.pristine=[];studio.records=[];studio.filtered=[];studio.selected=null;
+    studio.file=null;studio.data=null;studio.pristine=null;studio.records=[];studio.filtered=[];studio.selected=null;
+    studio.undo=[];studio.redo=[];$('io').disabled=true;updateChrome();
     $('status').textContent=`${domain.label} · no source files`;
     AdminCore.renderState($('records'),'empty',{message:'No records are available for this domain.'});
     AdminCore.renderState($('editor'),'empty',{message:'No canonical data file exists for this domain yet.'});
@@ -174,8 +304,15 @@ async function openDomain(id,file,record){
   await openFile(domain.files.includes(file)?file:domain.files[0],record,{skipDirtyPrompt:true});
 }
 async function openFile(file,record,{skipDirtyPrompt=false}={}){
+  if(studio.busy)return;
   if(!skipDirtyPrompt&&isDirty()&&studio.file&&studio.file!==file&&!confirm('Discard unpublished changes?')){$('source').value=studio.file;return}
+  if(!skipDirtyPrompt&&isDirty()&&studio.file!==file)clearDraft();
   const revision=++studio.loadRevision;
+  studio.data=studio.pristine=studio.publishedJSON=studio.layers=studio.selected=null;
+  studio.records=[];studio.filtered=[];studio.undo=[];studio.redo=[];
+  $('layer-filter').value='';$('layer-tools').hidden=true;$('filter').value='';
+  $('layer-conflict').hidden=true;
+  $('io').disabled=true;updateChrome();
   AdminCore.beginView();
   studio.file=file;$('source').value=file;
   for(const button of $('gump-sources').children)button.setAttribute('aria-pressed',String(button.dataset.gumpSource===file));
@@ -191,8 +328,19 @@ async function openFile(file,record,{skipDirtyPrompt=false}={}){
     if(revision!==studio.loadRevision)return;
     if(payload.error)throw new Error(payload.error);
     studio.undoArmed=false;
-    studio.data=clone(payload.data);studio.pristine=clone(payload.data);studio.mtime=payload.mtime;studio.undo=[];studio.redo=[];studio.visible=120;
-    const draft=loadDraft();if(draft&&confirm('A local unpublished draft exists for this file. Restore it?'))studio.data=draft;else clearDraft();
+    studio.data=clone(payload.data);studio.pristine=payload.data;
+    studio.layers=new ContentLayers.Layers(payload);
+    studio.publishedJSON=JSON.stringify(payload.data);
+    studio.large=studio.publishedJSON.length>2000000;
+    studio.draftWarned=false;studio.mtime=payload.mtime;studio.revision=payload.revision;
+    studio.layerError=payload.layerError;
+    studio.origins=payload.origins;studio.readOnly=payload.readOnly||!!studio.layerError;studio.visible=120;
+    const draft=writable()&&loadDraft();
+    if(draft&&confirm('A local unpublished draft exists for this file. Restore it?')){
+      studio.data=draft.data;studio.layers.resume(draft.layers);
+    }else if(draft)clearDraft();
+    $('io').disabled=false;
+    noticeLayers();
     if(revision!==studio.loadRevision)return;
     syncRecords(record);renderEditor();updateUrl();
   }catch(error){
@@ -204,8 +352,37 @@ async function openFile(file,record,{skipDirtyPrompt=false}={}){
   }
 }
 
-function filterRecords(){const query=$('filter').value.trim().toLowerCase();studio.filtered=studio.records.filter((record,index)=>{const hay=`${recordLabel(record,index)} ${recordMeta(record)} ${record.group||''} ${JSON.stringify(record.value)}`.toLowerCase();return !query||hay.includes(query)});renderRecords()}
-function renderRecords(){const selected=selectedId();if(!studio.recordList){studio.recordList=new AdminCore.VirtualList($('records'),{itemHeight:38,overscan:8,key:record=>pathKey(record.path),renderItem:(record,index)=>{const id=pathKey(record.path),favorite=studio.favorites.has(`${studio.file}:${id}`);return`<button class="record ${id===selectedId()?'active':''}" data-record="${AdminCore.escapeHtml(id)}"><span class="${favorite?'favorite':''}">${favorite?'★':'☆'}</span><span class="name">${AdminCore.escapeHtml(recordLabel(record,index))}</span><span class="meta">${AdminCore.escapeHtml(recordMeta(record))}</span>${studio.domain.id==='gumps'&&record.value?.override?`<span class="gump-badge" data-enabled="${record.value.override.enabled===true}">${record.value.override.enabled?'Override':'Off'}</span>`:''}</button>`}});$('records').addEventListener('click',event=>{const button=event.target.closest('[data-record]');if(!button)return;const record=studio.records.find(entry=>pathKey(entry.path)===button.dataset.record);if(!record)return;if(event.clientX-button.getBoundingClientRect().left<34){toggleFavorite(record);return}studio.selected=record;renderRecords();renderEditor();updateUrl()})}studio.recordList.setItems(studio.filtered,{preserveAnchor:true});if(selected){const index=studio.filtered.findIndex(record=>pathKey(record.path)===selected);if(index>=0&&studio.recordList.nodes.size===0)studio.recordList.scrollToIndex(index)}}
+function filterRecords(){
+  if(!studio.data)return;
+  const query=$('filter').value.trim().toLowerCase(),scope=$('layer-filter').value;
+  studio.filtered=!scope&&!query?studio.records:studio.records.filter((record,index)=>{
+    if(scope&&layerStatus(record)!==scope)return false;
+    if(!query)return true;
+    record.search??=`${recordLabel(record,index)} ${recordMeta(record)} ${record.group||''} ${JSON.stringify(record.value)}`.toLowerCase();
+    return record.search.includes(query);
+  });
+  $('records').scrollTop=0;renderRecords();
+}
+function renderRecords(){
+  if(!studio.recordList){
+    studio.recordList=new AdminCore.VirtualList($('records'),{itemHeight:38,overscan:8,key:record=>pathKey(record.path),renderItem:(record,index)=>{
+      const id=pathKey(record.path),favorite=studio.favorites.has(`${studio.file}:${id}`);
+      const layer=studio.layers?.enabled?layerStatus(record):null;
+      const badge=layer&&layer!=='default'?ContentLayers.badge(layer).outerHTML:'';
+      const meta=badge||AdminCore.escapeHtml(recordMeta(record));
+      return`<button class="record ${id===selectedId()?'active':''}" data-record="${AdminCore.escapeHtml(id)}" title="${AdminCore.escapeHtml(recordMeta(record))}"><span class="${favorite?'favorite':''}" data-star>${favorite?'★':'☆'}</span><span class="name">${AdminCore.escapeHtml(recordLabel(record,index))}</span><span class="meta">${meta}</span>${studio.domain.id==='gumps'&&record.value?.override?`<span class="gump-badge" data-enabled="${record.value.override.enabled===true}">${record.value.override.enabled?'Override':'Off'}</span>`:''}</button>`;
+    }});
+    $('records').onclick=event=>{
+      const button=event.target.closest('[data-record]');if(!button)return;
+      const record=studio.filtered[Number(button.parentNode.dataset.index)];
+      if(!record)return;
+      if(event.target.closest('[data-star]')){toggleFavorite(record);return}
+      studio.selected=record;renderRecords();renderEditor();updateUrl();
+    };
+  }
+  if(studio.recordList.items===studio.filtered)studio.recordList.render();
+  else studio.recordList.setItems(studio.filtered,{preserveAnchor:false});
+}
 function toggleFavorite(record){const key=`${studio.file}:${pathKey(record.path)}`;studio.favorites.has(key)?studio.favorites.delete(key):studio.favorites.add(key);AdminCore.setPreference('studio.favorites',[...studio.favorites]);renderRecords()}
 
 function fieldInput(key,value){const type=typeof value;if(value!==null&&(type==='object'))return`<div class="field wide"><label for="field-${AdminCore.escapeHtml(key)}">${AdminCore.escapeHtml(key)}</label><textarea id="field-${AdminCore.escapeHtml(key)}" data-field="${AdminCore.escapeHtml(key)}" data-json="1">${AdminCore.escapeHtml(JSON.stringify(value,null,2))}</textarea><div class="hint">JSON ${Array.isArray(value)?`array · ${value.length} entries`:'object'}</div><div class="admin-inline-error" data-error="${AdminCore.escapeHtml(key)}"></div></div>`;if(type==='boolean')return`<div class="field"><label><input type="checkbox" data-field="${AdminCore.escapeHtml(key)}" ${value?'checked':''}> ${AdminCore.escapeHtml(key)}</label></div>`;const inputType=type==='number'?'number':'text';return`<div class="field"><label for="field-${AdminCore.escapeHtml(key)}">${AdminCore.escapeHtml(key)}</label><input id="field-${AdminCore.escapeHtml(key)}" type="${inputType}" data-field="${AdminCore.escapeHtml(key)}" value="${AdminCore.escapeHtml(value??'')}"><div class="admin-inline-error" data-error="${AdminCore.escapeHtml(key)}"></div></div>`}
@@ -255,6 +432,18 @@ function advancedRecordFields(value){
     mobiles:new Set(['definitionId','kind','name','bodyId','body','hue','title','notoriety','stats','str','dex','int','hp','hpMax','mana','manaMax','ai','script','behavior','aggroRange','attackInterval','dmgMin','dmgMax','armor','virtualArmor','fightMode','resists','resistances','tameable','tameMinSkill','controlSlots','lootTable']),
     housing:new Set(['category','cliloc','comment']),
   }[studio.domain.id];
+  const placement={
+    'world/decorations.json':['x','y','z','map','itemId','hue','type','name'],
+    'world/signs.json':['x','y','z','map','itemId','hue','type','name','labelNumber'],
+    'world/teleporters.json':['x','y','z','map','destX','destY','destZ','destMap','back'],
+    'world/regional-npcs.json':['id','name','title','region','vendorKind','body','hue'],
+  }[studio.file];
+  if(placement)return Object.entries(value).filter(([key])=>!placement.includes(key));
+  if(handled&&studio.origins)handled.add('studioDefinition');
+  if(studio.domain.id==='items'&&!studio.catalog.capabilities?.originals){
+    handled.add('originalsAnimationItemId');
+    handled.add('originalsPaperdollItemId');
+  }
   return handled?Object.entries(value).filter(([key])=>!handled.has(key)):Object.entries(value);
 }
 function weightedEntries(value){const entries=listLike(value,'entries','items','drops');return entries.map((entry,index)=>({name:String(entry.name??entry.template??entry.table??entry.itemId??entry.kind??`entry ${index+1}`),weight:Math.max(0,Number(entry.weight??entry.chance??entry.max??1)||0)})).filter(entry=>entry.weight>0)}
@@ -277,13 +466,14 @@ async function runStudioTool(tool,host){const value=studio.selected?.value??{};h
   else host.textContent='No tool for this domain.';
 }catch(error){host.innerHTML=`<p class="error">${AdminCore.escapeHtml(error.message)}</p>`}}
 function jumpToDefinition(id){
+  $('layer-filter').value='';
   const found=studio.records.find(record=>record.value?.definitionId===id);
   if(!found)return false;
   $('filter').value='';studio.selected=found;filterRecords();renderEditor();updateUrl();
   studio.recordList?.scrollToIndex(studio.records.indexOf(found));return true;
 }
 function wireWorkbench(layer){
-  const root=$('editor'),record=studio.selected,canEdit=!!studio.me?.scopes?.edit;
+  const root=$('editor'),record=studio.selected,canEdit=!!studio.me?.scopes?.edit&&!studio.readOnly;
   root.querySelectorAll('[data-studio-tool]').forEach(button=>button.onclick=()=>runStudioTool(button.dataset.studioTool,root.querySelector('[data-tool-result]')));
   function save(next){
     if(!canEdit||!layer||studio.selected!==record)return;
@@ -319,7 +509,7 @@ function wireWorkbench(layer){
   layer?.wire({root,canEdit,rerender:renderEditor,save,openLinked});
 }
 function renderGumpEditor(record){
-  const layer=StudioGumps.layerFor(record.value),canEdit=!!studio.me?.scopes?.edit;
+  const layer=StudioGumps.layerFor(record.value),canEdit=writable();
   const title=recordLabel(record,studio.records.indexOf(record));
   const esc=AdminCore.escapeHtml;
   const id=layer.base.definitionId??layer.base.id;
@@ -335,15 +525,80 @@ function renderGumpEditor(record){
   $('copy-link').onclick=()=>navigator.clipboard.writeText(location.href).then(()=>AdminCore.toast('Deep link copied.','success'));
   wireWorkbench(layer);
 }
-function renderEditor(){const record=studio.selected;if(!record){AdminCore.renderState($('editor'),'empty',{message:'No record selected.'});return}const value=record.value;
+function renderEditor(){
+  paintEditor();
+  if(!studio.selected||!studio.layers?.enabled||studio.layerError)return;
+  const type=layerStatus(studio.selected);
+  const remove=$('delete-record');
+  if(remove&&studio.layers.info&&type!=='custom'){
+    remove.textContent='Hide';remove.title='Hide locally. Restore this row from Review changes.';
+  }
+  let host=$('editor').querySelector('.editor-toolbar');
+  if(!host){
+    host=document.createElement('div');host.className='editor-toolbar';
+    $('editor').prepend(host);
+  }
+  const badge=ContentLayers.badge(type);
+  badge.id='current-layer';
+  badge.title='Edits are kept separately from the installed content.';
+  const compare=document.createElement('button');
+  compare.id='compare-layer';compare.textContent='Compare & restore';
+  compare.hidden=type!=='override';
+  compare.onclick=()=>reviewChanges(studio.selected);
+  host.prepend(badge,compare);
+}
+function paintEditor(){const record=studio.selected;if(!record){AdminCore.renderState($('editor'),'empty',{message:'No record selected.'});return}const value=record.value;
   if(studio.domain.id==='gumps'&&value&&studio.pristine?.some?.(row=>(row.definitionId??row.id)===(value.definitionId??value.id)))return renderGumpEditor(record);
-  if(value==null||typeof value!=='object'){$('editor').innerHTML=`<div class="studio-panel"><h3>${AdminCore.escapeHtml(String(record.key))}</h3>${fieldInput('value',value)}</div>`;wireFields();return}const title=recordLabel(record,studio.records.indexOf(record)),art=artUrl(value),advanced=advancedRecordFields(value);$('editor').innerHTML=`<div class="editor-head"><div class="preview-art">${art?`<img src="${art}" alt="${AdminCore.escapeHtml(title)} preview" onerror="this.replaceWith(document.createTextNode('No art'))">`:'No art'}</div><div class="editor-title"><h2>${AdminCore.escapeHtml(title)}</h2><div class="path">${AdminCore.escapeHtml(studio.file)} #/${AdminCore.escapeHtml(pathKey(record.path))}</div><div class="editor-toolbar"><button id="favorite-record">${studio.favorites.has(`${studio.file}:${pathKey(record.path)}`)?'★ Favorite':'☆ Favorite'}</button><button id="clone-record">Duplicate</button><button id="delete-record" class="danger">Delete</button><button id="copy-link">Copy deep link</button></div></div></div><div class="studio-panel"><h3>Definition workbench · ${AdminCore.escapeHtml(studio.domain.label)}</h3>${previewHtml(value)}</div>${advanced.length?`<details class="studio-panel advanced-fields"><summary>Advanced definition fields · ${advanced.length}</summary><div class="form-grid">${advanced.map(([key,field])=>fieldInput(key,field)).join('')}</div></details>`:''}`;wireFields();$('favorite-record').onclick=()=>toggleFavorite(record);$('clone-record').onclick=duplicateRecord;$('delete-record').onclick=deleteRecord;$('copy-link').onclick=()=>navigator.clipboard.writeText(location.href).then(()=>AdminCore.toast('Deep link copied.','success'))}
-function wireFields(){const canEdit=!!studio.me?.scopes?.edit;$('editor').querySelectorAll('[data-field]').forEach(input=>{input.disabled=!canEdit;if(!canEdit)return;input.addEventListener('focus',armUndo,{once:true});input.addEventListener('change',()=>applyField(input));input.addEventListener('input',()=>{if(!input.dataset.json)applyField(input)})});if(!canEdit)$('editor').querySelectorAll('#clone-record,#delete-record').forEach(button=>button.disabled=true);wireWorkbench()}
-function snapshotUndo(){studio.undo.push(clone(studio.data));if(studio.undo.length>80)studio.undo.shift();studio.redo=[];updateChrome()}
-function armUndo(){if(studio.undoArmed)return;studio.undoArmed=true;snapshotUndo();setTimeout(()=>{studio.undoArmed=false},250)}
-function applyField(input){const key=input.dataset.field;let value;const error=$('editor').querySelector(`[data-error="${CSS.escape(key)}"]`);try{if(input.dataset.json)value=JSON.parse(input.value);else if(input.type==='checkbox')value=input.checked;else if(input.type==='number'){value=Number(input.value);if(!Number.isFinite(value))throw new Error('A finite number is required.')}else value=input.value;input.setAttribute('aria-invalid','false');if(error)error.textContent=''}catch(e){input.setAttribute('aria-invalid','true');if(error)error.textContent=e.message;return}if(studio.selected.value&&typeof studio.selected.value==='object')studio.selected.value[key]=value;else setAt(studio.selected.path,value);scheduleDraft();updateChrome();const preview=$('editor').querySelector('.studio-panel .preview-kv')?.parentElement;if(preview){preview.innerHTML=`<h3>Live preview · ${AdminCore.escapeHtml(studio.domain.preview)}</h3>${previewHtml(studio.selected.value)}`;wireWorkbench()}renderRecords()}
-function undo(){if(!studio.undo.length)return;studio.redo.push(clone(studio.data));studio.data=studio.undo.pop();syncRecords(selectedId());renderRecords();renderEditor();scheduleDraft()}
-function redo(){if(!studio.redo.length)return;studio.undo.push(clone(studio.data));studio.data=studio.redo.pop();syncRecords(selectedId());renderRecords();renderEditor();scheduleDraft()}
+  if(value==null||typeof value!=='object'){$('editor').innerHTML=`<div class="studio-panel"><h3>${AdminCore.escapeHtml(String(record.key))}</h3>${fieldInput('value',value)}</div>`;wireFields();return}const title=recordLabel(record,studio.records.indexOf(record)),art=artUrl(value),advanced=advancedRecordFields(value);$('editor').innerHTML=`<div class="editor-head"><div class="preview-art">${art?`<img src="${art}" alt="${AdminCore.escapeHtml(title)} preview" onerror="this.replaceWith(document.createTextNode('No art'))">`:'No art'}</div><div class="editor-title"><h2>${AdminCore.escapeHtml(title)}</h2><div class="path">${AdminCore.escapeHtml(studio.file)} #/${AdminCore.escapeHtml(pathKey(record.path))}</div><div class="editor-toolbar">${definitionLink(value)}<button id="favorite-record">${studio.favorites.has(`${studio.file}:${pathKey(record.path)}`)?'★ Favorite':'☆ Favorite'}</button><button id="clone-record">Duplicate</button><button id="delete-record" class="danger">Delete</button><button id="copy-link">Copy deep link</button></div></div></div><div class="studio-panel"><h3>Definition workbench · ${AdminCore.escapeHtml(studio.domain.label)}</h3>${previewHtml(value)}</div>${advanced.length?`<details class="studio-panel advanced-fields"><summary>Advanced definition fields · ${advanced.length}</summary><div class="form-grid">${advanced.map(([key,field])=>fieldInput(key,field)).join('')}</div></details>`:''}`;wireFields();$('favorite-record').onclick=()=>toggleFavorite(record);$('clone-record').onclick=duplicateRecord;$('clone-record').disabled=!writable();$('delete-record').disabled=!writable()||!!studio.origins&&layerStatus(record)!=='custom';$('delete-record').onclick=deleteRecord;$('copy-link').onclick=()=>navigator.clipboard.writeText(location.href).then(()=>AdminCore.toast('Deep link copied.','success'))}
+function definitionLink(value){
+  if(!studio.origins&&!studio.readOnly)return '';
+  const id=value.definitionId;
+  if(!id)return '';
+  const item=studio.domain.id==='items';
+  const url=ContentLayers.definitionURL(studio.file,id);
+  return (studio.readOnly?'<span class="muted">Library</span>':'')+(studio.me?.scopes?.administer?'<a class="definition-link" href="'+url+'">Open in '+(item?'Item':'NPC')+' Studio ↗</a>':'');
+}
+function wireFields(){const canEdit=!!studio.me?.scopes?.edit&&!studio.readOnly;$('editor').querySelectorAll('[data-field]').forEach(input=>{input.disabled=!canEdit;if(!canEdit)return;input.addEventListener('change',()=>applyField(input));input.addEventListener('input',()=>{if(!input.dataset.json)applyField(input)})});if(!canEdit)$('editor').querySelectorAll('#clone-record,#delete-record').forEach(button=>button.disabled=true);wireWorkbench()}
+function historyEntry(single=false){
+  if(single&&studio.large&&studio.selected){
+    const {path,value}=studio.selected;
+    return {path,value:clone(value)};
+  }
+  return {data:clone(studio.data),layers:studio.layers.snapshot()};
+}
+function snapshotUndo(single=false){
+  studio.undo.push(historyEntry(single));
+  if(studio.undo.length>(studio.large?10:80))studio.undo.shift();
+  studio.redo=[];studio.undoArmed=false;updateChrome();
+}
+function armUndo(){
+  if(studio.undoArmed===studio.selected)return;
+  snapshotUndo(true);
+  studio.undoArmed=studio.selected;
+  clearTimeout(studio.undoTimer);
+  studio.undoTimer=setTimeout(()=>{studio.undoArmed=false},250);
+}
+function applyField(input){const key=input.dataset.field;let value;const error=$('editor').querySelector(`[data-error="${CSS.escape(key)}"]`);try{if(input.dataset.json)value=JSON.parse(input.value);else if(input.type==='checkbox')value=input.checked;else if(input.type==='number'){value=Number(input.value);if(!input.value.trim()||!Number.isFinite(value))throw new Error('A finite number is required.')}else value=input.value;input.setAttribute('aria-invalid','false');if(error)error.textContent=''}catch(e){input.setAttribute('aria-invalid','true');if(error)error.textContent=e.message;return}const record=studio.selected;
+  const object=record.value&&typeof record.value==='object';
+  if((object?record.value[key]:record.value)===value)return;
+  armUndo();
+  if(object)record.value[key]=value;else{setAt(record.path,value);record.value=value}
+  scheduleDraft();updateChrome();const preview=$('editor').querySelector('.studio-panel .preview-kv')?.parentElement;if(preview){preview.innerHTML=`<h3>Live preview · ${AdminCore.escapeHtml(studio.domain.preview)}</h3>${previewHtml(studio.selected.value)}`;wireWorkbench()}renderRecords()}
+function rewind(from,to){
+  if(!from.length||!writable())return;
+  const entry=from.pop();
+  if(entry.path){
+    to.push({path:entry.path,value:clone(getAt(entry.path))});
+    setAt(entry.path,entry.value);
+  }else{
+    to.push(historyEntry());studio.data=entry.data;studio.layers.resume(entry.layers);
+  }
+  studio.undoArmed=false;
+  noticeLayers();syncRecords(entry.path?pathKey(entry.path):selectedId());
+  renderEditor();scheduleDraft();updateUrl();
+}
+function undo(){rewind(studio.undo,studio.redo)}
+function redo(){rewind(studio.redo,studio.undo)}
 
 function addMagicEntry(source){
   const reagent=studio.file==='config/reagents.json';
@@ -355,12 +610,71 @@ function addMagicEntry(source){
   const value=source?clone(source):window.ContentStudioWorkbench.newRecord('spells',studio.file);
   if(source)value.name=(value.name||key)+' Copy';
   if(!reagent)value.id=Number(key);
-  armUndo();studio.data[key]=value;$('filter').value='';
+  snapshotUndo();studio.data[key]=value;$('filter').value='';$('layer-filter').value='';
   syncRecords(key);renderRecords();renderEditor();scheduleDraft();updateUrl();
 }
-function duplicateRecord(){if(studio.domain.id==='spells')return addMagicEntry(studio.selected.value);armUndo();const record=studio.selected;if(record.path.length===1&&Array.isArray(studio.data)){const copy=clone(record.value);if(copy.name)copy.name+=' Copy';if(typeof copy.definitionId==='string')copy.definitionId+=`-copy-${Date.now().toString(36)}`;else if(typeof copy.kind==='string')copy.kind+=`-copy-${Date.now().toString(36)}`;else if(copy.id!=null&&typeof copy.id==='number')copy.id=Math.max(...studio.data.map(v=>Number(v?.id)||0))+1;studio.data.splice(record.path[0]+1,0,copy)}else if(record.path.length===2&&Array.isArray(studio.data[record.path[0]])){const copy=clone(record.value);studio.data[record.path[0]].splice(record.path[1]+1,0,copy)}else{AdminCore.toast('Duplicate is available for array records.','warning');return}syncRecords();renderRecords();renderEditor();scheduleDraft()}
-async function deleteRecord(){if(!await AdminCore.confirmDanger({title:'Delete record',message:`Delete ${recordLabel(studio.selected,0)} from this draft?`,actionLabel:'Delete'}))return;armUndo();const path=studio.selected.path;if(path.length===1&&Array.isArray(studio.data))studio.data.splice(path[0],1);else if(path.length===2&&Array.isArray(studio.data[path[0]]))studio.data[path[0]].splice(path[1],1);else delete studio.data[path[0]];studio.selected=null;syncRecords();renderRecords();renderEditor();scheduleDraft()}
-function newRecord(){if(studio.domain.id==='spells')return addMagicEntry();armUndo();const record=window.ContentStudioWorkbench?.newRecord?.(studio.domain?.id,studio.file)??{name:'New record'};if(Array.isArray(studio.data))studio.data.unshift(record);else studio.data[`new-${Date.now()}`]=record;syncRecords();renderRecords();renderEditor();scheduleDraft()}
+function addDraftRow(record,group){
+  const list=group!=null?studio.data[group]:studio.data;
+  const layers=group!=null?studio.layers?.groups.get(group):studio.layers;
+  let path;
+  if(Array.isArray(list)){
+    snapshotUndo();
+    const index=list.length;
+    layers?.splice(index,index,0,null);
+    list.push(record);
+    path=group!=null?[group,index]:[index];
+  }else{
+    const key=prompt('Unique key for the new record')?.trim();
+    if(!key)return;
+    if(key in list)return AdminCore.toast('That key is already in use.','warning');
+    snapshotUndo();list[key]=record;path=[key];
+  }
+  $('filter').value='';$('layer-filter').value='';
+  syncRecords(pathKey(path));renderEditor();scheduleDraft();updateUrl();
+}
+function duplicateRecord(){
+  if(!writable())return;
+  if(studio.domain.id==='spells')return addMagicEntry(studio.selected.value);
+  const copy=clone(studio.selected.value),group=studio.selected.group;
+  if(copy&&typeof copy==='object'){
+    delete copy.studioDefinition;
+    if(copy.name)copy.name+=' Copy';
+    const suffix='-copy-'+Date.now().toString(36);
+    if(typeof copy.definitionId==='string')copy.definitionId+=suffix;
+    else if(typeof copy.tagId==='string')copy.tagId+=suffix;
+    else if(typeof copy.id==='string')copy.id+=suffix;
+    else if(typeof copy.id==='number'){
+      const rows=group!=null?studio.data[group]:studio.data;
+      if(Array.isArray(rows))copy.id=rows.reduce((max,v)=>Math.max(max,Number(v?.id)||0),0)+1;
+    }
+  }
+  addDraftRow(copy,group);
+}
+async function deleteRecord(){
+  if(!writable())return;
+  const selected=studio.selected;
+  const hidden=studio.layers.enabled&&layerStatus(selected)!=='custom';
+  const action=hidden?'Hide':'Delete';
+  const detail=hidden?' The installed row will remain available in Review changes.':'';
+  if(!await AdminCore.confirmDanger({title:action+' record',message:`${action} ${recordLabel(selected,0)} in this draft?${detail}${ContentLayers.warning(studio.file)}`,actionLabel:action})||selected!==studio.selected)return;
+  snapshotUndo();
+  const [key,index]=selected.path;
+  if(Array.isArray(studio.data)){
+    studio.layers.splice(studio.data.length,key,1);studio.data.splice(key,1);
+  }else if(index!=null&&Array.isArray(studio.data[key])){
+    studio.layers.groups.get(key)?.splice(studio.data[key].length,index,1);
+    studio.data[key].splice(index,1);
+  }else delete studio.data[key];
+  studio.selected=null;syncRecords(pathKey(selected.path));renderEditor();scheduleDraft();updateUrl();
+}
+function newRecord(){
+  if(!writable())return;
+  if(studio.domain.id==='spells')return addMagicEntry();
+  const group=studio.selected?.group;
+  let record=window.ContentStudioWorkbench?.newRecord?.(studio.domain?.id,studio.file)??{name:'New record'};
+  if(studio.file==='config/recipes.json')record={result:'NewRecipe',minSkill:0,maxSkill:100,resources:[]};
+  addDraftRow(record,group);
+}
 
 function diffLines(before,after,path=''){const lines=[];
   if(!path&&studio.domain.id==='gumps'&&Array.isArray(before)&&Array.isArray(after)){
@@ -372,26 +686,144 @@ function diffLines(before,after,path=''){const lines=[];
       return lines;
     }
   }
+  if(before===after)return lines;
+  if(Array.isArray(before)&&Array.isArray(after)){
+    const max=Math.max(before.length,after.length);
+    for(let i=0;i<max;i++){
+      if(lines.length>2000)break;
+      if(JSON.stringify(before[i])===JSON.stringify(after[i]))continue;
+      lines.push(...diffLines(before[i],after[i],path+'/'+i));
+    }
+    return lines;
+  }
   if(JSON.stringify(before)===JSON.stringify(after))return lines;if(before&&after&&typeof before==='object'&&typeof after==='object'&&!Array.isArray(before)&&!Array.isArray(after)){for(const key of new Set([...Object.keys(before),...Object.keys(after)]))lines.push(...diffLines(before[key],after[key],`${path}/${key}`));return lines}if(before!==undefined)lines.push({kind:'del',text:`- ${path||'/'}: ${JSON.stringify(before)}`});if(after!==undefined)lines.push({kind:'add',text:`+ ${path||'/'}: ${JSON.stringify(after)}`});return lines}
 function showDiff(){const lines=diffLines(studio.pristine,studio.data);showDialog('Change preview',lines.length?`<div class="diff">${lines.slice(0,2000).map(line=>`<div class="${line.kind}">${AdminCore.escapeHtml(line.text)}</div>`).join('')}</div><p class="muted">${lines.length} changed value(s)${lines.length>2000?' · first 2000 shown':''}</p>`:'<div class="admin-state">No changes.</div>')}
 function showDialog(title,html,buttons=''){const root=document.createElement('div');root.className='modal-bg';root.innerHTML=`<div class="modal" role="dialog" aria-modal="true"><h3>${AdminCore.escapeHtml(title)}</h3>${html}<div class="row" style="justify-content:flex-end;margin-top:14px">${buttons}<button data-close>Close</button></div></div>`;document.body.appendChild(root);root.querySelector('[data-close]').onclick=()=>root.remove();root.addEventListener('mousedown',e=>{if(e.target===root)root.remove()});return root}
 async function refreshProfiles(){studio.profiles=await request('GET',`/api/studio/profiles?at=${Date.now()}`);updateChrome();return studio.profiles}
 function profileDate(value){return value?new Date(value).toLocaleString():'—'}
 function showNewProfile(){const root=showDialog('Create content profile',`<p class="profile-legend">The new profile starts from the complete currently published configuration. Every later Publish is checkpointed automatically.</p><label>Profile name<input data-profile-name maxlength="80" value="Working profile ${new Date().toLocaleDateString()}" style="width:100%"></label>`,`<button class="primary" data-create-profile>Create and activate</button>`);const input=root.querySelector('[data-profile-name]');input.focus();root.querySelector('[data-create-profile]').onclick=async()=>{try{const result=await request('POST','/api/studio/profiles',{label:input.value});if(result.error)throw new Error(result.error);studio.profiles=result.state;root.remove();updateChrome();AdminCore.toast(`Profile ${result.profile.label} is active.`,'success')}catch(error){AdminCore.toast(error.message,'error')}}}
-async function restoreProfile(id,label){if(isDirty()&&!confirm('Discard the unpublished browser draft before restoring a profile?'))return;const ok=await AdminCore.confirmDanger({title:`Restore ${label}`,message:'The currently published state will first be checkpointed in its active profile. Then every managed configuration file will be restored from the selected profile.',phrase:'RESTORE',actionLabel:'Restore profile'});if(!ok)return;try{const result=await request('POST',`/api/studio/profiles/${encodeURIComponent(id)}/restore`,{});if(result.error)throw new Error(result.error);clearDraft();studio.pristine=clone(studio.data);studio.profiles=result.state;AdminCore.toast(`Restored ${result.restored} files. Previous work remains in ${result.preservedProfileId}.`,'success');await openFile(studio.file,null,{skipDirtyPrompt:true})}catch(error){AdminCore.toast(error.message,'error')}}
+async function restoreProfile(id,label){if(studio.busy)return;if(isDirty()&&!confirm('Discard the unpublished browser draft before restoring a profile?'))return;const ok=await AdminCore.confirmDanger({title:`Restore ${label}`,message:'The currently published state will first be checkpointed in its active profile. Then local definitions and other managed settings will be restored. All installed JSON sources, including ServUO imports, stay in place.',phrase:'RESTORE',actionLabel:'Restore profile'});if(!ok)return;try{const result=await request('POST',`/api/studio/profiles/${encodeURIComponent(id)}/restore`,{});if(result.error)throw new Error(result.error);clearDraft();studio.dirty=false;studio.profiles=result.state;
+  AdminCore.requestBroker.invalidate('/api/data-tree/');
+  document.querySelectorAll('.modal-bg').forEach(node=>node.remove());
+  AdminCore.toast(`Restored ${result.restored} files. Previous work remains in ${result.preservedProfileId}.`,'success');if(studio.file)await openFile(studio.file,null,{skipDirtyPrompt:true})}catch(error){AdminCore.toast(error.message,'error')}}
 async function exportProfile(id,label){try{const data=await request('GET',`/api/studio/profiles/${encodeURIComponent(id)}/export?at=${Date.now()}`);if(data.error)throw new Error(data.error);download(`${String(label).replace(/[^a-z0-9_-]+/gi,'-').toLowerCase()||'content-profile'}.json`,data)}catch(error){AdminCore.toast(error.message,'error')}}
 async function deleteProfile(id,label){const ok=await AdminCore.confirmDanger({title:`Delete ${label}`,message:'Delete this saved profile? Content-addressed data still used by other profiles is unaffected.',phrase:'DELETE',actionLabel:'Delete profile'});if(!ok)return;try{const result=await request('DELETE',`/api/studio/profiles/${encodeURIComponent(id)}`,{});if(result.error)throw new Error(result.error);studio.profiles=result.state;AdminCore.toast('Profile deleted.','success');showProfiles()}catch(error){AdminCore.toast(error.message,'error')}}
-function showProfiles(){document.querySelectorAll('.modal-bg').forEach(node=>node.remove());const profiles=studio.profiles?.profiles??[],activeId=studio.profiles?.activeProfileId;const cards=profiles.map(profile=>`<article class="profile-card ${profile.id===activeId?'active':''}"><div><h4>${profile.locked?'◆ ':''}${AdminCore.escapeHtml(profile.label)} ${profile.id===activeId?'<span class="success">· active</span>':''}</h4><p>${profile.locked?'Immutable baseline':'Editable profile'} · revision ${profile.revision} · ${profile.fileCount} files · ${profile.changedFiles} changed from defaults</p><p>Updated ${AdminCore.escapeHtml(profileDate(profile.updatedAt))}</p>${profile.history?.length?`<details class="profile-history"><summary>Recent history (${profile.history.length})</summary>${profile.history.slice(0,8).map(entry=>`<small>r${entry.revision} · ${AdminCore.escapeHtml(profileDate(entry.at))} · ${AdminCore.escapeHtml(entry.file??entry.message??'checkpoint')}</small>`).join('')}</details>`:''}</div><div class="actions"><button data-profile-restore="${AdminCore.escapeHtml(profile.id)}">${profile.id===activeId?'Reapply':'Restore'}</button><button data-profile-export="${AdminCore.escapeHtml(profile.id)}">Export</button>${!profile.locked&&profile.id!==activeId?`<button class="danger" data-profile-delete="${AdminCore.escapeHtml(profile.id)}">Delete</button>`:''}</div></article>`).join('');const root=showDialog('Content profiles',`<div class="profile-legend"><b>Factory defaults are read-only.</b> Publishing while they are active automatically forks a working profile. Restoring never destroys the profile you are leaving.</div><div class="profile-grid">${cards||'<div class="admin-state">No profiles.</div>'}</div>`,`<button class="primary" data-new-profile>＋ New profile</button>`);root.querySelector('[data-new-profile]').onclick=()=>{root.remove();showNewProfile()};for(const button of root.querySelectorAll('[data-profile-restore]'))button.onclick=()=>restoreProfile(button.dataset.profileRestore,profiles.find(p=>p.id===button.dataset.profileRestore)?.label);for(const button of root.querySelectorAll('[data-profile-export]'))button.onclick=()=>exportProfile(button.dataset.profileExport,profiles.find(p=>p.id===button.dataset.profileExport)?.label);for(const button of root.querySelectorAll('[data-profile-delete]'))button.onclick=()=>deleteProfile(button.dataset.profileDelete,profiles.find(p=>p.id===button.dataset.profileDelete)?.label)}
-function validateData(){const errors=[];const ids=new Map();studio.records.forEach((record,index)=>{const v=record.value;if(!v||typeof v!=='object')return;const label=recordLabel(record,index);if(studio.domain.id==='spells'){if(studio.file==='config/spells.json'&&String(v.id)!==String(record.key))errors.push(label+': ID must match key '+record.key+'. Duplicate the record to assign a different ID.');if(studio.file==='config/reagents.json'&&(!Number.isInteger(v.itemId)||v.itemId<1||v.itemId>65535))errors.push(label+': a valid item ID is required.')}if(!label.trim())errors.push(`Record ${index+1}: missing name/id.`);const id=v.definitionId??v.id??v.kind??v.type;if(id!=null){if(ids.has(String(id)))errors.push(`Duplicate identity ${id}.`);ids.set(String(id),true)}for(const [key,value] of Object.entries(v))if(typeof value==='number'&&!Number.isFinite(value))errors.push(`${label}.${key}: non-finite number.`)});return errors}
-async function publish(){if(!studio.me?.scopes?.edit)return;const errors=validateData();if(errors.length){showDialog('Validation failed',`<div class="diff">${errors.map(AdminCore.escapeHtml).join('\n')}</div>`);return}let validation;try{validation=await request('POST','/api/studio/validate',{domain:studio.domain.id,file:studio.file,data:studio.data})}catch(error){AdminCore.toast(`Validation failed: ${error.message}`,'error');return}if(!validation.ok){showDialog('Validation failed',`<div class="diff">${validation.errors.map(error=>`<div class="del">${AdminCore.escapeHtml(error)}</div>`).join('')}</div>`);return}const lines=diffLines(studio.pristine,studio.data);if(!lines.length)return;const warningText=validation.warnings?.length?`\n\nWarnings:\n${validation.warnings.slice(0,12).join('\n')}`:'';const clientJson=studio.file==='@client/client-gumps.json';const ok=await AdminCore.confirmDanger({title:'Publish content changes',message:`Write ${lines.length} changed values to ${studio.file}, checkpoint the active profile${clientJson?', and update the bundled client layout catalogue':' and hot-reload scripts'}?${warningText}`,phrase:'PUBLISH',actionLabel:'Publish'});if(!ok)return;$('save').disabled=true;try{const result=await request('PUT',contentEndpoint(studio.file),{data:studio.data,expectedMtime:studio.mtime,reload:!clientJson});AdminCore.requestBroker.invalidate(contentEndpoint(studio.file));studio.mtime=result.mtime;studio.pristine=clone(studio.data);studio.undo=[];studio.redo=[];clearDraft();await refreshProfiles();updateChrome();if(studio.domain.id==='gumps')renderEditor();AdminCore.toast(clientJson?`Local layouts published. ${result.dist?.updated?'Bundled build updated.':'Publish or rebuild your deployed client as needed.'} Reload the catalogue in game.`:`Published ${studio.file} · saved in ${result.profile?.profile?.label??'active profile'}.`,'success')}catch(error){if(error.status===409||error.payload?.conflict)showDialog('Edit conflict',`<p>The file changed on disk after it was opened. Export this draft or reload before publishing.</p><pre>${AdminCore.escapeHtml(JSON.stringify(error.payload,null,2))}</pre>`);else AdminCore.toast(error.message,'error')}}
+async function renderProfileChanges(root){
+  const host=root.querySelector('.profile-changes');
+  try{
+    const {files}=await request('GET','/api/studio/changes?at='+Date.now());
+    if(!host.isConnected)return;
+    const heading=document.createElement('h4');
+    heading.textContent=files.length?'Published local changes · '+files.length+(files.length===1?' file':' files'):'No published local changes';
+    host.replaceChildren(heading);
+    const list=document.createElement('ul');
+    for(const entry of files){
+      const row=document.createElement('li'),link=document.createElement('a');
+      const domain=studio.catalog.domains.find(d=>d.files.includes(entry.path));
+      link.href=domain?'/studio?'+new URLSearchParams({domain:domain.id,file:entry.path}):'/data-editor?'+new URLSearchParams({path:entry.path});
+      link.textContent=entry.path;link.target='_blank';link.rel='noopener';
+      link.title='Open this file in a new tab';
+      row.append(link);
+      for(const [type,count] of [['override',entry.overrides],['custom',entry.custom],['removed',entry.removed]]){
+        if(!count)continue;
+        const badge=ContentLayers.badge(type);badge.textContent+=' '+count;row.append(badge);
+      }
+      list.append(row);
+    }
+    host.append(list);
+  }catch(e){if(host.isConnected)host.textContent='Cannot load published changes. '+e.message}
+}
+function showProfiles(){document.querySelectorAll('.modal-bg').forEach(node=>node.remove());const profiles=studio.profiles?.profiles??[],activeId=studio.profiles?.activeProfileId;const cards=profiles.map(profile=>`<article class="profile-card ${profile.id===activeId?'active':''}"><div><h4>${profile.locked?'◆ ':''}${AdminCore.escapeHtml(profile.label)} ${profile.id===activeId?'<span class="success">· active</span>':''}</h4><p>${profile.locked?'Immutable baseline':'Editable profile'} · revision ${profile.revision} · ${profile.fileCount} files · ${profile.changedFiles} changed from defaults</p><p>Updated ${AdminCore.escapeHtml(profileDate(profile.updatedAt))}</p>${profile.history?.length?`<details class="profile-history"><summary>Recent history (${profile.history.length})</summary>${profile.history.slice(0,8).map(entry=>`<small>r${entry.revision} · ${AdminCore.escapeHtml(profileDate(entry.at))} · ${AdminCore.escapeHtml(entry.file??entry.message??'checkpoint')}</small>`).join('')}</details>`:''}</div><div class="actions"><button data-profile-restore="${AdminCore.escapeHtml(profile.id)}">${profile.id===activeId?'Reapply':'Restore'}</button><button data-profile-export="${AdminCore.escapeHtml(profile.id)}">Export</button>${!profile.locked&&profile.id!==activeId?`<button class="danger" data-profile-delete="${AdminCore.escapeHtml(profile.id)}">Delete</button>`:''}</div></article>`).join('');const root=showDialog('Content profiles',`<div class="profile-legend"><b>Factory defaults are read-only.</b> Publishing while they are active automatically forks a working profile. Restoring never destroys the profile you are leaving.</div><section class="profile-changes" aria-live="polite">Checking local changes…</section><div class="profile-grid">${cards||'<div class="admin-state">No profiles.</div>'}</div>`,`<button class="primary" data-new-profile>＋ New profile</button>`);renderProfileChanges(root);
+  if(!studio.me?.scopes?.edit)for(const button of root.querySelectorAll('[data-new-profile],[data-profile-restore],[data-profile-delete]'))button.disabled=true;
+  root.querySelector('[data-new-profile]').onclick=()=>{root.remove();showNewProfile()};for(const button of root.querySelectorAll('[data-profile-restore]'))button.onclick=()=>restoreProfile(button.dataset.profileRestore,profiles.find(p=>p.id===button.dataset.profileRestore)?.label);for(const button of root.querySelectorAll('[data-profile-export]'))button.onclick=()=>exportProfile(button.dataset.profileExport,profiles.find(p=>p.id===button.dataset.profileExport)?.label);for(const button of root.querySelectorAll('[data-profile-delete]'))button.onclick=()=>deleteProfile(button.dataset.profileDelete,profiles.find(p=>p.id===button.dataset.profileDelete)?.label)}
+function validateData(){const errors=[];const ids=new Map();studio.records.forEach((record,index)=>{const v=record.value;if(!v||typeof v!=='object')return;const label=recordLabel(record,index);if(studio.domain.id==='spells'){if(studio.file==='config/spells.json'&&String(v.id)!==String(record.key))errors.push(label+': ID must match key '+record.key+'. Duplicate the record to assign a different ID.');if(studio.file==='config/reagents.json'&&(!Number.isInteger(v.itemId)||v.itemId<1||v.itemId>65535))errors.push(label+': a valid item ID is required.')}if(!label.trim()&&studio.domain.id!=='world')errors.push(`Record ${index+1}: missing name/id.`);const id=v.definitionId??v.tagId??(studio.origins||studio.domain.id==='spells'||studio.file==='world/regional-npcs.json'?v.id:null);if(id!=null){if(ids.has(String(id)))errors.push(`Duplicate identity ${id}.`);ids.set(String(id),true)}for(const [key,value] of Object.entries(v))if(typeof value==='number'&&!Number.isFinite(value))errors.push(`${label}.${key}: non-finite number.`)});return errors}
+function setBusy(value){
+  studio.busy=value;
+  document.querySelector('.studio-shell').inert=value;
+  document.querySelector('.studio-top').inert=value;
+  updateChrome();
+}
+async function publish(recover=false){
+  const recovery=recover===true&&!!studio.layerError&&!!studio.me?.scopes?.edit;
+  if($('editor').contains(document.activeElement))document.activeElement.blur();
+  if(studio.busy||!recovery&&(!writable()||!isDirty()))return;
+  const invalid=$('editor').querySelector('[aria-invalid="true"]');
+  if(invalid){invalid.focus();AdminCore.toast('Correct invalid fields first.','error');return}
+  const errors=validateData();
+  if(errors.length){showDialog('Validation failed',`<div class="diff">${errors.slice(0,100).map(AdminCore.escapeHtml).join('\n')}</div>`);return}
+  setBusy(true);
+  try{
+    const validation=recovery?{ok:true}:await request('POST','/api/studio/validate',{domain:studio.domain.id,file:studio.file,data:studio.data});
+    if(!validation.ok){
+      showDialog('Validation failed',`<div class="diff">${validation.errors.slice(0,100).map(error=>`<div class="del">${AdminCore.escapeHtml(error)}</div>`).join('')}</div>`);
+      return;
+    }
+    const warning=validation.warnings?.length?'\n\n'+validation.warnings.slice(0,12).join('\n'):'';
+    const clientJson=studio.file==='@client/client-gumps.json';
+    const target=studio.layers.enabled?'the local layers for '+studio.file:studio.file;
+    const message=`Publish the draft to ${target} and checkpoint the active profile?${clientJson?' This also updates the bundled client layout catalogue.':' Scripts will reload.'}${ContentLayers.warning(studio.file)}${warning}`;
+    const decision=recovery?{title:'Reset conflicting changes?',message:`Remove every local override, hidden entry and addition for ${studio.file}? This will publish the installed file. Other catalogues will keep their changes.`,phrase:'RESET',actionLabel:'Reset file'}:
+      {title:'Publish content changes',message,phrase:'PUBLISH',actionLabel:'Publish'};
+    if(!await AdminCore.confirmDanger(decision))return;
+    const result=await request('PUT',contentEndpoint(studio.file),{
+      data:studio.data,expectedMtime:studio.mtime,expectedRevision:studio.revision,
+      rowKeys:recovery?undefined:studio.layers.rowKeys(studio.data),resetConflicts:recovery||undefined,reload:!clientJson
+    });
+    if(result.error)throw Object.assign(Error(result.error),{payload:result});
+    AdminCore.requestBroker.invalidate(contentEndpoint(studio.file));
+    if(recovery){studio.layerError=null;studio.readOnly=false}
+    studio.mtime=result.mtime;studio.revision=result.revision;studio.origins=result.origins;
+    studio.pristine=clone(studio.data);studio.publishedJSON=JSON.stringify(studio.data);
+    studio.layers=new ContentLayers.Layers({...result,data:studio.pristine});
+    studio.dirty=false;studio.undo=[];studio.redo=[];studio.undoArmed=false;if(!recovery)clearDraft();
+    noticeLayers();filterRecords();
+    AdminCore.toast(clientJson?`Local layouts published. ${result.dist?.updated?'Bundled build updated.':'Publish or rebuild your deployed client as needed.'} Reload the catalogue in game.`:`Published ${studio.file} · saved in ${result.profile?.profile?.label??'active profile'}.`,'success');
+    try{await refreshProfiles()}catch{AdminCore.toast('Published. Refresh to see the updated profile.','warning')}
+  }catch(error){
+    if(error.conflict||error.payload?.conflict){
+      showDialog('Edit conflict','<p>This file changed after it was opened. Your draft is intact. Export it before reloading.</p>');
+    }else AdminCore.toast(error.message,'error');
+  }finally{setBusy(false);renderEditor()}
+}
 
-function scheduleDraft(){clearTimeout(studio.draftTimer);const file=studio.file;if(!isDirty()){clearDraft();return}studio.draftTimer=setTimeout(()=>{if(studio.file!==file)return;try{localStorage.setItem(`nodeuo.studio.draft:${file}`,JSON.stringify(studio.data))}catch{AdminCore.toast('Draft is too large for browser storage; export it before leaving.','warning')}},350)}
-function loadDraft(){try{const raw=localStorage.getItem(`nodeuo.studio.draft:${studio.file}`);return raw?JSON.parse(raw):null}catch{return null}}
+function scheduleDraft(){
+  studio.dirty=undefined;
+  if(studio.selected)delete studio.selected.search;
+  clearTimeout(studio.draftTimer);
+  const file=studio.file;
+  if(!isDirty()){clearDraft();return}
+  studio.draftTimer=setTimeout(()=>{
+    if(studio.file!==file)return;
+    try{
+      if(studio.large)throw Error('Large file');
+      localStorage.setItem(`nodeuo.studio.draft:${file}`,JSON.stringify({
+        format:'nodeuo.studio-draft',revision:studio.revision,mtime:studio.mtime,
+        data:studio.data,layers:studio.layers.snapshot()
+      }));
+    }catch{
+      if(!studio.draftWarned)AdminCore.toast('This draft cannot fit in browser storage. Export it before leaving.','warning');
+      studio.draftWarned=true;
+    }
+  },350);
+}
+function loadDraft(){
+  try{
+    const raw=localStorage.getItem(`nodeuo.studio.draft:${studio.file}`);
+    if(!raw)return;
+    const draft=JSON.parse(raw);
+    if(draft?.format==='nodeuo.studio-draft'&&(studio.revision?draft.revision===studio.revision:draft.mtime===studio.mtime))return draft;
+    // Do not put an earlier profile's draft on top of a newer revision.
+    if(confirm('This browser contains a draft from an older revision. Download a copy before opening the current version?')){
+      download('previous-draft.json',draft?.format==='nodeuo.studio-draft'?draft.data:draft);
+      clearDraft();
+    }
+  }catch{return null}
+}
 function clearDraft(){clearTimeout(studio.draftTimer);localStorage.removeItem(`nodeuo.studio.draft:${studio.file}`)}
 function download(name,data){const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)}
-function showIo(){const root=showDialog('Import / export',`<p>Export the complete canonical file or replace the current draft from validated JSON.</p>${studio.domain.id==='gumps'?'<p class="muted">Full catalogue imports replace base definitions as well as overrides. Use Load snapshot to preview a local window without changing the catalogue.</p>':''}<div class="row"><button data-export>Export JSON</button><button data-import>Import into draft</button></div>`);root.querySelector('[data-export]').onclick=()=>download(studio.file.split('/').at(-1),studio.data);root.querySelector('[data-import]').onclick=()=>$('import-file').click()}
+function showIo(){const root=showDialog('Import / export',`<p>Export the effective file, including local changes, or replace this draft from JSON.</p>${studio.domain.id==='gumps'?'<p class="muted">Importing a catalogue replaces this draft. Use Load snapshot to preview a local window without changing the catalogue.</p>':''}<div class="row"><button data-export>Export JSON</button><button data-import>Import into draft</button></div>`);root.querySelector('[data-export]').onclick=()=>download(studio.file.split('/').at(-1),studio.data);root.querySelector('[data-import]').disabled=!writable();root.querySelector('[data-import]').onclick=()=>{root.remove();$('import-file').click()}}
 function showBulk(){
-  if(!studio.me?.scopes?.edit)return;
+  if(!writable())return;
   if(studio.domain.id==='gumps'){
     const data=studio.data;
     return StudioGumps.bulkLayers({records:studio.filtered,showDialog,apply:edits=>{
@@ -401,11 +833,33 @@ function showBulk(){
       syncRecords(selectedId());renderEditor();scheduleDraft();
     }});
   }
-  const root=showDialog('Bulk edit filtered records',`<p>${studio.filtered.length} filtered records. Enter a JSON object; its top-level fields will be merged into every record after preview.</p><textarea data-patch style="min-height:150px">{\n  \"hue\": 0\n}</textarea><div class="admin-inline-error" data-patch-error></div>`,`<button class="primary" data-apply>Preview & apply</button>`);root.querySelector('[data-apply]').onclick=()=>{try{const patch=JSON.parse(root.querySelector('[data-patch]').value);if(!patch||Array.isArray(patch)||typeof patch!=='object')throw new Error('Patch must be an object.');const preview=studio.filtered.slice(0,8).map(record=>`${recordLabel(record,0)}: ${Object.keys(patch).join(', ')}`).join('\n');if(!confirm(`Apply to ${studio.filtered.length} records?\n\n${preview}`))return;armUndo();studio.filtered.forEach(record=>{if(record.value&&typeof record.value==='object')Object.assign(record.value,clone(patch))});root.remove();syncRecords(selectedId());renderRecords();renderEditor();scheduleDraft()}catch(e){root.querySelector('[data-patch-error]').textContent=e.message}}}
+  const root=showDialog('Bulk edit filtered records',`<p>${studio.filtered.length} filtered records. Enter a JSON object; its top-level fields will be merged into every record after preview.</p><textarea data-patch style="min-height:150px">{\n  \"hue\": 0\n}</textarea><div class="admin-inline-error" data-patch-error></div>`,`<button class="primary" data-apply>Preview & apply</button>`);root.querySelector('[data-apply]').onclick=()=>{try{const patch=JSON.parse(root.querySelector('[data-patch]').value);if(!patch||Array.isArray(patch)||typeof patch!=='object')throw new Error('Patch must be an object.');const preview=studio.filtered.slice(0,8).map(record=>`${recordLabel(record,0)}: ${Object.keys(patch).join(', ')}`).join('\n');if(!confirm(`Apply to ${studio.filtered.length} records?\n\n${preview}`))return;if(Object.hasOwn(patch,'__proto__'))throw Error('Invalid field.');snapshotUndo();studio.filtered.forEach(record=>{if(record.value&&typeof record.value==='object')Object.assign(record.value,clone(patch))});root.remove();syncRecords(selectedId());renderRecords();renderEditor();scheduleDraft()}catch(e){root.querySelector('[data-patch-error]').textContent=e.message}}}
 function updateUrl(){if(!studio.domain||!studio.file)return;const params=new URLSearchParams({domain:studio.domain.id,file:studio.file});if(studio.selected)params.set('record',pathKey(studio.selected.path));history.replaceState(null,'',`/studio?${params}`)}
 
-$('source').onchange=()=>openFile($('source').value);$('filter').oninput=()=>{studio.visible=120;filterRecords();AdminCore.setPreference(`studio.filter:${studio.domain?.id}`,$('filter').value)};$('new-record').onclick=newRecord;$('bulk').onclick=showBulk;$('io').onclick=showIo;$('profiles').onclick=showProfiles;$('diff').onclick=showDiff;$('save').onclick=publish;$('undo').onclick=undo;$('redo').onclick=redo;$('import-file').onchange=async event=>{const file=event.target.files[0];if(!file)return;try{const value=JSON.parse(await file.text());studio.undo.push(clone(studio.data));studio.data=value;syncRecords();renderRecords();renderEditor();scheduleDraft();AdminCore.toast('Imported into draft; review diff before publishing.','success')}catch(e){AdminCore.toast(`Import failed: ${e.message}`,'error')}finally{event.target.value=''}};
-document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();publish()}if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'){event.preventDefault();event.shiftKey?redo():undo()}});
+$('source').onchange=()=>openFile($('source').value);
+$('layer-filter').onchange=filterRecords;
+$('review-file').onclick=()=>reviewChanges();
+$('filter').oninput=()=>{
+  clearTimeout(studio.searchTimer);
+  studio.searchTimer=setTimeout(filterRecords,studio.large?150:25);
+  AdminCore.setPreference(`studio.filter:${studio.domain?.id}`,$('filter').value)};$('new-record').onclick=newRecord;$('bulk').onclick=showBulk;$('io').onclick=showIo;$('profiles').onclick=showProfiles;$('diff').onclick=showDiff;$('save').onclick=publish;$('undo').onclick=undo;$('redo').onclick=redo;$('import-file').onchange=async event=>{
+  const file=event.target.files[0],source=studio.data;
+  if(!file||!writable())return;
+  try{
+    const value=JSON.parse(await file.text());
+    if(!writable()||studio.data!==source)return;
+    if(!value||typeof value!=='object'||Array.isArray(value)!==Array.isArray(studio.data))throw Error('The imported JSON must have the same root type.');
+    snapshotUndo();studio.data=value;studio.layers.resume({imported:true});
+    $('layer-filter').value='';noticeLayers();syncRecords();renderEditor();scheduleDraft();
+    AdminCore.toast('Imported into draft. Review the diff before publishing.','success');
+  }catch(e){AdminCore.toast(`Import failed: ${e.message}`,'error')}finally{event.target.value=''}
+};
+document.addEventListener('keydown',event=>{
+  if(document.querySelector('dialog[open],.modal-bg')){
+    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s')event.preventDefault();
+    return;
+  }
+  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();publish()}if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'){event.preventDefault();event.shiftKey?redo():undo()}});
 window.addEventListener('beforeunload',event=>{if(isDirty()){event.preventDefault();event.returnValue=''}});
 boot().catch(error=>{console.error(error);AdminCore.renderState($('editor'),'error',{message:error.message,retry:boot})});
 </script>

@@ -5,7 +5,7 @@
 // the two worlds: exact ServUO class aliases, missing mastery spell wrappers,
 // gargoyle flight, ArcaneFiend summon data, and a small script-facing API.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -20,7 +20,7 @@ const FLY_BIT = 0x10;
 
 function loadParityRows() {
   try {
-    const rows = JSON.parse(fs.readFileSync(PARITY_PATH, 'utf8'));
+    const rows = readContentJSON(PARITY_PATH);
     return Array.isArray(rows) ? rows : [];
   } catch {
     return [];

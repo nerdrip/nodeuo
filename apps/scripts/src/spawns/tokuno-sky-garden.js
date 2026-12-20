@@ -12,7 +12,7 @@
 
 // Sky Garden center + bonsai species + economy ratios —
 // `data/world/spawns/tokuno-sky-garden.json`.
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 import { createItem, destroyItemBySerial } from '../_items.js';
@@ -30,7 +30,7 @@ let __CFG = {
   center: { x: 800, y: 1213, z: 25, map: 4 },
   harvestIntervalMs: 86_400_000, turnInRatio: 5, bonsaiSpecies: [],
 };
-try { __CFG = { ...__CFG, ...JSON.parse(fs.readFileSync(__DATA, 'utf8')) }; }
+try { __CFG = { ...__CFG, ...readContentJSON(__DATA) }; }
 catch (e) { console.warn('[sky-garden] load failed:', e.message); }
 
 const SKY_GARDEN_CENTER   = __CFG.center;

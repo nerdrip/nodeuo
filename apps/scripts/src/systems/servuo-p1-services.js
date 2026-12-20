@@ -2,6 +2,7 @@
 // daily rares, Sphynx fortune, Test Center helpers, and service items.
 
 import { createItem, destroyItemBySerial } from '../_items.js';
+import { getDefaultTemplate } from '../_item-types.js';
 import { allItems, allMobiles, sendToClientsNear } from '../_spatial.js';
 
 export const SERVUO_P1_SERVICE_CLASSES = Object.freeze([
@@ -191,7 +192,7 @@ function rand(min, max) {
 function upsertTemplate(disposers, api, tmpl) {
   const templates = api.templates;
   if (!templates?.registerTemplate) return;
-  const prev = templates.getTemplate?.(tmpl.name) ?? templates.get?.(tmpl.name);
+  const prev = getDefaultTemplate(templates, tmpl.name);
   templates.registerTemplate({
     ...tmpl,
     servuoClass: tmpl.servuoClasses?.[0] ?? tmpl.servuoClass,

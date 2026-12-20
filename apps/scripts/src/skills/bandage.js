@@ -9,7 +9,7 @@
 // double-use while the timer is ticking. A per-mobile "busy" flag blocks
 // starting a second bandage mid-apply.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill as skillOf, equippedStat } from '../_rules.js';
 import { childrenOf, equipped, packItems } from '../_inventory.js';
 import { mobileBySerial } from '../_entities.js';
 import { destroyItemBySerial } from '../_items.js';
@@ -27,7 +27,7 @@ const ENHANCED_BANDAGE_BONUS = 10;
 // Was: flat 5s for every case → 100-Dex healer takes 5s instead of 2s
 // helping a friend; 30-Dex healer takes 5s instead of 10s self-healing.
 function bandageDelayMs(caster, patient) {
-  const dex = (caster?.dex ?? 50) | 0;
+  const dex = equippedStat(caster, 'dex', 50) | 0;
   if (!patient || patient === caster || patient.serial === caster?.serial) {
     return Math.max(4, Math.min(8, Math.ceil(11 - dex / 20))) * 1000;
   }
@@ -39,11 +39,6 @@ export default function register(api) {
   if (!api.protocol || !api.targeting || !api.templates) {
     api.log('commands/bandage: protocol/targeting/templates missing; skipping');
     return () => {};
-  }
-
-  function skillOf(mob, id) {
-    if (!mob?.skills) return 0;
-    return normalizeSkillValue(mob.skills[id] ?? mob.skills[String(id)] ?? 0);
   }
 
   function isBandage(item) {

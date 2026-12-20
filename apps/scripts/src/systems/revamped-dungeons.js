@@ -1,7 +1,7 @@
 // Revamped Dungeons loader — reads scripts/data/world/revamped-dungeons.json
 // and registers each dungeon via the server's revampedDungeons engine.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -15,7 +15,7 @@ export default function register(api) {
     return () => {};
   }
   let list = [];
-  try { list = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+  try { list = readContentJSON(DATA); }
   catch (e) { api.log?.(`revamped-dungeons: ${e.message}`); return () => {}; }
   const ids = [];
   for (const d of list) {

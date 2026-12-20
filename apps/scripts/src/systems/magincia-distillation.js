@@ -1,7 +1,7 @@
 // Magincia distillation loader — pushes the recipe table from
 // scripts/data/config/magincia-recipes.json into the server engine.
 
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 
@@ -15,7 +15,7 @@ export default function register(api) {
     return () => {};
   }
   let json = { recipes: {} };
-  try { json = JSON.parse(fs.readFileSync(DATA, 'utf8')); }
+  try { json = readContentJSON(DATA); }
   catch (e) { api.log?.(`magincia-distillation: ${e.message}`); return () => {}; }
   // JSON keys come back as strings; engine expects numeric keys.
   const numeric = {};

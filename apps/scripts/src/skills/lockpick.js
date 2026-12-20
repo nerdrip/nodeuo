@@ -7,7 +7,7 @@
 // Difficulty: `lockDifficulty` (default 50). For MVP we let `[gm lock`
 // or treasure-map spawn handlers tag chests with these fields.
 
-import { normalizeSkillValue } from '../_rules.js';
+import { effectiveSkill } from '../_rules.js';
 import { findInPack } from '../_inventory.js';
 import { destroyItemBySerial } from '../_items.js';
 import { itemBySerial } from '../_entities.js';
@@ -53,9 +53,7 @@ export default function register(api) {
           ctx.state.sendSystemMessage('You need a lockpick.');
           return;
         }
-        const skill = normalizeSkillValue(
-          mob.skills?.[SKILL_LOCKPICKING] ?? mob.skills?.[String(SKILL_LOCKPICKING)] ?? 0,
-        );
+        const skill = effectiveSkill(mob, SKILL_LOCKPICKING);
         // Treasure-chest tier → difficulty table. ServUO TreasureMap
         // chests scale 36 → 95 across levels 1..7. Other locked items
         // use their `lockDifficulty` or default 50.

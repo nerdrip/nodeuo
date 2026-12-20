@@ -11,7 +11,7 @@
 // shard ships one at the Britain Brittany Inn coordinate.
 
 // Tale pool + cadence — `data/world/spawns/storyteller-tales.json`.
-import fs from 'node:fs';
+import { readContentJSON } from '../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
 import { allMobiles } from '../_spatial.js';
@@ -25,7 +25,7 @@ const __HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const __DATA = path.resolve(__HERE, '../data/world/spawns/storyteller-tales.json');
 
 let __CFG = { stories: [], lineDelayMs: 30_000 };
-try { __CFG = { ...__CFG, ...JSON.parse(fs.readFileSync(__DATA, 'utf8')) }; }
+try { __CFG = { ...__CFG, ...readContentJSON(__DATA) }; }
 catch (e) { console.warn('[storyteller] tales load failed:', e.message); }
 
 const STORIES = __CFG.stories;

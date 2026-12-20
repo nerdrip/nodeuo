@@ -3,7 +3,7 @@
 // canonical formulas so production shards can tune them by editing this
 // file rather than recompiling the engine.
 
-import { effectiveSkill, racialManaRegenMul } from '../_rules.js';
+import { effectiveSkill, equippedStat, racialManaRegenMul } from '../_rules.js';
 
 const SKILL_MEDITATION = 47;
 const SKILL_FOCUS      = 51;
@@ -43,14 +43,15 @@ function stamPerSecond(mob) {
   const attrs = readAttributes(mob) ?? {};
   const stonePenalty = mob._stoneForm ? 10 : 0;
   const resilience = (mob._resilienceUntil ?? 0) > Date.now() ? 5 : 0;
-  return Math.max(0, (mob.dex ?? 50) / 50 + (attrs.regenStam | 0) + resilience - stonePenalty);
+  const dex = equippedStat(mob, 'dex', 50);
+  return Math.max(0, dex / 50 + (attrs.regenStam | 0) + resilience - stonePenalty);
 }
 
 function manaPerSecond(mob) {
   if ((mob.hp ?? 0) <= 0 || mob.ghost) return 0;
   const max = mob.manaMax ?? mob.int ?? 50;
   if ((mob.mana ?? 0) >= max) return 0;
-  const base = (mob.int ?? 50) / 50;
+  const base = equippedStat(mob, 'int', 50) / 50;
   const med = effectiveSkill(mob, SKILL_MEDITATION) / 100;
   const focus = effectiveSkill(mob, SKILL_FOCUS) / 200;
   const attrs = readAttributes(mob) ?? {};

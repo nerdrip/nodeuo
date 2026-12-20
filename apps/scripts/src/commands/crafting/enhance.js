@@ -16,7 +16,7 @@
 // material has a `skillReq` (minimum craft skill) + `breakChance`
 // (failure penalty even at cap).
 
-import { normalizeSkillValue } from '../../_rules.js';
+import { effectiveSkill as skillOf } from '../../_rules.js';
 import { findInPack, isPackedOrWorn } from '../../_inventory.js';
 import { destroyItemBySerial } from '../../_items.js';
 import { allItems } from '../../_spatial.js';
@@ -49,11 +49,6 @@ const MATERIALS = {
   'heartwood-board':    { material: 'heartwood',    skill: SKILL_CARPENTRY,   skillReq: 100, hueShift: 0x4A9 },
   'bloodwood-board':    { material: 'bloodwood',    skill: SKILL_CARPENTRY,   skillReq: 100, hueShift: 0x4AA },
 };
-
-function skillOf(mob, id) {
-  const raw = mob?.skills?.[id] ?? mob?.skills?.[String(id)] ?? 0;
-  return normalizeSkillValue(raw);
-}
 
 export default function register(api) {
   if (!api.commands || !api.world) return () => {};

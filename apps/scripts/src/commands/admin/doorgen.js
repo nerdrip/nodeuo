@@ -1,7 +1,8 @@
 // The generator owns each threshold once. commands/housing/door.js handles
 // interactions and keeps the closed position even when a leaf swings out.
 
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { worldCatalog } from '../../_world-catalog.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { allItems, onlineMobiles } from '../../_spatial.js';
@@ -21,11 +22,11 @@ function looksLikeDoor(type) {
   return typeof type === 'string' && DOOR_RX.test(type) && !TRANSPORT_GATE_RX.test(type);
 }
 
-function loadDoorEntries() {
+export function loadDoorEntries() {
   const entries = [], transportEntries = [];
   if (!existsSync(DECO_PATH)) return { entries, transportEntries };
   try {
-    const all = JSON.parse(readFileSync(DECO_PATH, 'utf8'));
+    const all = worldCatalog(DECO_PATH);
     for (const e of all) {
       if (looksLikeDoor(e.type)) entries.push(e);
       else if (typeof e.type === 'string' && TRANSPORT_GATE_RX.test(e.type)) transportEntries.push(e);

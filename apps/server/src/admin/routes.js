@@ -51,13 +51,19 @@ import { registerVerificationRoutes } from './verification-routes.js';
 import { registerLabRoutes } from './gm-land-routes.js';
 import { registerPlatformRoutes } from './platform-routes.js';
 import { registerGameSystemRoutes } from './game-system-routes.js';
+import { validateCatalogue } from './catalogue-editor.js';
+import { readContentJSON } from '../../../scripts/src/_content-layers.js';
+import { addDefinitionSources, createDefinitionStore } from './definition-store.js';
+import { registerNpcStudio, mobileBooks } from './npc-studio-routes.js';
+import { registerItemStudio, itemBook } from './item-studio-routes.js';
+import { hasOriginals } from './originals-availability.js';
 import { createStudioAssetCatalog } from './studio-asset-catalog.js';
 import { ContentProfileStore } from './content-profile-store.js';
 import { CLIENT_GUMPS_KEY, publishClientGumps, syncClientGumpBuild, validateClientGumps } from './client-gump-catalog.js';
 import { resolveAdminCharacters } from './admin-characters.js';
 import { notifyNodeUOAssetChanged } from '../net/handlers/nodeuo-modern.js';
 import {
-  flattenScriptTree, getLogTail, parseSerial, safeJoin, validateServerGumpFile, validateStudioDraft, walkScriptTree,
+  flattenScriptTree, getLogTail, parseSerial, safeJoin, validateStudioDraft, walkScriptTree,
 } from './route-helpers.js';
 export { pushLogLine } from './route-helpers.js';
 
@@ -110,7 +116,7 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
   const testJobs = new Map();
   const adminClientMetrics = new Map();
   let testJobSequence = 0;
-  const clientAssetsDir = path.join(process.env.UO_LAB_CHILD === '1' ? sourceRepoRoot : repoRoot, 'apps/client/public/assets');
+  const clientAssetsDir = path.join(clientAppDir ?? path.join(process.env.UO_LAB_CHILD === '1' ? sourceRepoRoot : repoRoot, 'apps/client'), 'public/assets');
   const studioAssets = createStudioAssetCatalog({ clientAssetsDir, scriptsDir });
 
   // ---- Unified content studio ------------------------------------------
@@ -132,7 +138,7 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
     { id:'quests', label:'Quests & dialogue', icon:'📜', files:['world/quest-chains.json','world/quests-extracted.json','world/quest-reward-items.json'], preview:'quest', tags:['graph','step','condition','dialog','reward'] },
     { id:'books', label:'Books, BOD & collections', icon:'📚', files:['world/books-extended.json','world/books.servuo.generated.json','world/anniversary-tiers.json'], preview:'book', tags:['book','bod','collection','achievement'] },
     { id:'environment', label:'Weather, seasons & events', icon:'🌦️', files:['world/seasonal-events.json','world/camps.json','world/revamped-dungeons.json'], preview:'environment', tags:['weather','season','day','night','calendar','scheduler'] },
-    { id:'world', label:'Regions, spawners & world', icon:'🗺️', files:['world/xmlspawners.json'], preview:'world', tags:['region','geometry','guards','music','spawner','spawn area','mobile'] },
+    { id:'world', label:'Regions, spawners & world', icon:'🗺️', files:['world/xmlspawners.json','world/decorations.json','world/regional-npcs.json','world/decoratives.json','world/addons.json','world/spawns/champions.json','world/peerless-arenas.json'], preview:'world', tags:['region','geometry','guards','music','spawner','spawn area','mobile'] },
     { id:'multis', label:'Multis & buildings', icon:'🏛️', files:[], preview:'multi',
       workbench:'/assets-workbench?kind=multi&embedded=1',
       tags:['multi','house','boat','building','isometric','doors','windows','override','blueprint'] },
@@ -151,16 +157,25 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
     try { entries = fs.readdirSync(directory, { withFileTypes: true }); } catch { /* optional tree */ }
     for (const entry of entries) {
       const file = path.join(directory, entry.name);
-      if (entry.isDirectory()) pendingProfileDirs.push(file);
+      if (entry.isDirectory()) {
+        if (directory !== profileSourceRoot || entry.name !== 'local') pendingProfileDirs.push(file);
+      }
       else if (entry.isFile() && entry.name.endsWith('.json')) {
         studioProfileSources.push({ key: path.relative(profileSourceRoot, file).replaceAll('\\', '/'), file });
       }
     }
   }
   if (process.env.UO_LAB_CHILD !== '1') studioProfileSources.push({ key: CLIENT_GUMPS_KEY, file: clientGumpDefinitionsFile });
+  addDefinitionSources(studioProfileSources,profileSourceRoot);
   const contentProfiles = new ContentProfileStore({
     rootDir: path.join(saveDir, 'content-studio-profiles'),
     sources: studioProfileSources,
+    definitionIds:kind=>new Set(catalogues(kind)[kind].defaults.keys()),
+  });
+
+  const catalogues = kind=>kind==='items' ? {items:itemBook(store)} : mobileBooks(store,sharedCtx);
+  const store = createDefinitionStore({
+    root:profileSourceRoot, profiles:contentProfiles, scriptRuntime, studioAssets, catalogues,
   });
 
   const scriptingDocPages = [
@@ -210,7 +225,7 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
         }
       });
       const readArrayLength = (full) => {
-        try { const value = JSON.parse(fs.readFileSync(full, 'utf8')); return Array.isArray(value) ? value.length : 0; }
+        try { const value = readContentJSON(full); return Array.isArray(value) ? value.length : 0; }
         catch { return 0; }
       };
       const clientGumps = readArrayLength(clientGumpDefinitionsFile);
@@ -240,18 +255,25 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
           : fs.existsSync(path.join(scriptsDir, 'data', rel))),
       })),
       capabilities: {
+        originals:hasOriginals(path.dirname(clientAssetsDir)),
         drafts: true, optimisticConcurrency: true, diffPreview: true,
         undoRedo: true, importExport: true, bulkEdit: true, profiles: true, liveReload: !!scriptRuntime,
       },
     }),
   });
   routes.push({
+    method:'GET', path:'/api/studio/changes',
+    run: () => store.changeSummary(),
+  });
+  const profileMutation = run => request => store.publishing ?
+    {error:'A publication is already in progress. Try again after activation.',conflict:true} : run(request);
+  routes.push({
     method: 'GET', path: '/api/studio/profiles',
     run: () => contentProfiles.state(),
   });
   routes.push({
     method: 'POST', path: '/api/studio/profiles',
-    run: ({ session, body }) => contentProfiles.create(body?.label, { actor: session?.account }),
+    run: profileMutation(({ session, body }) => contentProfiles.create(body?.label, { actor: session?.account })),
   });
   routes.push({
     method: 'GET', path: '/api/studio/profiles/:id/export',
@@ -259,25 +281,11 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
   });
   routes.push({
     method: 'DELETE', path: '/api/studio/profiles/:id',
-    run: ({ session, params }) => contentProfiles.remove(params.id, { actor: session?.account }),
+    run: profileMutation(({ session, params }) => contentProfiles.remove(params.id, { actor: session?.account })),
   });
   routes.push({
     method: 'POST', path: '/api/studio/profiles/:id/restore',
-    run: async ({ session, params }) => {
-      const result = contentProfiles.restore(params.id, { actor: session?.account });
-      if (!result.ok) return result;
-      result.dist = syncClientGumpBuild(clientGumpDefinitionsFile);
-      studioAssets.invalidate();
-      if (!scriptRuntime?.load) return { ...result, clientRefreshRequired: true };
-      const started = Date.now();
-      try {
-        await scriptRuntime.load({ reason: `content-profile:${params.id}`, emitEvent: true });
-        return { ...result, reloaded: { ok: true, ms: Date.now() - started,
-          loaded: scriptRuntime.loaded?.length ?? 0 }, clientRefreshRequired: true };
-      } catch (error) {
-        return { ...result, reloaded: { ok: false, error: error.message }, clientRefreshRequired: true };
-      }
-    },
+    run: ({session,params}) => store.restoreProfile(params.id,session,()=>syncClientGumpBuild(clientGumpDefinitionsFile)),
   });
   routes.push({
     method: 'POST', path: '/api/studio/sandbox/spell',
@@ -427,8 +435,8 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
     method: 'POST', path: '/api/studio/validate',
     run: ({ body }) => {
       if (body?.file === CLIENT_GUMPS_KEY) return validateClientGumps(body.data);
-      const serverGumps = validateServerGumpFile(body?.file, body?.data);
-      if (serverGumps) return serverGumps;
+      const catalogue = validateCatalogue(body?.file,body?.data);
+      if (catalogue) return catalogue;
       return validateStudioDraft(String(body?.domain ?? ''), body?.data, {
         aiNames: new Set(sharedCtx?.ai?.behaviors?.keys?.() ?? []),
         itemScripts: new Set((sharedCtx?.systems?.itemScripts?.all?.() ?? []).map((script) => String(script.name))),
@@ -1149,6 +1157,30 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
     },
   });
 
+  // Read the active command instead of importing a second copy of the
+  // scripts. A hot reload may change the stage order and catalogue.
+  const setup = () => sharedCtx?.commands?.commands?.get('createworld')?.worldSetup?.();
+  // A file can change without altering the shipped WORLD_CONTENT_VERSION
+  // or the row counts. An open review belongs to one generation only.
+  const planRevision = () => [process.pid,store.generation,scriptRuntime?.profile?.lastLoadAt ?? 0].join('-');
+  const worldStatus = () => ({
+    populated: world?._createWorldDone === true,
+    appliedVersion: world?._createWorldVersion ?? 0,
+    items: world?.items?.size ?? 0,
+    mobiles: world?.mobiles?.size ?? 0,
+    groups: sharedCtx?.spawner?.groups?.size ?? 0,
+  });
+  let running = null;
+  routes.push({
+    method: 'GET', path: '/api/world/setup',
+    run: () => {
+      const status = {...worldStatus(),running,catalogue:setup() ?? null,revision:planRevision()};
+      try { status.localChanges = store.changeSummary().files; }
+      catch (error) { status.localError = error.message; }
+      return status;
+    },
+  });
+
   /**
    * Run a registered admin command (createworld / wipeworld /
    * recreateworld / etc) without an in-game character. Captures
@@ -1158,7 +1190,7 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
    */
   routes.push({
     method: 'POST', path: '/api/world/cmd',
-    run: ({ body, session }) => {
+    run: async ({ body, session }) => {
       const SAFE = new Set(['createworld', 'wipeworld', 'recreateworld', 'deleteworld', 'reload']);
       const command = String(body?.command ?? '');
       if (!SAFE.has(command)) return { error: `command not allowed via admin: '${command}'` };
@@ -1174,6 +1206,41 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
       }
       const commands = sharedCtx?.commands;
       if (!commands?.dispatch) return { error: 'commands registry missing' };
+      if (running) return { error: 'Another world command is still saving.', conflict: true };
+      if (Object.keys(body).some(k => !['command', 'confirm', 'selection'].includes(k))) {
+        return { error: 'Unexpected command fields. Use selection to specify facets and stages.' };
+      }
+      let worldPlan;
+      if (Object.hasOwn(body, 'selection')) {
+        if (command !== 'createworld') return { error: 'Only Create world accepts a selection.' };
+        const catalogue = setup();
+        const {version,stages,facets,repair,revision} = body.selection ?? {};
+        if (store.publishing || (revision!=null && revision!==planRevision())) {
+          return {error:'World content changed. Refresh and review the plan before applying.',conflict:true};
+        }
+        if (!catalogue || version !== catalogue.version) return { error: 'Refresh the world setup before running.', conflict: true };
+        const unique = (values, max) => Array.isArray(values) && values.length > 0
+          && values.length <= max && new Set(values).size === values.length;
+        const ids = catalogue.stages.map(stage => stage.id);
+        if (typeof repair !== 'boolean'
+            || !unique(facets, 6) || !facets.every(f => Number.isInteger(f) && f >= 0 && f <= 5)
+            || !unique(stages, ids.length) || !stages.every(id => ids.includes(id))) {
+          return { error: 'Choose valid facets, stages and a run mode.' };
+        }
+        if (repair !== (world?._createWorldDone === true)) {
+          return { error: 'The shard state changed. Refresh and review the plan.', conflict: true };
+        }
+        const selected = catalogue.stages.filter(s => stages.includes(s.id));
+        if (selected.some(s => s.counts && !s.counts.some(Boolean))) {
+          return { error: 'A selected stage has no source rows. Check the catalogue before running.' };
+        }
+        if (selected.every(s => s.counts && facets.every(f => !s.counts[f]))) {
+          return { error: 'No source rows on the selected facets.' };
+        }
+        // Only a complete pass without a facet filter opens the spawn gate.
+        const mask = ids.reduce((bits,id,i) => stages.includes(id) ? bits | (1 << i) : bits, 0);
+        worldPlan = { mask, facets: facets.length === 6 ? null : facets, repair };
+      }
       // Find the admin's character so the command sees a sensible
       // sender (some commands log to the player's chat). Falls back
       // to any online mob if the admin has none.
@@ -1182,8 +1249,10 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
                   ?? [...(world?.mobiles?.values?.() ?? [])].find((m) => m.client)
                   ?? null;
       const messages = [];
+      let report, save;
       const fakeState = {
         sendSystemMessage: (line) => messages.push(String(line)),
+        reportWorldCommand: (summary, pending) => { report = summary; save = pending; },
         ctx: sharedCtx,
         mobile: sender,
         // Admin REST sessions are always 'Admin' (admin-server.js gates
@@ -1193,15 +1262,26 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
         accountName: session?.account ?? 'admin',
       };
       const ctx = {
-        sender, state: fakeState, world, args: [],
+        sender, state: fakeState, world, args: [], worldPlan,
       };
       try {
+        running = command;
         const ok = commands.dispatch(command, ctx);
         if (!ok) return { error: `command not registered: '${command}'`, messages };
+        if (command === 'createworld' || command === 'recreateworld' || command === 'wipeworld') {
+          // The dispatcher returns true even for an access denial, a thrown
+          // exception or a second call on a populated shard.
+          if (!report) return { error: messages.at(-1) || 'The command did not confirm completion.', messages };
+          const persistence = await save;
+          const error = !persistence?.saved ? 'Changes ran but saving failed. Check the log and save manually.'
+            : report.failed ? 'Some stages failed. Review the results before continuing.' : null;
+          return { ok: !error, error, command, report, persistence, messages, status: worldStatus(),
+                   sender: sender ? '0x' + (sender.serial >>> 0).toString(16) : null };
+        }
         return { ok: true, command, messages, sender: sender ? '0x' + (sender.serial >>> 0).toString(16) : null };
       } catch (e) {
         return { error: e.message, messages };
-      }
+      } finally { running = null; }
     },
   });
 
@@ -1248,6 +1328,7 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
   //  trigger scripts:reload so the change goes live.
   // -------------------------------------------------------------------
   registerWorldEditRoutes(routes, {
+    store,
     scriptsDir, saveDir, scriptRuntime, world, mapProvider, sharedCtx, queryInt, registerUndoableMutation,
   });
 
@@ -1331,6 +1412,11 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
         } catch (error) {
           return { error: `validation failed: ${error.message}`, phase: 'validate' };
         }
+        // Validation yields to other saves. Recheck before taking the backup.
+        const current = fs.statSync(abs,{throwIfNoEntry:false});
+        if (current?.mtimeMs !== before?.mtimeMs || current?.size !== before?.size || current?.ino !== before?.ino) {
+          return { error:'script changed during validation',conflict:true };
+        }
         let backup = null;
         if (before) {
           const ts = new Date().toISOString().replace(/[:.]/g, '-');
@@ -1379,6 +1465,7 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
       const rel = query.get('path') ?? '';
       const abs = safeJoin(scriptsDir, rel);
       if (!abs) return { error: 'bad path' };
+      if (!/\.(?:js|mjs)$/i.test(rel)) return { error:'script path must end in .js or .mjs' };
       try {
         fs.unlinkSync(abs);
         return { ok: true, path: rel };
@@ -1496,9 +1583,9 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
 
   routes.push({
     method: 'PUT', path: '/api/studio/client-gump-definitions',
-    run: ({ session, body }) => publishClientGumps({
+    run: profileMutation(({ session, body }) => publishClientGumps({
       source: clientGumpDefinitionsFile, saveDir, profiles: contentProfiles, actor: session?.account, body,
-    }),
+    })),
   });
 
   routes.push({
@@ -1795,18 +1882,9 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
     },
   });
 
-  // ---- Data editor (read/write JSON config under apps/scripts/src/data) ----
-  // Every route below is gated by `safeJoinData()` which refuses paths
-  // escaping `apps/scripts/src/data/` via `..` or absolute resolution.
-  // Writes always drop a `<file>.bak.<ts>` next to the target before
-  // overwriting so the operator can roll back a bad edit. Reuses the
-  // `DATA_ROOT` const declared higher up by the legacy textarea-editor
-  // routes — duplicating it threw `SyntaxError: Identifier 'DATA_ROOT'
-  // already declared` on boot.
+  // Catalogue names always resolve to the effective view. The editor store
+  // owns validation, revision checks, profile checkpoints and activation.
   const DATA_ROOT = path.resolve(scriptsDir, 'data');
-  function safeJoinData(rel) {
-    return typeof rel === 'string' && /\.json$/i.test(rel) ? safeJoin(DATA_ROOT, rel) : null;
-  }
   function walkDataTree(dir, base = '') {
     let entries;
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
@@ -1815,6 +1893,7 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
     for (const e of entries) {
       const rel = base ? `${base}/${e.name}` : e.name;
       if (e.isDirectory()) {
+        if (!base && e.name === 'local') continue;
         out.push({ type: 'dir', name: e.name, path: rel, children: walkDataTree(path.join(dir, e.name), rel) });
       } else if (e.isFile() && /\.json$/i.test(e.name)) {
         let size = 0; let mtime = 0;
@@ -1831,118 +1910,27 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
     return out;
   }
 
-  // Note: there are pre-existing /api/data/{files,file} routes higher
-  // up that power the legacy textarea editor (flat file list + raw
-  // string content). The /api/data-tree/* family below is the parsed/
-  // structured variant for the new tree-view visual editor: it returns
-  // an actual nested directory tree plus a parsed JSON value (vs raw
-  // string) so the client doesn't have to re-parse on every open and
-  // PUTs come with a five-deep backup rotation.
   routes.push({
     method: 'GET', path: '/api/data-tree/files',
     run: () => ({ root: 'apps/scripts/src/data', tree: walkDataTree(DATA_ROOT) }),
   });
-
   routes.push({
     method: 'GET', path: '/api/data-tree/file',
     run: ({ query }) => {
-      const abs = safeJoinData(query?.get?.('path'));
-      if (!abs) return { error: 'invalid path (must be under apps/scripts/src/data/*.json)' };
-      try {
-        const text = fs.readFileSync(abs, 'utf8');
-        const data = JSON.parse(text);
-        const st = fs.statSync(abs);
-        return { path: query.get('path'), size: st.size, mtime: Math.trunc(st.mtimeMs), data };
-      } catch (e) {
-        return { error: `read failed: ${e.message}` };
-      }
+      try { return store.openFile(query.get('path'), query.get('base')==='1'); }
+      catch (e) { return {error:'Read failed: '+e.message}; }
     },
   });
-
   routes.push({
     method: 'PUT', path: '/api/data-tree/file',
-    run: async ({ session, query, body }) => {
-      const abs = safeJoinData(query?.get?.('path'));
-      if (!abs) return { error: 'invalid path (must be under apps/scripts/src/data/*.json)' };
-      if (body == null) return { error: 'missing JSON body' };
-      const data = body?.data;
-      if (data === undefined) return { error: 'body.data required (the JSON value to persist)' };
-      const validation = validateServerGumpFile(path.relative(DATA_ROOT, abs), data);
-      if (validation && !validation.ok) return { error: validation.errors[0], errors: validation.errors, phase: 'validate' };
-      try {
-        const before = fs.existsSync(abs) ? fs.statSync(abs) : null;
-        const expectedMtime = Number(body?.expectedMtime);
-        if (before && Number.isFinite(expectedMtime)
-            && Math.trunc(before.mtimeMs) !== Math.trunc(expectedMtime)) {
-          return {
-            error: 'file changed on disk since it was opened',
-            conflict: true,
-            expectedMtime: Math.trunc(expectedMtime),
-            actualMtime: Math.trunc(before.mtimeMs),
-          };
-        }
-        // Round-trip through JSON.stringify to guarantee deterministic
-        // output + reject NaN/Infinity/functions sneaking through the
-        // PUT (those would throw on next server boot).
-        const text = JSON.stringify(data, null, body?.pretty === false ? 0 : 2);
-        contentProfiles.ensureWritableProfile({ actor: session?.account });
-        // Backup before overwrite — keeps the last 5 versions so the
-        // operator can compare a regression without git history.
-        let backup = null;
-        if (before) {
-          try {
-            const ts = new Date().toISOString().replace(/[:.]/g, '-');
-            const bak = `${abs}.bak.${ts}`;
-            fs.copyFileSync(abs, bak);
-            backup = path.basename(bak);
-            // Prune older backups beyond 5 keepers.
-            const dir = path.dirname(abs);
-            const base = path.basename(abs);
-            const bakRe = new RegExp(`^${base.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}\\.bak\\.`);
-            const baks = fs.readdirSync(dir)
-              .filter((f) => bakRe.test(f))
-              .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
-              .sort((a, b) => b.t - a.t);
-            for (const b of baks.slice(5)) {
-              try { fs.unlinkSync(path.join(dir, b.f)); } catch { /* ignore */ }
-            }
-          } catch (e) {
-            return { error: `backup failed; original was not changed: ${e.message}` };
-          }
-        }
-        const tmp = `${abs}.tmp-${process.pid}-${Date.now()}`;
-        fs.writeFileSync(tmp, text, 'utf8');
-        try { fs.renameSync(tmp, abs); }
-        catch (e) {
-          try { fs.unlinkSync(tmp); } catch { /* ignore */ }
-          throw e;
-        }
-        const st = fs.statSync(abs);
-        const profile = contentProfiles.recordFile(query.get('path'), {
-          actor: session?.account, message: `Published ${query.get('path')}`,
-        });
-        let reloaded = null;
-        if (body?.reload && scriptRuntime?.load) {
-          const t0 = Date.now();
-          await scriptRuntime.load({ reason: `admin-data-tree:${query.get('path')}`, emitEvent: true });
-          reloaded = { ms: Date.now() - t0, loaded: scriptRuntime.loaded?.length ?? 0 };
-        }
-        return {
-          ok: true,
-          path: query.get('path'),
-          size: st.size,
-          mtime: Math.trunc(st.mtimeMs),
-          backup,
-          profile,
-          reloaded,
-          before: before ? { size: before.size, mtime: Math.trunc(before.mtimeMs) } : null,
-          after: { size: st.size, mtime: Math.trunc(st.mtimeMs) },
-        };
-      } catch (e) {
-        return { error: `write failed: ${e.message}` };
-      }
+    run: async ({session,query,body}) => {
+      if (body?.data===undefined) return {error:'body.data required'};
+      try { return await store.saveFile(query.get('path'),body.data,body,session); }
+      catch (e) { return {error:'Publish failed: '+e.message}; }
     },
   });
 
+  registerItemStudio(routes, { store, clientAssetsDir, studioAssets, world });
+  registerNpcStudio(routes, { store, clientAssetsDir, sharedCtx, scriptRuntime });
   return routes;
 }

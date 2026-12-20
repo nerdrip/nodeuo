@@ -12,7 +12,7 @@ import { readFlow } from '../../apps/server/src/admin/script-studio/flow.js';
 
 const saveDir=mkdtempSync(join(tmpdir(),'nodeuo-studio-test-'));
 const scriptsDir=join(saveDir,'src');
-const out=resolve('artifacts/dec14-base');
+const out=resolve(process.argv[2]??'artifacts/dec14-base');
 mkdirSync(out,{recursive:true});
 mkdirSync(join(scriptsDir,'commands'),{recursive:true});
 writeFileSync(join(saveDir,'package.json'),'{"type":"module"}');
@@ -44,7 +44,7 @@ await scriptRuntime.load();
 const server=startAdminServer({host:'127.0.0.1',port:0,saveDir,scriptsDir,accounts,scriptRuntime,sharedCtx:api});
 if(!server.listening)await new Promise(resolve=>server.once('listening',resolve));
 const base='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch();
+const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||(process.platform==='win32'?'msedge':undefined)});
 const page=await browser.newPage({viewport:{width:1480,height:940}});
 page.setDefaultTimeout(15000);
 const errors=[];

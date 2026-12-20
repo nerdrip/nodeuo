@@ -41,9 +41,10 @@ describe('admin HTTP session authorization', () => {
     ['POST', '/api/data/file'], ['POST', '/api/world/cmd'],
   ];
 
-  it('requires Admin for all code execution paths and account records', async () => {
+  it('requires Admin for code execution, account records, world setup and fitting room', async () => {
     const { base, cookie } = await authenticatedPanel('GM');
     for (const [method, route] of [...codeMutations, ['GET', '/api/accounts'], ['GET', '/api/accounts/release-auditor'],
+      ['GET', '/api/world/setup'], ['GET', '/dressing-room'], ['GET', '/api/dressing-room/preview'],
       ['GET', '/api/script-studio/search?q=test'], ['GET', '/api/script-studio/file?path=main.js'],
       ['GET', '/api/script-studio/history?path=main.js'], ['GET', '/api/script-studio/archives']]) {
       const result = await fetch(`${base}${route}`, { method,

@@ -1,5 +1,6 @@
 import { allMobiles } from '../_spatial.js';
 import { createMobile, destroyMobileBySerial } from '../_mobiles.js';
+import { applyNpcOutfit, broadcastNpc } from '../npcs/vendors/_spawn.js';
 // `[guards me` — summon a Town Guard to your position. ServUO
 // `GuardedRegion.CallGuards` mechanic: in a guarded town, a player
 // can yell "Guards!" (or type [guards) to flag any nearby criminal/
@@ -55,6 +56,10 @@ export default function register(api) {
           notoriety: 2,                          // guard-blue (CUO Innocent)
           invulnerable: true,
         });
+        if (guard) {
+          applyNpcOutfit(api, guard, 'warrior', { cosmetic: true });
+          broadcastNpc(api, guard);
+        }
       }
       if (!guard) {
         ctx.state.sendSystemMessage('No guard could respond.');

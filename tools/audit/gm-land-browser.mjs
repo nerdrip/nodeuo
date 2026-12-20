@@ -12,7 +12,7 @@ import { AIBehaviorGraphRegistry } from '../../apps/server/src/world/ai-graphs.j
 import { createLivingWorld } from '../../apps/server/src/systems/living-world.js';
 import { NodeUOSettingsStore } from '../../apps/server/src/systems/nodeuo-settings.js';
 const saveDir = await mkdtemp(path.join(tmpdir(), 'nodeuo-lab-admin-'));
-const out = path.resolve('artifacts/gm-land');
+const out = path.resolve(process.argv[2] ?? 'artifacts/gm-land');
 await mkdir(out, { recursive: true });
 const scriptsDir = path.resolve('apps/scripts/src'),
   password = randomBytes(14).toString('hex');
@@ -68,7 +68,7 @@ await once(server, 'listening');
 const base = 'http://127.0.0.1:' + server.address().port;
 let browser, page;
 try {
-  browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'msedge' });
+  browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined) });
   page = await browser.newPage({ viewport: { width: 1440, height: 975 } });
   const errors = [];
   page.on('pageerror', (e) => {
@@ -110,6 +110,7 @@ try {
   await page.evaluate(() => window.scrollTo(0, 0));
   await op('start');
   await page.waitForSelector('[data-op=credentials]', { timeout: 100000 });
+  assert.equal(sharedCtx.gmLand.info.failed, 0, JSON.stringify(sharedCtx.gmLand.info.scriptErrors));
   const child = 'http://127.0.0.1:' + sharedCtx.gmLand.ports.admin;
   const openLab = async (from) => {
     const opened = from.context().waitForEvent('page', { timeout: 10000 });
