@@ -10,22 +10,29 @@
 html.embedded body{grid-template:50px minmax(0,1fr)/350px minmax(420px,1fr)}
 html.embedded header{grid-column:1/-1}
 html.embedded .side{display:none}
+.file-sample{display:flex;flex-wrap:wrap;align-items:center;gap:12px;background:#0b1117;padding:15px;border-radius:8px}.file-sample figure{margin:0 12px}.file-sample img{display:block;max-height:160px;max-width:100%;margin:12px auto}.file-sample .animation-link{display:block;margin:10px 0 16px;font-weight:600}
 dialog.modal::backdrop{background:#020407d9;backdrop-filter:blur(4px)}
 #asset-auth{width:min(380px,94vw)}
 #asset-auth input{display:block;width:100%;margin:8px 0}
 </style>
 <style>
-.source-flow{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;margin:12px 0}.source-node{padding:11px;border:1px solid #2c3743;border-radius:9px;background:#0b1117}.source-node.active{border-color:#4e8b62;background:#102019}.source-node b,.source-node small{display:block}.source-node small{color:var(--muted);margin-top:3px}.source-arrow{color:var(--accent);font-size:20px}.preview-grid{display:grid;grid-template-columns:repeat(2,minmax(220px,1fr));gap:10px;margin-bottom:14px}.preview-grid figure{margin:0}.preview-grid figcaption{padding:6px 8px;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.06em}.preview-grid .preview{margin:0;height:280px}.visual-editor{padding:13px;border:1px solid #293541;border-radius:9px;background:#0c1218;margin:12px 0}.visual-editor h3{margin:0 0 9px;color:var(--accent)}.field-grid{display:grid;grid-template-columns:repeat(3,minmax(130px,1fr));gap:8px;border:0;padding:0;margin:0}.field-grid label{display:grid;gap:4px;color:var(--muted);font-size:11px}.field-grid label.wide{grid-column:1/-1}.field-grid input,.field-grid select,.field-grid textarea{width:100%}.field-grid textarea{min-height:76px}.multi-preview{position:relative;height:420px;overflow:auto;border:1px solid #293541;border-radius:8px;background:radial-gradient(circle at center,#1b252e,#090d12 68%)}.multi-world{position:relative;min-width:100%;min-height:100%}.multi-tile{position:absolute;width:auto;max-width:96px;max-height:120px;object-fit:contain;image-rendering:pixelated;transform:translate(-50%,-100%);filter:drop-shadow(0 3px 2px #0008)}.animation-preview{display:grid;grid-template-columns:minmax(260px,1fr) 240px;gap:12px}.animation-stage{min-height:360px;display:grid;place-items:center;border:1px solid #293541;border-radius:8px;background:radial-gradient(circle,#26313b,#080c10 70%)}.animation-stage img{max-width:90%;max-height:340px;image-rendering:pixelated;filter:drop-shadow(0 8px 8px #000)}.animation-controls{display:grid;align-content:start;gap:8px}.animation-controls label{display:grid;gap:4px;color:var(--muted)}.coverage{display:flex;gap:4px;flex-wrap:wrap}.coverage button.active{border-color:var(--accent);color:var(--accent)}.upload-preview{min-height:180px;display:grid;place-items:center;border:1px dashed #40505e;border-radius:8px;background:#080d12}.upload-preview canvas{max-width:100%;max-height:260px;image-rendering:pixelated}.layer-banner{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #4e8b62;border-radius:9px;background:#102019;margin:10px 0}.layer-banner strong{color:#bff1cd}.raw-details{margin-top:12px}.raw-details textarea{min-height:180px}@media(max-width:900px){.preview-grid,.animation-preview,.source-flow{grid-template-columns:1fr}.source-arrow{transform:rotate(90deg);justify-self:center}.field-grid{grid-template-columns:1fr 1fr}}@media(max-width:620px){.field-grid{grid-template-columns:1fr}}
+.source-flow{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;margin:12px 0}.source-node{padding:11px;border:1px solid #2c3743;border-radius:9px;background:#0b1117}.source-node.active{border-color:#4e8b62;background:#102019}.source-node b,.source-node small{display:block}.source-node small{color:var(--muted);margin-top:3px}.source-arrow{color:var(--accent);font-size:20px}.preview-grid{display:grid;grid-template-columns:repeat(2,minmax(220px,1fr));gap:10px;margin-bottom:14px}.preview-grid figure{margin:0}.preview-grid figcaption{padding:6px 8px;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.06em}.preview-grid .preview{margin:0;height:280px}.visual-editor{padding:13px;border:1px solid #293541;border-radius:9px;background:#0c1218;margin:12px 0}.visual-editor h3{margin:0 0 9px;color:var(--accent)}.field-grid{display:grid;grid-template-columns:repeat(3,minmax(130px,1fr));gap:8px;border:0;padding:0;margin:0}.field-grid label{display:grid;gap:4px;color:var(--muted);font-size:11px}.field-grid label.wide{grid-column:1/-1}.field-grid input,.field-grid select,.field-grid textarea{width:100%}.field-grid textarea{min-height:76px}.multi-preview{display:grid;grid-template-rows:minmax(0,1fr) auto;height:clamp(380px,60vh,710px);overflow:hidden;border:1px solid #293541;border-radius:8px;background:radial-gradient(circle at center,#1b252e,#090d12 68%)}
+.multi-stage{display:flex;overflow:auto;padding:12px}
+.multi-world{display:block;flex:none;margin:auto;max-width:100%;max-height:100%;object-fit:contain}
+.actual-size .multi-world{max-width:none;max-height:none;image-rendering:pixelated}
+.multi-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px}
+.multi-tools .badge{white-space:normal}.animation-preview{display:grid;grid-template-columns:minmax(260px,1fr) 240px;gap:12px}.animation-stage{min-height:360px;display:grid;place-items:center;border:1px solid #293541;border-radius:8px;background:radial-gradient(circle,#26313b,#080c10 70%)}.animation-stage img{max-width:90%;max-height:340px;image-rendering:pixelated;filter:drop-shadow(0 8px 8px #000)}.animation-controls{display:grid;align-content:start;gap:8px}.animation-controls label{display:grid;gap:4px;color:var(--muted)}.coverage{display:flex;gap:4px;flex-wrap:wrap}.coverage button.active{border-color:var(--accent);color:var(--accent)}.upload-preview{min-height:180px;display:grid;place-items:center;border:1px dashed #40505e;border-radius:8px;background:#080d12}.upload-preview canvas{max-width:100%;max-height:260px;image-rendering:pixelated}.layer-banner{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #4e8b62;border-radius:9px;background:#102019;margin:10px 0}.layer-banner strong{color:#bff1cd}.raw-details{margin-top:12px}.raw-details textarea{min-height:180px}@media(max-width:900px){.preview-grid,.animation-preview,.source-flow{grid-template-columns:1fr}.source-arrow{transform:rotate(90deg);justify-self:center}.field-grid{grid-template-columns:1fr 1fr}}@media(max-width:620px){.field-grid{grid-template-columns:1fr}}
   .multi-components{display:grid;gap:5px;max-height:390px;overflow:auto;margin-top:8px}.multi-component{display:grid;grid-template-columns:54px repeat(4,minmax(58px,1fr)) auto;gap:6px;align-items:end;padding:6px;border:1px solid #293541;border-radius:7px;background:#080d12}.multi-component img{width:50px;height:58px;object-fit:contain;image-rendering:pixelated}.multi-component label{display:grid;gap:2px;color:var(--muted);font-size:10px}.multi-component input{width:100%}
 </style>
 <link rel="stylesheet" href="/admin-assets/model-library.css">
 <script src="/admin-assets/model-library.js"></script>
+<link rel="stylesheet" href="/admin-assets/content-nav.css">
+<script src="/admin-assets/content-nav.js"></script>
 </head>
 <body class="asset-workbench">
-<header><a href="/" target="_top">← Admin</a><strong>Asset Studio</strong><span class="status">native UO library + persistent NodeUO layer</span><span class="grow"></span><span class="origin native">ULTIMA / MUL · UOP</span><span class="origin custom">CUSTOM · SAFE</span><button id="new-custom" class="primary">＋ Add asset</button><button id="validate">Validate</button><span id="root-state" class="status">connecting…</span></header>
+<header><a href="/" target="_top">← Admin</a><strong>Asset Studio</strong><span class="status">native UO library + persistent NodeUO layer</span><span class="grow"></span><span id="draft-status" role="status" hidden></span><span class="origin native">ULTIMA / MUL · UOP</span><span class="origin custom">CUSTOM · SAFE</span><button id="new-custom" class="primary">＋ Add asset</button><button id="validate">Validate</button><span id="root-state" class="status">connecting…</span></header>
 <aside class="side">
   <div class="layer-guide"><span class="origin native">ULTIMA</span><p>Generated assets. A later extraction is allowed to replace them.</p><span class="origin custom">CUSTOM</span><p>PNG files and animations kept in <code>assets/overrides</code>. Extraction never writes there.</p></div>
-  <div class="section">Related editors</div><div id="tools" class="tool-grid"></div>
   <div class="section">Asset libraries</div><div id="modules"></div>
   <button id="patches" class="module"><span class="dot">●</span><b>Runtime remaps</b><span>JSON</span></button>
 </aside>
@@ -52,7 +59,7 @@ dialog.modal::backdrop{background:#020407d9;backdrop-filter:blur(4px)}
 </dialog>
 <script>
 'use strict';
-const state={catalog:null,kind:null,entries:[],selected:null,offset:0,limit:80,total:0,filtered:0,mtime:0,overrides:{},animationTimer:null,animationSnapshot:null,animationAction:0,animationDirection:0,animationFrame:0,entriesRevision:0,selectionRevision:0};
+const state={catalog:null,kind:null,entries:[],selected:null,offset:0,limit:80,total:0,filtered:0,mtime:0,overrides:{},canOpenStudio:false,entriesRevision:0,selectionRevision:0,dirty:false,saving:false};
 const $=(id)=>document.getElementById(id);
 function confirmAssetChange(){
   const dialog=$('asset-auth');
@@ -70,6 +77,7 @@ function showValidationReport(result){
   // Keep the editor mounted. The selected asset or an unsaved draft may
   // have changed while validation was running.
   const dialog=$('asset-report');
+  $('asset-report-title').textContent='Asset validation';
   dialog.querySelector('.badge').textContent='native + custom · '+result.ms+' ms';
   dialog.querySelector('textarea').value=JSON.stringify(result,null,2);
   dialog.showModal();
@@ -81,10 +89,12 @@ const size=(n)=>n>=1048576?`${(n/1048576).toFixed(1)} MiB`:n>=1024?`${(n/1024).t
 function summary(value){if(typeof value==='string')return value;if(Array.isArray(value))return `${value.length} entries`;if(value&&typeof value==='object')return value.name||value.file||Object.entries(value).slice(0,3).map(([k,v])=>`${k}: ${typeof v==='object'?'…':v}`).join(' · ');return String(value)}
 function sourceLabel(source){return source==='ultima'?'ULTIMA':source==='custom-override'?'CUSTOM OVERRIDE':'CUSTOM NEW'}
 function sourceClass(source){return source==='ultima'?'native':source==='custom-override'?'custom-override':'custom'}
-async function refreshState(){const [catalog,overrides]=await Promise.all([request('GET',`/api/assets/editor/catalog?at=${Date.now()}`),request('GET',`/api/assets/editor/overrides?at=${Date.now()}`)]);state.catalog=catalog;state.overrides=overrides.value||{};$('root-state').textContent=catalog.root;renderTools();renderModules()}
+async function refreshState(){const [catalog,overrides]=await Promise.all([request('GET',`/api/assets/editor/catalog?at=${Date.now()}`),request('GET',`/api/assets/editor/overrides?at=${Date.now()}`)]);state.catalog=catalog;state.overrides=overrides.value||{};$('root-state').textContent=catalog.root;renderModules()}
 async function init(){
   try{
     const [,me]=await Promise.all([refreshState(),request('GET','/api/auth/me').catch(()=>null)]);
+    state.canOpenStudio=!!me?.scopes?.administer;
+    window.ContentNav?.mount(me);
     window.ModelLibrary?.init(me);
     const params=new URLSearchParams(location.search);
     if(params.get('embedded')==='1')document.documentElement.classList.add('embedded');
@@ -99,12 +109,44 @@ async function init(){
     }
   }catch(error){$('root-state').textContent=error.message;toast(error.message,'error')}
 }
-function renderTools(){$('tools').innerHTML=state.catalog.editors.map((tool)=>`<a class="tool" href="${escapeHtml(tool.href)}" target="_top"><b>${escapeHtml(tool.label)}</b><small>${escapeHtml(tool.purpose)}</small></a>`).join('')}
 function countHint(module){const n=module.count??(module.kind==='land'?module.landCount:module.kind==='static'?module.staticCount:module.fontCount);return `${Number.isFinite(n)?n:size(module.size)}${module.customCount?` +${module.customCount}`:''}`}
 function renderModules(){$('modules').innerHTML=state.catalog.modules.map((m)=>`<button class="module ${m.present?'':'missing'} ${m.kind===state.kind?'active':''}" data-kind="${escapeHtml(m.kind)}"><span class="dot">●</span><b>${escapeHtml(m.label)}</b><span>${escapeHtml(countHint(m))}</span></button>`).join('');$('modules').querySelectorAll('[data-kind]').forEach((button)=>button.onclick=()=>selectKind(button.dataset.kind))}
-async function selectKind(kind,exact=null){if(state.animationTimer){clearInterval(state.animationTimer);state.animationTimer=null}state.kind=kind;state.offset=0;state.selected=null;$('main').replaceChildren();renderModules();await loadEntries(exact)}
+function markDraft(dirty=true){
+  state.dirty=dirty;
+  const status=$('draft-status');
+  status.hidden=!dirty;
+  status.textContent=dirty?'Unsaved changes':'';
+}
+function leaveDetail(){
+  if(state.saving || state.dirty && !window.confirm('Discard unsaved asset changes?'))return false;
+  if(window.ModelLibrary?.leave()===false)return false;
+  markDraft(false);
+  return true;
+}
+function canReplaceAsset(){
+  if(state.dirty)toast('Save or reload the current draft first.','error');
+  return !state.saving && !state.dirty;
+}
+function saving(value){
+  state.saving=value;
+  $('main').inert=value;
+}
+$('main').addEventListener('input',event=>{
+  if(event.target.matches('#json:not([readonly]),#patch-json,[data-meta],[data-multi-field]'))markDraft();
+});
+window.addEventListener('beforeunload',event=>{
+  if(state.dirty || state.saving){event.preventDefault();event.returnValue=true;}
+});
+function setListEnabled(value){
+  for(const node of document.querySelectorAll('.search input,.search button,.search select')) node.disabled=!value;
+  if(!value){
+    $('prev').disabled=$('next').disabled=true;
+    $('page').textContent='';
+  }
+}
+async function selectKind(kind,exact=null){if(!leaveDetail())return;clearTimeout(searchTimer);setListEnabled(true);if(kind!==state.kind&&exact===null)$('query').value='';state.kind=kind;state.offset=0;state.selected=null;$('main').replaceChildren();renderModules();await loadEntries(exact)}
 async function loadEntries(exact=null,offerNew=false){
-  if(!state.kind)return;
+  if(!state.kind || state.saving)return;
   const kind=state.kind,revision=++state.entriesRevision;
   state.selectionRevision++;
   $('rows').innerHTML='<div class="empty">Loading outside the world tick…</div>';
@@ -113,7 +155,10 @@ async function loadEntries(exact=null,offerNew=false){
     const q=encodeURIComponent(preferred??raw),source=encodeURIComponent($('source-filter').value);
     const data=await request('GET',`/api/assets/editor/entries/${encodeURIComponent(kind)}?offset=${state.offset}&limit=${state.limit}&q=${q}&source=${source}`);
     if(revision!==state.entriesRevision||kind!==state.kind)return;
-    Object.assign(state,{entries:data.entries,total:data.total,filtered:data.filtered,mtime:data.mtime});renderRows();renderPager();
+    Object.assign(state,{entries:data.entries,total:data.total,filtered:data.filtered});renderRows();renderPager();
+    // A filter changes the list. Only a deliberate selection may replace
+    // a draft or advance its optimistic revision to a newer file version.
+    if(state.saving || exact===null && (state.dirty || $('main').querySelector('.model-inline')))return;
     if(exact!==null){
       const pending=selectEntry(exact),selection=state.selectionRevision;
       if(await pending||!offerNew||selection!==state.selectionRevision||kind!==state.kind)return;
@@ -122,8 +167,7 @@ async function loadEntries(exact=null,offerNew=false){
     }
     else if(data.entries.length)await selectEntry(data.entries.find(row=>String(row.id)===preferred)?.id??data.entries[0].id);
     else{
-      clearInterval(state.animationTimer);
-      state.animationTimer=null;
+      if(!leaveDetail())return;
       state.selected=null;
       $('main').innerHTML='<div class="empty">No matching assets.</div>';
     }
@@ -139,11 +183,12 @@ async function selectEntry(id){
   try{
     const data=await request('GET',`/api/assets/editor/entry/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`);
     if(revision!==state.selectionRevision||kind!==state.kind)return false;
+    if(!leaveDetail())return true;
     state.selected=data;state.mtime=data.mtime;renderRows();await renderDetail();return true;
   }catch(error){if(revision===state.selectionRevision&&kind===state.kind)toast(error.message,'error');return false}
 }
 function graphicId(value,kind=state.kind){
-  if(!['static','multi','animation'].includes(kind))return null;
+  if(!['static','multi','animation','land','gump','texture'].includes(kind))return null;
   return /^(?:0x[0-9a-f]{1,4}|\d{1,5})$/i.test(value)&&Number(value)<=65535?String(Number(value)):null;
 }
 async function openExactId(){
@@ -158,23 +203,125 @@ function customCapable(kind=state.kind){return graphicKind(kind)||kind==='animat
 function overrideFor(kind,id){const key=kind==='texture'?'texmap':kind;return state.overrides?.[key]?.[String(id)]||null}
 function overrideLabel(value){return typeof value==='string'?value:value?.file||''}
 function sourceFlow(source){const unit=state.kind==='multi'?'blueprint':state.kind==='animation'?'individual frames':'individual PNG';if(source==='custom-override')return`<div class="source-flow"><div class="source-node"><span class="origin native">ULTIMA FALLBACK</span><b>Native source is untouched</b><small>Used again when the custom layer is removed.</small></div><span class="source-arrow">→</span><div class="source-node active"><span class="origin custom-override">CUSTOM OVERRIDE · ACTIVE</span><b>Custom ${unit} wins at runtime</b><small>Resolved before the native record for this same ID.</small></div></div>`;if(source==='custom')return`<div class="source-flow"><div class="source-node"><b>No native record</b><small>This ID is outside the extracted library.</small></div><span class="source-arrow">→</span><div class="source-node active"><span class="origin custom">CUSTOM NEW · ACTIVE</span><b>NodeUO ${unit}</b><small>Preserved across every MUL/UOP extraction.</small></div></div>`;return`<div class="layer-banner"><span class="origin native">ULTIMA · ACTIVE</span><div><strong>Read-only extracted asset</strong><div class="status">Creating an override never rewrites this source record.</div></div></div>`}
-function previewHtml(entry){const id=encodeURIComponent(entry.id),kind=encodeURIComponent(state.kind),custom=overrideFor(state.kind,entry.id);if(graphicKind()){if(custom?.mode==='override')return`<div class="preview-grid"><figure><figcaption>Active custom PNG</figcaption><div class="preview"><img src="/api/assets/editor/preview/${kind}/${id}?v=${state.mtime}" alt="active custom resource ${escapeHtml(entry.id)}"></div></figure><figure><figcaption>Untouched Ultima fallback</figcaption><div class="preview"><img src="/api/assets/editor/preview/${kind}/${id}?layer=ultima&v=${state.mtime}" alt="native fallback ${escapeHtml(entry.id)}"></div></figure></div>`;return`<div class="preview"><img src="/api/assets/editor/preview/${kind}/${id}?v=${state.mtime}" alt="resource ${escapeHtml(entry.id)}"></div>`}if(state.kind==='animation')return`<div id="animation-preview" class="animation-preview"><div class="animation-stage"><img id="animation-frame" alt="mobile animation ${escapeHtml(entry.id)}"></div><div id="animation-controls" class="animation-controls"><span class="status">Loading animation groups…</span></div></div>`;if(state.kind==='multi')return`<div id="multi-preview" class="multi-preview"><div class="empty">Building isometric component preview…</div></div>`;if(state.kind==='sound')return`<div class="preview"><audio controls preload="none" src="/api/assets/editor/sound/${id}"></audio></div>`;if(state.kind==='music'&&entry.value?.file)return`<div class="preview"><audio controls preload="none" src="/assets/music/${encodeURIComponent(entry.value.file)}"></audio></div>`;if(state.kind==='hue')return`<div class="preview"><img src="/assets/hues.png" style="width:512px;max-height:260px;object-fit:contain" alt="hue palette"></div>`;if(state.kind==='cursor')return`<div class="preview"><img src="/assets/cursors-atlas.png" alt="cursor atlas"></div>`;if(state.kind==='font')return`<div class="preview"><img src="/assets/fonts.png" alt="font atlas"></div>`;return''}
+function previewHtml(entry){const id=encodeURIComponent(entry.id),kind=encodeURIComponent(state.kind),custom=overrideFor(state.kind,entry.id);if(graphicKind()){if(custom?.mode==='override')return`<div class="preview-grid"><figure><figcaption>Active custom PNG</figcaption><div class="preview"><img src="/api/assets/editor/preview/${kind}/${id}?v=${state.mtime}" alt="active custom resource ${escapeHtml(entry.id)}"></div></figure><figure><figcaption>Untouched Ultima fallback</figcaption><div class="preview"><img src="/api/assets/editor/preview/${kind}/${id}?layer=ultima&v=${state.mtime}" alt="native fallback ${escapeHtml(entry.id)}"></div></figure></div>`;return`<div class="preview"><img src="/api/assets/editor/preview/${kind}/${id}?v=${state.mtime}" alt="resource ${escapeHtml(entry.id)}"></div>`}if(state.kind==='animation')return animationFiles(entry);if(state.kind==='multi')return`<div id="multi-preview" class="multi-preview"><div class="empty">Building isometric component preview…</div></div>`;if(state.kind==='sound')return`<div class="preview"><audio controls preload="none" src="/api/assets/editor/sound/${id}"></audio></div>`;if(state.kind==='music'&&entry.value?.file)return`<div class="preview"><audio controls preload="none" src="/assets/music/${encodeURIComponent(entry.value.file)}"></audio></div>`;if(state.kind==='hue')return`<div class="preview"><img src="/assets/hues.png" style="width:512px;max-height:260px;object-fit:contain" alt="hue palette"></div>`;if(state.kind==='cursor')return`<div class="preview"><img src="/assets/cursors-atlas.png" alt="cursor atlas"></div>`;if(state.kind==='font')return`<div class="preview"><img src="/assets/fonts.png" alt="font atlas"></div>`;return''}
 function visualField(label,key,value,type='number'){return`<label>${escapeHtml(label)}<input data-meta="${escapeHtml(key)}" type="${type}" value="${escapeHtml(value??'')}"></label>`}
 function visualEditorHtml(entry,source){if(!graphicKind())return'';const value=entry.value??{},disabled=source==='ultima'?'disabled':'';let fields=`${visualField('Name','name',value.name??'', 'text')}`;if(state.kind==='land')fields+=visualField('Flags','flags',value.flags??0)+visualField('High flags','flagsHi',value.flagsHi??0)+visualField('Texture ID','texId',value.texId??0);if(state.kind==='static')fields+=visualField('Flags','flags',value.flags??0)+visualField('High flags','flagsHi',value.flagsHi??0)+visualField('Weight','weight',value.weight??0)+visualField('Height','height',value.height??0)+visualField('Quality','quality',value.quality??0)+visualField('Quantity','quantity',value.quantity??0)+visualField('Animation ID','animId',value.animId??0)+visualField('Default hue','hue',value.hue??0)+visualField('Stack offset','stackingOffset',value.stackingOffset??0);if(state.kind==='gump')fields+=visualField('Role / purpose','role',value.role??'', 'text')+visualField('Nine-slice left','nineSlice.left',value.nineSlice?.left??0)+visualField('Nine-slice top','nineSlice.top',value.nineSlice?.top??0)+visualField('Nine-slice right','nineSlice.right',value.nineSlice?.right??0)+visualField('Nine-slice bottom','nineSlice.bottom',value.nineSlice?.bottom??0);if(state.kind==='texture')fields+=visualField('Material / role','role',value.role??'', 'text')+visualField('World scale','scale',value.scale??1);fields+=visualField('Tags (comma-separated)','tags',Array.isArray(value.tags)?value.tags.join(', '):'', 'text')+`<label class="wide">Notes<textarea data-meta="notes">${escapeHtml(value.notes??'')}</textarea></label>`;return`<section class="visual-editor"><h3>Visual properties</h3><fieldset class="field-grid" ${disabled}>${fields}</fieldset><div class="actions"><button id="save" class="primary" ${disabled}>Save custom properties</button><span class="status">${source==='ultima'?'Create a custom override to edit properties.':'Stored in asset-overrides.json, never in native TileData.'}</span></div></section>`}
 function multiComponents(value){return Array.isArray(value)?value:Array.isArray(value?.components)?value.components:[]}
-function multiEditorHtml(entry,source){const components=multiComponents(entry.value),rows=components.slice(0,500).map((part,index)=>`<div class="multi-component" data-multi-row="${index}"><img src="/api/studio/art/${Number(part?.id)||0}" alt=""><label>Art ID<input type="number" min="0" max="65535" data-multi-field="id" value="${Number(part?.id)||0}"></label><label>X<input type="number" min="-32768" max="32767" data-multi-field="x" value="${Number(part?.x)||0}"></label><label>Y<input type="number" min="-32768" max="32767" data-multi-field="y" value="${Number(part?.y)||0}"></label><label>Z<input type="number" min="-128" max="127" data-multi-field="z" value="${Number(part?.z)||0}"></label><label>Visible<input type="checkbox" data-multi-field="visible" ${part?.visible===false?'':'checked'}></label><button class="danger" data-multi-delete="${index}" title="Remove component">×</button></div>`).join('');return`<section class="visual-editor"><div class="detail-head"><h3>Visual multi blueprint</h3><span class="badge">${components.length} components</span><span class="badge">houses · boats · add-ons</span></div><div class="actions"><button data-multi-add>＋ Add component</button><button id="save-multi" class="primary">${source==='ultima'?'Create safe custom override':'Save custom blueprint'}</button>${source!=='ultima'?'<button data-multi-restore class="danger">Remove custom layer</button>':''}<span class="status">Native multi.json stays protected; runtime resolves this ID through the custom layer first.</span></div><div class="multi-components">${rows||'<div class="empty" style="height:90px">No components yet.</div>'}${components.length>500?`<p class="status">First 500 of ${components.length} shown. Use JSON view for bulk operations.</p>`:''}</div></section>`}
+function multiEditorHtml(entry,source){const components=multiComponents(entry.value),rows=components.slice(0,500).map((part,index)=>`<div class="multi-component" data-multi-row="${index}"><img loading="lazy" ${Number(part?.id)>0?`src="/api/studio/art/${Number(part.id)}?size=original&v=${state.mtime}"`:''} alt=""><label>Art ID<input type="number" min="0" max="65535" data-multi-field="id" value="${Number(part?.id)||0}"></label><label>X<input type="number" min="-32768" max="32767" data-multi-field="x" value="${Number(part?.x)||0}"></label><label>Y<input type="number" min="-32768" max="32767" data-multi-field="y" value="${Number(part?.y)||0}"></label><label>Z<input type="number" min="-128" max="127" data-multi-field="z" value="${Number(part?.z)||0}"></label><label>Visible<input type="checkbox" data-multi-field="visible" ${part?.visible===false?'':'checked'}></label><button class="danger" data-multi-delete="${index}" title="Remove component">×</button></div>`).join('');return`<section class="visual-editor"><div class="detail-head"><h3>Visual multi blueprint</h3><span class="badge">${components.length} components</span><span class="badge">houses · boats · add-ons</span></div><div class="actions"><button data-multi-add>＋ Add component</button><button id="save-multi" class="primary">${source==='ultima'?'Create safe custom override':'Save custom blueprint'}</button>${source!=='ultima'?'<button data-multi-restore class="danger">Remove custom layer</button>':''}<span class="status">Native multi.json stays protected; runtime resolves this ID through the custom layer first.</span></div><div class="multi-components">${rows||'<div class="empty" style="height:90px">No components yet.</div>'}${components.length>500?`<p class="status">First 500 of ${components.length} shown. Use JSON view for bulk operations.</p>`:''}</div></section>`}
 function readMetadataFrom(root=document){const value={};root.querySelectorAll('[data-meta]').forEach((input)=>{const path=input.dataset.meta,raw=input.value;let parsed=input.type==='number'?Number(raw)||0:raw;if(path==='tags')parsed=raw.split(',').map((part)=>part.trim()).filter(Boolean);if(path.startsWith('nineSlice.')){value.nineSlice??={};value.nineSlice[path.split('.')[1]]=parsed}else value[path]=parsed});return value}
 function readVisualMetadata(){return readMetadataFrom(document)}
-async function renderDetail(){if(state.animationTimer){clearInterval(state.animationTimer);state.animationTimer=null}const entry=state.selected;if(!entry)return;const module=state.catalog.modules.find((m)=>m.kind===state.kind),custom=overrideFor(state.kind,entry.id),source=entry.source??(custom?'custom-override':'ultima'),isAnimation=state.kind==='animation',structured=state.kind==='multi'?multiEditorHtml(entry,source):visualEditorHtml(entry,source),rawEditable=(state.kind==='multi'||entry.editable)&&!graphicKind()&&!isAnimation;$('main').innerHTML=`<div class="detail-head"><h2>${escapeHtml(module?.label)} · ${escapeHtml(entry.id)}</h2><span class="origin ${sourceClass(source)}">${sourceLabel(source)}</span><span class="badge">${source==='ultima'?'protected Ultima source':'persistent NodeUO layer'}</span></div>${sourceFlow(source)}${previewHtml(entry)}${structured}${!graphicKind()&&!isAnimation?`<details class="raw-details" ${state.kind==='multi'?'':'open'}><summary>${state.kind==='multi'?'JSON blueprint (advanced)':'Manifest record'}</summary><textarea id="json" spellcheck="false" ${rawEditable?'':'readonly'}>${escapeHtml(JSON.stringify(entry.value,null,2))}</textarea><div class="actions"><button id="save" class="primary" ${rawEditable?'':'disabled'}>Save metadata</button></div></details>`:''}<div class="actions"><button id="reload">Reload</button><span class="status">mtime ${entry.mtime??'—'}</span></div>${customCapable()?`<section class="override"><h3>${isAnimation?'Animation frame authoring':'Persistent individual PNG'}</h3><p class="status">${source==='ultima'?'Importing this ID creates a separate CUSTOM override; the Ultima atlas remains unchanged.':'Replacing this file keeps the same ID and custom-layer history.'}</p><div class="actions"><button id="import">${isAnimation?'Add / replace frame…':custom?'Replace PNG…':'Create protected override…'}</button><button id="remove" class="danger" ${custom?'':'disabled'}>${source==='custom'?'Delete custom asset':'Remove override and reveal Ultima'}</button>${custom&&!isAnimation?`<code>${escapeHtml(overrideLabel(custom))}</code>`:''}</div></section>`:''}`;window.ModelLibrary?.detail($('main'),state.kind,entry);if($('save'))$('save').onclick=saveEntry;$('reload').onclick=()=>selectEntry(entry.id);if(customCapable()){$('import').onclick=()=>showCustomAsset({kind:state.kind,id:entry.id,name:entry.value?.name,type:entry.value?.type,metadata:entry.value});$('remove').onclick=removeCustom}if(state.kind==='animation')await loadAnimationPreview(entry);if(state.kind==='multi'){renderMultiPreview(entry);wireMultiEditor(entry)}}
-function wireMultiEditor(entry){const components=multiComponents(entry.value),sync=()=>{const json=$('json');if(json)json.value=JSON.stringify(entry.value,null,2);renderMultiPreview(entry)};document.querySelectorAll('[data-multi-row]').forEach((row)=>row.querySelectorAll('[data-multi-field]').forEach((input)=>input.onchange=()=>{const part=components[Number(row.dataset.multiRow)];if(!part)return;part[input.dataset.multiField]=input.type==='checkbox'?input.checked:Number(input.value)||0;if(input.dataset.multiField==='id')row.querySelector('img').src=`/api/studio/art/${part.id}`;sync()}));document.querySelectorAll('[data-multi-delete]').forEach((button)=>button.onclick=()=>{components.splice(Number(button.dataset.multiDelete),1);renderDetail()});document.querySelector('[data-multi-add]')?.addEventListener('click',()=>{components.push({id:0,x:0,y:0,z:0,visible:true});renderDetail()});$('save-multi').onclick=saveEntry;document.querySelector('[data-multi-restore]')?.addEventListener('click',removeCustom)}
-async function saveEntry(){let value;try{value=graphicKind()?readVisualMetadata():JSON.parse($('json').value)}catch(error){toast(`Invalid value: ${error.message}`,'error');return}try{const result=await request('PUT',`/api/assets/editor/entry/${encodeURIComponent(state.kind)}/${encodeURIComponent(state.selected.id)}`,{value,expectedMtime:state.mtime});state.mtime=result.after.mtime;toast(`Saved to ${graphicKind()||state.kind==='multi'?'CUSTOM layer':'manifest'}${result.backup?` · backup ${result.backup}`:''}.`);await refreshState();await selectEntry(state.selected.id)}catch(error){toast(error.message,'error')}}
-function renderMultiPreview(entry){const host=$('multi-preview'),source=Array.isArray(entry.value)?entry.value:Array.isArray(entry.value?.components)?entry.value.components:[];if(!host)return;if(!source.length){host.innerHTML='<div class="empty">This multi has no components.</div>';return}const items=source.filter((part)=>part&&Number.isFinite(Number(part.id))).map((part)=>({...part,x:Number(part.x)||0,y:Number(part.y)||0,z:Number(part.z)||0})).sort((a,b)=>(a.x+a.y+a.z)-(b.x+b.y+b.z));const projected=items.map((part)=>({...part,sx:(part.x-part.y)*22,sy:(part.x+part.y)*11-part.z*4})),bounds=projected.reduce((acc,part)=>({minX:Math.min(acc.minX,part.sx),maxX:Math.max(acc.maxX,part.sx),minY:Math.min(acc.minY,part.sy),maxY:Math.max(acc.maxY,part.sy)}),{minX:Infinity,maxX:-Infinity,minY:Infinity,maxY:-Infinity}),{minX,maxX,minY,maxY}=bounds,scale=Math.max(.28,Math.min(1.25,680/Math.max(100,maxX-minX+100),340/Math.max(100,maxY-minY+120))),width=Math.max(720,(maxX-minX)*scale+160),height=Math.max(420,(maxY-minY)*scale+180);host.innerHTML=`<div class="multi-world" style="width:${width}px;height:${height}px">${projected.slice(0,400).map((part,index)=>`<img class="multi-tile" src="/api/studio/art/${Number(part.id)}" loading="lazy" alt="multi component ${Number(part.id)}" title="item ${part.id} · ${part.x},${part.y},${part.z}" style="left:${(part.sx-minX)*scale+80}px;top:${(part.sy-minY)*scale+120}px;z-index:${index};transform:translate(-50%,-100%) scale(${scale})">`).join('')}</div><span class="badge" style="position:sticky;left:10px;bottom:10px">${items.length} components${items.length>400?' · first 400 rendered':''}</span>`}
-async function loadAnimationPreview(entry){const controls=$('animation-controls'),image=$('animation-frame');if(!controls||!image)return;try{const snapshot=await request('GET',`/api/animations/body/${encodeURIComponent(entry.id)}`);if(state.kind!=='animation'||state.selected!==entry||!controls.isConnected)return;state.animationSnapshot=snapshot;const actions=snapshot.actions??[];if(!actions.length)throw new Error('No animation groups');state.animationAction=snapshot.resolvedActions?.idle??actions[0].action;state.animationDirection=actions.find((row)=>row.action===state.animationAction)?.directions?.[0]?.direction??0;controls.innerHTML=`<b>${escapeHtml(snapshot.info?.name??`Body ${entry.id}`)}</b><span class="status">${escapeHtml(snapshot.info?.type??'unknown')} · ${snapshot.info?.custom?'individual PNG frames':'Ultima mobile atlas'}</span><label>Action<select id="animation-action">${actions.map((row)=>`<option value="${row.action}" ${row.action===state.animationAction?'selected':''}>Action ${row.action}</option>`).join('')}</select></label><div><span class="status">Direction</span><div id="animation-directions" class="coverage"></div></div><div id="animation-coverage" class="status"></div>${entry.source==='custom-override'?`<figure><figcaption>Ultima fallback frame</figcaption><div class="preview" style="height:150px"><img src="/api/assets/editor/preview/animation/${encodeURIComponent(entry.id)}?layer=ultima" alt="native animation fallback"></div></figure>`:''}`;$('animation-action').onchange=()=>{state.animationAction=Number($('animation-action').value);state.animationDirection=actions.find((row)=>row.action===state.animationAction)?.directions?.[0]?.direction??0;state.animationFrame=0;renderAnimationControls(entry.id)};renderAnimationControls(entry.id);state.animationTimer=setInterval(()=>advanceAnimationFrame(entry.id),140)}catch(error){controls.innerHTML=`<span class="status">${escapeHtml(error.message)}</span>`}}
-function setAnimationDirection(body,direction){state.animationDirection=direction;state.animationFrame=0;renderAnimationControls(body)}
-function renderAnimationControls(body){const action=state.animationSnapshot?.actions?.find((row)=>row.action===state.animationAction),directions=action?.directions??[],host=$('animation-directions');if(host)host.innerHTML=directions.map((row)=>`<button class="${row.direction===state.animationDirection?'active':''}" onclick="setAnimationDirection(${Number(body)},${row.direction})">${row.direction}</button>`).join('');const coverage=$('animation-coverage');if(coverage)coverage.textContent=`${directions.length} directions · ${directions.reduce((sum,row)=>sum+row.frames,0)} frames`;advanceAnimationFrame(body,true)}
-function advanceAnimationFrame(body,reset=false){if(!reset&&document.hidden)return;const action=state.animationSnapshot?.actions?.find((row)=>row.action===state.animationAction),direction=action?.directions?.find((row)=>row.direction===state.animationDirection)??action?.directions?.[0],image=$('animation-frame');if(!direction||!image)return;if(reset)state.animationFrame=0;const frame=state.animationFrame%direction.frames;image.src=`/api/animations/frame/${encodeURIComponent(body)}/${state.animationAction}/${direction.direction}/${frame}?v=${state.mtime}`;state.animationFrame=(frame+1)%direction.frames}
+async function renderDetail(){const entry=state.selected;if(!entry)return;const module=state.catalog.modules.find((m)=>m.kind===state.kind),custom=overrideFor(state.kind,entry.id),source=entry.source??(custom?'custom-override':'ultima'),isAnimation=state.kind==='animation',structured=state.kind==='multi'?multiEditorHtml(entry,source):visualEditorHtml(entry,source),rawEditable=(state.kind==='multi'||entry.editable)&&!graphicKind()&&!isAnimation;$('main').innerHTML=`<div class="detail-head"><h2>${escapeHtml(module?.label)} · ${escapeHtml(entry.id)}</h2><span class="origin ${sourceClass(source)}">${sourceLabel(source)}</span><span class="badge">${source==='ultima'?'protected Ultima source':'persistent NodeUO layer'}</span></div>${sourceFlow(source)}${previewHtml(entry)}${structured}${!graphicKind()&&!isAnimation?`<details class="raw-details" ${state.kind==='multi'?'':'open'}><summary>${state.kind==='multi'?'JSON blueprint (advanced)':'Manifest record'}</summary><textarea id="json" spellcheck="false" ${rawEditable?'':'readonly'}>${escapeHtml(JSON.stringify(entry.value,null,2))}</textarea><div class="actions">${state.kind==='multi'?'<button id="apply-blueprint" disabled>Apply JSON to preview</button>':`<button id="save" class="primary" ${rawEditable?'':'disabled'}>Save metadata</button>`}</div></details>`:''}<div class="actions"><button id="reload">Reload</button><span class="status">mtime ${entry.mtime??'—'}</span></div>${customCapable()?`<section class="override"><h3>${isAnimation?'Animation frame authoring':'Persistent individual PNG'}</h3><p class="status">${source==='ultima'?'Importing this ID creates a separate CUSTOM override; the Ultima atlas remains unchanged.':'Replacing this file keeps the same ID and custom-layer history.'}</p><div class="actions"><button id="import">${isAnimation?'Add / replace frame…':custom?'Replace PNG…':'Create protected override…'}</button><button id="remove" class="danger" ${custom?'':'disabled'}>${source==='custom'?'Delete custom asset':'Remove override and reveal Ultima'}</button>${custom&&!isAnimation?`<code>${escapeHtml(overrideLabel(custom))}</code>`:''}</div></section>`:''}`;window.ModelLibrary?.detail($('main'),state.kind,entry);if($('save'))$('save').onclick=saveEntry;$('reload').onclick=()=>selectEntry(entry.id);if(customCapable()){$('import').onclick=()=>showCustomAsset({kind:state.kind,id:entry.id,name:entry.value?.name,type:entry.value?.type,metadata:entry.value});$('remove').onclick=removeCustom}if($('validate-bodies'))$('validate-bodies').onclick=validateBodies;if(state.kind==='multi'){renderMultiPreview(entry);wireMultiEditor(entry)}}
+function wireMultiEditor(entry){
+  const components=multiComponents(entry.value),json=$('json');
+  const apply=$('apply-blueprint'),visual=$('save-multi').closest('.visual-editor');
+  // Keep one editable version. Raw changes must reach the preview before
+  // visual changes or a save can silently overwrite them.
+  json.oninput=()=>{
+    const changed=json.value!==JSON.stringify(entry.value,null,2);
+    visual.inert=changed;
+    apply.disabled=!changed;
+  };
+  apply.onclick=()=>{
+    try{
+      const value=JSON.parse(json.value);
+      const parts=Array.isArray(value)?value:value?.components;
+      if(!Array.isArray(parts)||parts.some(part=>!part || typeof part!=='object' || Array.isArray(part)))
+        throw new Error('Provide an array of components or a blueprint with a components array.');
+      entry.value=value;
+      markDraft();
+      renderDetail();
+    }catch(error){toast(error.message,'error')}
+  };
+  visual.querySelectorAll('[data-multi-field]').forEach(input=>input.onchange=()=>{
+    const part=components[Number(input.closest('[data-multi-row]').dataset.multiRow)];
+    if(!part)return;
+    const field=input.dataset.multiField;
+    part[field]=input.type==='checkbox'?input.checked:Number(input.value)||0;
+    if(field==='id'){
+      const img=input.closest('[data-multi-row]').querySelector('img');
+      if(part.id>0)img.src=`/api/studio/art/${part.id}?size=original&v=${state.mtime}`;
+      else img.removeAttribute('src');
+    }
+    markDraft();
+    json.value=JSON.stringify(entry.value,null,2);
+    renderMultiPreview(entry);
+  });
+  visual.querySelectorAll('[data-multi-delete]').forEach(button=>button.onclick=()=>{
+    components.splice(Number(button.dataset.multiDelete),1);
+    markDraft();
+    renderDetail();
+  });
+  visual.querySelector('[data-multi-add]').onclick=()=>{
+    components.push({id:0,x:0,y:0,z:0,visible:true});
+    markDraft();
+    renderDetail();
+  };
+  $('save-multi').onclick=saveEntry;
+  visual.querySelector('[data-multi-restore]')?.addEventListener('click',removeCustom);
+}
+async function saveEntry(){
+  if(state.saving || !state.selected)return;
+  let value;try{value=graphicKind()?readVisualMetadata():JSON.parse($('json').value)}catch(error){toast(`Invalid value: ${error.message}`,'error');return}
+  state.selectionRevision++;
+  state.entriesRevision++;
+  saving(true);
+  try{
+    const result=await request('PUT',`/api/assets/editor/entry/${encodeURIComponent(state.kind)}/${encodeURIComponent(state.selected.id)}`,{value,expectedMtime:state.mtime});state.mtime=result.after.mtime;
+    markDraft(false);
+    toast(`Saved to ${graphicKind()||state.kind==='multi'?'CUSTOM layer':'manifest'}${result.backup?` · backup ${result.backup}`:''}.`);await refreshState();
+  }catch(error){toast(error.message,'error');return}
+  finally{saving(false)}
+  await selectEntry(state.selected.id);
+}
+$('main').addEventListener('model-view-changed', () => {
+  if (state.kind === 'multi' && state.selected && !$('multi-preview')?.querySelector('canvas'))
+    renderMultiPreview(state.selected);
+});
+let multiRevision = 0;
+async function renderMultiPreview(entry) {
+  const host = $('multi-preview'), revision = ++multiRevision;
+  if (!host) return;
+  const current = () => revision === multiRevision && host.isConnected && !$('main').classList.contains('show-model');
+  const source = multiComponents(entry.value);
+  if (!current()) return;
+  if (!source.length) { host.textContent='This multi has no components.'; return; }
+  try {
+    const {renderBlueprint} = await import('/admin-assets/multi-preview.js');
+    await renderBlueprint({host,entry,current,source,overrides:state.overrides.static,request:url=>request('GET',url)});
+  } catch (error) {
+    if (current()) host.textContent=error.message;
+  }
+}
+function animationFiles(entry) {
+  const id=encodeURIComponent(entry.id);
+  const target=state.canOpenStudio
+    ? '<a class="link animation-link" href="/npc-studio?body='+id+'">Play in NPCs &amp; mobs →</a>'
+    : '';
+  const fallback=entry.source==='custom-override'
+    ? '<figure><figcaption>Installed frame</figcaption><img src="/api/assets/editor/preview/animation/'+id+'?layer=ultima" alt="Installed animation frame"></figure>'
+    : '';
+  return '<div id="animation-preview" class="file-sample">'+
+    '<figure><figcaption>Active frame</figcaption><img src="/api/assets/editor/preview/animation/'+id+'?v='+state.mtime+'" alt="Animation file sample"></figure>'+
+    fallback+'<div><h3>Body '+escapeHtml(entry.id)+'</h3><p class="status">Import or restore individual frames here.</p>'+
+    target+'<button id="validate-bodies">Check body references</button></div></div>';
+}
+async function validateBodies() {
+  const button=$('validate-bodies');
+  const dialog=$('asset-report');
+  button.disabled=true;
+  try {
+    const report=await request('GET','/api/animations/validate');
+    if(!button.isConnected||dialog.open)return;
+    $('asset-report-title').textContent='Animation references';
+    dialog.querySelector('.badge').textContent=report.total+' definitions · '+report.invalid+' invalid · '+report.warnings+' warnings';
+    dialog.querySelector('textarea').value=JSON.stringify(report.results,null,2);
+    dialog.showModal();
+  } catch(error) {
+    if(button.isConnected)toast(error.message,'error');
+  } finally { button.disabled=false; }
+}
 function modal(title,html){const root=document.createElement('div');root.className='modal-bg';root.innerHTML=`<section class="modal" role="dialog" aria-modal="true"><h2>${escapeHtml(title)}</h2>${html}</section>`;document.body.append(root);root.addEventListener('mousedown',(event)=>{if(event.target===root)root.remove()});return root}
-function uploadMetadataFields(kind,metadata={}){if(kind==='animation')return'<p class="status">Frames define the mobile visually; body behavior remains in its Content Studio mobile definition.</p>';let fields='';if(kind==='land')fields=visualField('Flags','flags',metadata.flags??0)+visualField('High flags','flagsHi',metadata.flagsHi??0)+visualField('Texture ID','texId',metadata.texId??0);if(kind==='static')fields=visualField('Flags','flags',metadata.flags??0)+visualField('High flags','flagsHi',metadata.flagsHi??0)+visualField('Weight','weight',metadata.weight??0)+visualField('Height','height',metadata.height??0)+visualField('Quality','quality',metadata.quality??0)+visualField('Quantity','quantity',metadata.quantity??0)+visualField('Animation ID','animId',metadata.animId??0)+visualField('Default hue','hue',metadata.hue??0)+visualField('Stack offset','stackingOffset',metadata.stackingOffset??0);if(kind==='gump')fields=visualField('Role / purpose','role',metadata.role??'', 'text')+visualField('Nine-slice left','nineSlice.left',metadata.nineSlice?.left??0)+visualField('Nine-slice top','nineSlice.top',metadata.nineSlice?.top??0)+visualField('Nine-slice right','nineSlice.right',metadata.nineSlice?.right??0)+visualField('Nine-slice bottom','nineSlice.bottom',metadata.nineSlice?.bottom??0);if(kind==='texture')fields=visualField('Material / role','role',metadata.role??'', 'text')+visualField('World scale','scale',metadata.scale??1);fields+=visualField('Tags','tags',Array.isArray(metadata.tags)?metadata.tags.join(', '):'', 'text')+`<label class="wide">Notes<textarea data-meta="notes">${escapeHtml(metadata.notes??'')}</textarea></label>`;return`<div class="field-grid">${fields}</div>`}
+function uploadMetadataFields(kind,metadata={}){if(kind==='animation')return'<p class="status">Use NPC Studio to preview motion and edit character behavior.</p>';let fields='';if(kind==='land')fields=visualField('Flags','flags',metadata.flags??0)+visualField('High flags','flagsHi',metadata.flagsHi??0)+visualField('Texture ID','texId',metadata.texId??0);if(kind==='static')fields=visualField('Flags','flags',metadata.flags??0)+visualField('High flags','flagsHi',metadata.flagsHi??0)+visualField('Weight','weight',metadata.weight??0)+visualField('Height','height',metadata.height??0)+visualField('Quality','quality',metadata.quality??0)+visualField('Quantity','quantity',metadata.quantity??0)+visualField('Animation ID','animId',metadata.animId??0)+visualField('Default hue','hue',metadata.hue??0)+visualField('Stack offset','stackingOffset',metadata.stackingOffset??0);if(kind==='gump')fields=visualField('Role / purpose','role',metadata.role??'', 'text')+visualField('Nine-slice left','nineSlice.left',metadata.nineSlice?.left??0)+visualField('Nine-slice top','nineSlice.top',metadata.nineSlice?.top??0)+visualField('Nine-slice right','nineSlice.right',metadata.nineSlice?.right??0)+visualField('Nine-slice bottom','nineSlice.bottom',metadata.nineSlice?.bottom??0);if(kind==='texture')fields=visualField('Material / role','role',metadata.role??'', 'text')+visualField('World scale','scale',metadata.scale??1);fields+=visualField('Tags','tags',Array.isArray(metadata.tags)?metadata.tags.join(', '):'', 'text')+`<label class="wide">Notes<textarea data-meta="notes">${escapeHtml(metadata.notes??'')}</textarea></label>`;return`<div class="field-grid">${fields}</div>`}
 async function pngDimensions(file){
   if(!Number.isSafeInteger(file?.size)||file.size<1||file.size>6*1024*1024){
     throw new Error('PNG must be between 1 byte and 6 MiB.');
@@ -230,7 +377,7 @@ async function readPngUpload(file){
     reader.readAsDataURL(file.slice(0,file.size,'image/png'));
   });
 }
-function showCustomAsset(seed={}){const supported=['land','static','gump','texture','animation'],kind=supported.includes(seed.kind)?seed.kind:(supported.includes(state.kind)?state.kind:'static'),root=modal('Visual custom asset editor',`<div class="hint"><b>Safe override:</b> a used Ultima ID creates an individual CUSTOM file in front of the atlas. A free ID creates a new asset. Native MUL/UOP output is never rewritten.</div><div class="form-grid"><label>Asset kind<select data-kind>${supported.map(value=>`<option value="${value}" ${value===kind?'selected':''}>${value==='animation'?'mobile animation':value}</option>`).join('')}</select></label><label>ID (decimal or 0x…)<input data-id value="${escapeHtml(seed.id??'')}"></label><label class="wide">Name<input data-name maxlength="128" value="${escapeHtml(seed.name??'')}"></label><div class="animation-fields"><label>Mobile family<select data-type><option>MONSTER</option><option>ANIMAL</option><option>HUMAN</option><option>SEA</option><option>EQUIPMENT</option></select></label><label>Action<input data-action type="number" min="0" max="255" value="0"></label><label>Direction<input data-direction type="number" min="0" max="7" value="0"></label><label>Frame index<input data-frame type="number" min="0" max="255" value="0"></label><label>Center X<input data-cx type="number" placeholder="image center"></label><label>Center Y<input data-cy type="number" placeholder="image bottom"></label></div><label class="wide">PNG file<input data-file type="file" accept="image/png"></label></div><div class="upload-preview"><span class="status">Choose a PNG to preview it at pixel-perfect scale.</span></div><section class="visual-editor"><h3>Runtime properties</h3><div data-upload-properties></div></section><div class="actions"><button class="primary" data-upload>Save custom asset</button><button data-cancel>Cancel</button><span class="status" data-status></span></div>`),kindInput=root.querySelector('[data-kind]'),animationFields=root.querySelector('.animation-fields'),properties=root.querySelector('[data-upload-properties]'),fileInput=root.querySelector('[data-file]');if(seed.type)root.querySelector('[data-type]').value=seed.type;const sync=()=>{animationFields.style.display=kindInput.value==='animation'?'contents':'none';properties.innerHTML=uploadMetadataFields(kindInput.value,seed.metadata??{})};kindInput.onchange=sync;sync();
+function showCustomAsset(seed={}){if(!canReplaceAsset())return;const supported=['land','static','gump','texture','animation'],kind=supported.includes(seed.kind)?seed.kind:(supported.includes(state.kind)?state.kind:'static'),root=modal('Visual custom asset editor',`<div class="hint"><b>Safe override:</b> a used Ultima ID creates an individual CUSTOM file in front of the atlas. A free ID creates a new asset. Native MUL/UOP output is never rewritten.</div><div class="form-grid"><label>Asset kind<select data-kind>${supported.map(value=>`<option value="${value}" ${value===kind?'selected':''}>${value==='animation'?'mobile animation':value}</option>`).join('')}</select></label><label>ID (decimal or 0x…)<input data-id value="${escapeHtml(seed.id??'')}"></label><label class="wide">Name<input data-name maxlength="128" value="${escapeHtml(seed.name??'')}"></label><div class="animation-fields"><label>Mobile family<select data-type><option>MONSTER</option><option>ANIMAL</option><option>HUMAN</option><option>SEA</option><option>EQUIPMENT</option></select></label><label>Action<input data-action type="number" min="0" max="255" value="0"></label><label>Direction<input data-direction type="number" min="0" max="7" value="0"></label><label>Frame index<input data-frame type="number" min="0" max="255" value="0"></label><label>Center X<input data-cx type="number" placeholder="image center"></label><label>Center Y<input data-cy type="number" placeholder="image bottom"></label></div><label class="wide">PNG file<input data-file type="file" accept="image/png"></label></div><div class="upload-preview"><span class="status">Choose a PNG to preview it at pixel-perfect scale.</span></div><section class="visual-editor"><h3>Runtime properties</h3><div data-upload-properties></div></section><div class="actions"><button class="primary" data-upload>Save custom asset</button><button data-cancel>Cancel</button><span class="status" data-status></span></div>`),kindInput=root.querySelector('[data-kind]'),animationFields=root.querySelector('.animation-fields'),properties=root.querySelector('[data-upload-properties]'),fileInput=root.querySelector('[data-file]');if(seed.type)root.querySelector('[data-type]').value=seed.type;const sync=()=>{animationFields.style.display=kindInput.value==='animation'?'contents':'none';properties.innerHTML=uploadMetadataFields(kindInput.value,seed.metadata??{})};kindInput.onchange=sync;sync();
   const status=root.querySelector('[data-status]'),upload=root.querySelector('[data-upload]');
   fileInput.onchange=()=>{
     status.textContent='';
@@ -267,21 +414,29 @@ function showCustomAsset(seed={}){const supported=['land','static','gump','textu
     }
   };
 }
-function showNewMulti(seed=''){const root=modal('New multi blueprint',`<div class="hint">A free ID creates a new house, boat or add-on blueprint. An Ultima ID creates a reversible custom override without changing multi.json.</div><div class="form-grid"><label>Multi ID (decimal or 0x…)<input data-id value="${escapeHtml(seed)}"></label><label>Name<input data-name value="New custom multi"></label></div><div class="actions"><button class="primary" data-create>Create in custom layer</button><button data-cancel>Cancel</button><span class="status" data-status></span></div>`);root.querySelector('[data-cancel]').onclick=()=>root.remove();root.querySelector('[data-create]').onclick=async()=>{const id=root.querySelector('[data-id]').value,name=root.querySelector('[data-name]').value,status=root.querySelector('[data-status]');status.textContent='Creating…';try{await request('PUT',`/api/assets/editor/entry/multi/${encodeURIComponent(id)}`,{value:{name,components:[]}});root.remove();await refreshState();state.kind='multi';$('source-filter').value='custom';state.offset=0;await loadEntries();await selectEntry(id);toast(`Custom multi ${id} created.`)}catch(error){status.textContent=error.message}}}
-async function removeCustom(){const source=state.selected?.source,root=modal(source==='custom'?'Delete custom asset':'Restore native asset',`<p>${source==='custom'?'This ID has no native fallback and will disappear from the catalogue.':'The custom layer will be removed and the extracted Ultima asset will become visible again.'}</p><div class="actions"><button class="danger" data-confirm>Confirm</button><button data-cancel>Cancel</button></div>`);root.querySelector('[data-cancel]').onclick=()=>root.remove();root.querySelector('[data-confirm]').onclick=async()=>{try{await request('DELETE',`/api/assets/editor/override/${encodeURIComponent(state.kind)}/${encodeURIComponent(state.selected.id)}`,{});root.remove();state.selected=null;await refreshState();await loadEntries();toast(source==='custom'?'Custom asset deleted.':'Native asset restored.')}catch(error){toast(error.message,'error')}}}
+function showNewMulti(seed=''){if(!canReplaceAsset())return;const root=modal('New multi blueprint',`<div class="hint">A free ID creates a new house, boat or add-on blueprint. An Ultima ID creates a reversible custom override without changing multi.json.</div><div class="form-grid"><label>Multi ID (decimal or 0x…)<input data-id value="${escapeHtml(seed)}"></label><label>Name<input data-name value="New custom multi"></label></div><div class="actions"><button class="primary" data-create>Create in custom layer</button><button data-cancel>Cancel</button><span class="status" data-status></span></div>`);root.querySelector('[data-cancel]').onclick=()=>root.remove();root.querySelector('[data-create]').onclick=async()=>{const id=root.querySelector('[data-id]').value,name=root.querySelector('[data-name]').value,status=root.querySelector('[data-status]');status.textContent='Creating…';try{await request('PUT',`/api/assets/editor/entry/multi/${encodeURIComponent(id)}`,{value:{name,components:[]}});root.remove();await refreshState();state.kind='multi';$('source-filter').value='custom';state.offset=0;await loadEntries();await selectEntry(id);toast(`Custom multi ${id} created.`)}catch(error){status.textContent=error.message}}}
+async function removeCustom(){if(!canReplaceAsset())return;const source=state.selected?.source,root=modal(source==='custom'?'Delete custom asset':'Restore native asset',`<p>${source==='custom'?'This ID has no native fallback and will disappear from the catalogue.':'The custom layer will be removed and the extracted Ultima asset will become visible again.'}</p><div class="actions"><button class="danger" data-confirm>Confirm</button><button data-cancel>Cancel</button></div>`);root.querySelector('[data-cancel]').onclick=()=>root.remove();root.querySelector('[data-confirm]').onclick=async()=>{try{await request('DELETE',`/api/assets/editor/override/${encodeURIComponent(state.kind)}/${encodeURIComponent(state.selected.id)}`,{});root.remove();state.selected=null;await refreshState();await loadEntries();toast(source==='custom'?'Custom asset deleted.':'Native asset restored.')}catch(error){toast(error.message,'error')}}}
 async function renderPatches(){
+  if(!leaveDetail())return;
+  clearTimeout(searchTimer);
+  setListEnabled(false);
   const revision=++state.selectionRevision;
-  clearInterval(state.animationTimer);
-  state.animationTimer=null;
   state.kind=null;
   state.selected=null;
   $('main').replaceChildren();
   renderModules();
   $('rows').innerHTML='<div class="empty">Runtime remaps are edited as one versioned document.</div>';try{const data=await request('GET','/api/assets/editor/patches');
   if(revision!==state.selectionRevision)return;
-  $('main').innerHTML=`<div class="detail-head"><h2>Runtime remaps</h2><span class="badge">gumps · statics · hues</span></div><div class="hint">A remap points an existing ID to another ID. Custom PNGs remain a separate, persistent layer.</div><textarea id="patch-json" spellcheck="false">${escapeHtml(JSON.stringify(data.value,null,2))}</textarea><div class="actions"><button id="patch-save" class="primary">Save remaps</button><span class="status">mtime ${data.mtime}</span></div>`;$('patch-save').onclick=async()=>{try{const value=JSON.parse($('patch-json').value);const result=await request('PUT','/api/assets/editor/patches',{value,expectedMtime:data.mtime});toast(`Remaps saved. Backup: ${result.backup||'none'}`);if(revision===state.selectionRevision)renderPatches()}catch(error){toast(error.message,'error')}}}catch(error){toast(error.message,'error')}}
+  $('main').innerHTML=`<div class="detail-head"><h2>Runtime remaps</h2><span class="badge">gumps · statics · hues</span></div><div class="hint">A remap points an existing ID to another ID. Custom PNGs remain a separate, persistent layer.</div><textarea id="patch-json" spellcheck="false">${escapeHtml(JSON.stringify(data.value,null,2))}</textarea><div class="actions"><button id="patch-save" class="primary">Save remaps</button><span class="status">mtime ${data.mtime}</span></div>`;$('patch-save').onclick=async()=>{
+    if(state.saving)return;
+    saving(true);
+    try{const value=JSON.parse($('patch-json').value);const result=await request('PUT','/api/assets/editor/patches',{value,expectedMtime:data.mtime});toast(`Remaps saved. Backup: ${result.backup||'none'}`);markDraft(false);
+    }catch(error){toast(error.message,'error');return}
+    finally{saving(false)}
+    if(revision===state.selectionRevision)await renderPatches();
+  }}catch(error){toast(error.message,'error')}}
 async function validateAssets(){const button=$('validate');button.disabled=true;button.textContent='Starting…';try{const started=await request('POST','/api/assets/editor/validation-jobs',{});const id=started.job?.id;if(!id)throw new Error(started.error||'validation job did not start');for(;;){const snapshot=await request('GET',`/api/assets/editor/validation-jobs/${encodeURIComponent(id)}`);const job=snapshot.job;if(!job)throw new Error(snapshot.error||'validation job disappeared');const p=job.progress||{};button.textContent=`Validating ${p.completed||0}/${p.total||'?'}…`;if(job.status==='running'){await new Promise(resolve=>setTimeout(resolve,350));continue}if(job.status==='cancelled')throw new Error('validation cancelled');const result=job.result;if(!result)throw new Error(job.error||'validation failed');const failed=result.checks.filter((check)=>!check.ok);toast(result.ok?`Validated native and custom layers in ${result.ms} ms`:`Errors: ${failed.map((row)=>row.kind).join(', ')}`,result.ok?'good':'error');showValidationReport(result);break}}catch(error){toast(error.message,'error')}finally{button.disabled=false;button.textContent='Validate'}}
-let searchTimer;$('query').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{state.offset=0;loadEntries()},280)});$('query').addEventListener('keydown',(event)=>{if(event.key==='Enter'){clearTimeout(searchTimer);state.offset=0;loadEntries()}});$('find').onclick=()=>{state.offset=0;loadEntries()};$('source-filter').onchange=()=>{state.offset=0;loadEntries()};$('open-id').onclick=openExactId;$('new-custom').onclick=()=>state.kind==='multi'?showNewMulti():showCustomAsset();$('patches').onclick=renderPatches;$('validate').onclick=validateAssets;$('prev').onclick=()=>{state.offset=Math.max(0,state.offset-state.limit);loadEntries()};$('next').onclick=()=>{state.offset+=state.limit;loadEntries()};init();
+let searchTimer;$('query').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{state.offset=0;loadEntries()},280)});$('query').addEventListener('keydown',(event)=>{if(event.key==='Enter'){clearTimeout(searchTimer);state.offset=0;loadEntries()}});$('find').onclick=()=>{state.offset=0;loadEntries()};$('source-filter').onchange=()=>{state.offset=0;loadEntries()};$('open-id').onclick=openExactId;$('new-custom').onclick=()=>{const frame=$('main').querySelector('.model-inline');frame?.dispatchEvent(new Event('model-close'));if(frame?.isConnected)return;if(state.kind==='multi')showNewMulti();else showCustomAsset()};$('patches').onclick=renderPatches;$('validate').onclick=validateAssets;$('prev').onclick=()=>{state.offset=Math.max(0,state.offset-state.limit);loadEntries()};$('next').onclick=()=>{state.offset+=state.limit;loadEntries()};init();
 </script>
 </body>
 </html>

@@ -1499,8 +1499,8 @@ const SERVER_TCP_TAB_ID = '__server_tcp__';
 const SERVER_TCP_TAB_LABEL = 'Bridge';
 /** True only when the operator actually enabled the TCP toggle for the
  *  given service group. Without this, WS-port diagnostic lines (which
- *  fire even with TCP off) created an empty Bridge tab — Marcin wanted
- *  it suppressed when there's no real TCP listener behind it. */
+ *  fire even with TCP off) created an empty Bridge tab even
+ *  when there was no TCP listener. */
 function _tcpToggleEnabled(id) {
   const cb = document.getElementById('tcp-enable-' + id)
     || (id === 'admin' ? document.getElementById('tcp-enable-server') : null);
@@ -1523,8 +1523,8 @@ uo.onState(({ id, running }) => {
 
 // UO_TCP_PORT is deliberately absent — the toolbar "TCP" checkbox is the
 // single source of truth for whether the raw-TCP listener starts. Adding
-// it to the drawer would re-create the bug Marcin reported (port 2594
-// appearing despite no explicit opt-in) because loadSettings() pre-fills
+// it to the drawer would start a listener on port 2594 without
+// explicit opt-in because loadSettings() pre-fills
 // inputs from DEFAULTS and readEnvOverride() unconditionally forwards
 // non-empty values to the spawned child.
 const SETTINGS_FIELDS = [
@@ -1638,8 +1638,8 @@ function showModal(title, html, actions) {
     </div>
   `;
   // Every action button auto-closes the modal AFTER its handler resolves
-  // unless the handler returns `false` (rare opt-out). Marcin reported the
-  // "Stop & close" button left the dialog hanging because the action
+  // unless the handler returns `false` (rare opt-out). Previously,
+  // the "Stop & close" button left the dialog open because the action
   // never called closeModal — only Cancel did. Centralising the close
   // here makes that mistake impossible.
   const els = document.querySelectorAll('.modal .actions button');

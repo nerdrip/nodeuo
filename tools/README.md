@@ -128,6 +128,12 @@ catalogue and NPC outfits against all six extracted maps. Run
 `pnpm release:check` for the [full release checks](../docs/operations/field-release.md#check-a-candidate-locally).
 Add `--github` to include open Dependabot alerts when signed in with GitHub CLI.
 
+With [local assets](../packages/extractor/README.md) installed, use
+`pnpm audit:servuo-item-art` for inventory graphics, colours and blueprint
+IDs. Run `pnpm audit:classic-equipment` for wearable layers and transformations.
+The latter writes `artifacts/audit/classic-equipment/wearables.tsv` and
+`summary.json`. See [how to read the results](../docs/admin/item-studio.md#reading-the-classic-world-preview).
+
 To repeat individual checks of the admin panel, use the following commands.
 The browser checks start temporary servers.
 

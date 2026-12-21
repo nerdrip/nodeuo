@@ -471,9 +471,9 @@ export function registerEntityRoutes(routes, {
 
   // ---- "Teleport ME" — server picks the admin's character ---------------
   //
-  // Marcin's request: stop asking the UI for a mobile serial. The admin
-  // is logged in, the server knows their account, look up the
-  // characters there. If exactly one → teleport it. If more → return
+  // Look up the authenticated admin's characters on the server.
+  // The UI does not need to supply a mobile serial. Teleport the
+  // only character automatically. For multiple characters return
   // 409 + the list so the UI shows a tiny picker modal.
   routes.push({
     method: 'POST', path: '/api/me/teleport',

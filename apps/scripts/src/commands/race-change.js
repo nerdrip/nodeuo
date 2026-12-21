@@ -16,6 +16,7 @@ export default function register(api) {
         return;
       }
       sys.openRaceChangeGump(gumps, ctx.state, (mob, race) => {
+        if (mob._costumeSerial) return ctx.state.sendSystemMessage('Remove your costume before changing race.');
         mob.race = race;
         // Body remap (canonical ServUO):
         const BODY_BY_RACE = {

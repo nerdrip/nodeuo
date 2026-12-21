@@ -469,6 +469,8 @@ describe('item-scripts (PHASE BN)', () => {
       items: { createItem, destroyItem, setItemParent },
     });
 
+    const belt = { itemId:0xA1F6, servuoClass:'FirstAidBelt', servuoClasses:['FirstAidBelt','Bandage','EnhancedBandage'] };
+    expect(script.onDrop(world, fountain, belt, mob)).toEqual({handled:true, consumeHeld:false});
     expect(script.onDrop(world, fountain, stack, mob)).toBe(true);
     const enhanced = [...world.items.values()].find((it) => it.servuoClass === 'EnhancedBandage');
     expect(enhanced).toMatchObject({
@@ -514,6 +516,8 @@ describe('item-scripts (PHASE BN)', () => {
       items: { destroyItem, setItemParent },
     });
 
+    const fountain = { itemId:0x2AC0, servuoClass:'FountainOfLife', servuoClasses:['FountainOfLife','EnhancedBandage'] };
+    expect(script.onDrop(world, belt, fountain, mob)).toEqual({handled:true, consumeHeld:false});
     expect(script.onDrop(world, belt, a, mob)).toBe(true);
     expect(a.parent).toBe(belt.serial);
     expect(script.onDrop(world, belt, b, mob)).toBe(true);

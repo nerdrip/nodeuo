@@ -78,15 +78,26 @@ try {
   await page.fill('#u', 'admin');
   await page.fill('#p', 'audit-secret');
   await Promise.all([page.waitForURL(base + '/'), page.click('#btn')]);
-  await page.waitForSelector('#tabs [data-tab="dressingroom"]');
+  await page.waitForSelector('#tabs [data-tab="studio"]:visible');
   assert.equal(previews.length, 0);
-  await Promise.all([page.waitForURL(base + '/dressing-room'), page.click('[data-tab="dressingroom"]')]);
+  await page.click('[data-tab="studio"]');
+  await Promise.all([page.waitForURL(base + '/dressing-room'), page.click('#content-nav a[href="/dressing-room"]')]);
   await rendered();
   const originals = await page.isVisible('#modes');
   const bodies = ['400','401','605','606','666','667'];
   assert.deepEqual(await page.locator('#body option').evaluateAll(options => options.map(o => o.value)), bodies);
   for (const mode of originals ? ['originals', 'classic'] : ['classic']) {
     if (originals) await page.click('[data-mode="' + mode + '"]');
+    await page.fill('#search','BarreraaksRing');
+    await page.locator('#results [data-index]').first().click();
+    const transformed=await rendered();
+    assert.match(transformed.find(scene=>scene.id==='map').note,/World form 0x014e/);
+    await page.fill('#search','BloodwormCostume');
+    await page.locator('#results [data-index]').first().click();
+    assert.match(await page.textContent('#toast'),/Remove the current transformation/);
+    await page.click('#clear');
+    await page.fill('#search','');
+    await rendered();
     for (const body of bodies) {
       await page.selectOption('#body', body);
       await page.selectOption('#sets', Number(body) >= 666 ? 'gargoyle' : 'guard');

@@ -75,7 +75,8 @@ afterEach(async()=>{
 describe('NPC Studio and local content layers',()=>{
   it('authenticates pages and APIs and requires fresh, same-origin admin writes',async()=>{
     const gm = await login('observer');
-    for (const url of ['/npc-studio',catalog,'/api/npc-studio/preview?mode=classic',definition,restore]) {
+    for (const url of ['/npc-studio',catalog,'/api/npc-studio/preview?mode=classic',
+      '/api/npc-studio/animations?body=59','/api/npc-studio/clip?body=59',definition,restore]) {
       const body = [definition,restore].includes(url) ? {} : undefined;
       expect((await request(url,body,undefined,'')).status).toBe(url==='/npc-studio'?302:401);
       expect((await request(url,body,undefined,gm)).status).toBe(403);

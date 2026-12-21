@@ -142,10 +142,10 @@ describe('admin route safety and editor behavior', () => {
     const nav = /<nav id="tabs">([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
     expect(nav).not.toMatch(/data-tab="(?:items|scripts|data|data-editor|world-design|animations)"/);
     expect(nav).toContain('data-tab="world" data-min-rank="4"');
-    expect(nav).toContain('data-tab="dressingroom" data-min-rank="4"');
-    expect(source).toContain("registerTab('dressingroom', () => { location.assign('/dressing-room'); })");
-    expect(nav).toContain('data-tab="studio"');
-    expect(nav).toContain('data-tab="assets"');
+    expect(nav).not.toMatch(/data-tab="(?:dressingroom|assets|npcstudio|itemstudio|modelstudio)"/);
+    expect(nav).toContain('data-tab="studio" data-min-rank="3"');
+    expect(source).toContain('ContentNav.shortcuts');
+    expect(html).toContain('/admin-assets/content-nav.js');
     expect(nav).toContain('data-tab="scriptstudio"');
     expect(nav).toContain('data-tab="isoeditor"');
   });
@@ -203,7 +203,7 @@ describe('admin route safety and editor behavior', () => {
       files: ['config/housedata.json'], preview: 'housing',
     });
     expect(catalog.domains.find((domain) => domain.id === 'multis')).toMatchObject({
-      preview: 'multi', workbench: '/assets-workbench?kind=multi&embedded=1',
+      preview: 'multi', workbench: '/assets-workbench?kind=multi',
     });
     expect(catalog.domains.find((domain) => domain.id === 'world')).toMatchObject({
       files: ['world/xmlspawners.json'], preview: 'world',

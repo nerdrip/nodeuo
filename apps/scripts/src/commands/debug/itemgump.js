@@ -200,8 +200,8 @@ function broadcastEntityRefresh(api, ent, fields, state = null) {
         if (api.protocol.containerContentUpdate) {
           const upd = api.protocol.containerContentUpdate(ent, ent.parent);
           if (owner?.client) owner.client.send(upd);
-          // Also echo to the GM if they're not the owner — Marcin's
-          // bug repro: `[itemgump` on an item in another player's pack
+          // Also send the update to the GM when inspecting another
+          // player's pack. Running `[itemgump` on an item in the pack
           // (or on a snooped container) committed the hue change on
           // the server side but the GM's open snoop gump never saw a
           // 0x25 because only `owner.client` got the packet. Now the

@@ -59,6 +59,19 @@ export default function register(api) {
         name = tpl.label ?? tpl.name ?? arg;
         if (ctx.args[2] == null) hue = tpl.hue ?? 0;
       }
+      const kind = tpl?.servuoArt?.kind;
+      if (kind === 'marker' || tpl?.visible === false) {
+        ctx.state.sendSystemMessage('This is a hidden world marker. Place it in the world instead of a backpack.');
+        return;
+      }
+      if (!Number.isInteger(itemId) || itemId < 1 || itemId > 0xFFFF) {
+        const reason = kind === 'multi' || kind === 'components'
+          ? 'Use its deed or place the structure in the world.'
+          : kind === 'parameter' ? 'Choose a specific graphic or a standalone definition.'
+            : 'Choose a valid inventory graphic.';
+        ctx.state.sendSystemMessage(`${arg} has no inventory graphic. ${reason}`);
+        return;
+      }
       const item = api.game.mobile.giveItem(ctx.sender, {
         itemId, hue, amount,
         name,

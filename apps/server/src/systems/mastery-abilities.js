@@ -182,6 +182,7 @@ registerMastery({
 
 registerMastery({
   name: 'WhiteTigerForm', mana: 50, cooldownMs: 120_000, school: 'caster',
+  canUse(mob) { return !mob._costumeSerial; },
   // Transform into white tiger; +AR, +damage, lose spells.
   apply(_w, mob) {
     applyTimer(mob, '_whiteTigerUntil', 60_000);

@@ -199,6 +199,38 @@ describe('admin asset routes', () => {
     expect(Buffer.concat(chunks).length).toBeGreaterThan(8);
   });
 
+  it('resolves high static IDs in the global atlas and never substitutes unrelated local art', async () => {
+    const assetsDir = fixture();
+    const routes = [];
+    registerAssetRoutes(routes, { assetsDir });
+    try {
+      fs.writeFileSync(path.join(assetsDir, 'static-atlas.json'), JSON.stringify({
+        tiles: {
+          [0x75d8]: { page: 0, u: 0, v: 0, w: 1, h: 1 },
+          [0xb5d8]: { page: 0, u: 0, v: 0, w: 2, h: 308 },
+          [0x95f6]: { page: 0, u: 0, v: 0, w: 1, h: 1 },
+        },
+      }));
+      await sharp({ create: { width: 2, height: 308, channels: 4, background: '#ad4400' } })
+        .png().toFile(path.join(assetsDir, 'static-atlas-000.png'));
+      const read = async (id) => {
+        const response = {};
+        const res = {
+          writeHead(status) { response.status = status; },
+          end(bytes) { response.bytes = bytes; },
+        };
+        await route(routes, 'GET', '/api/assets/editor/preview/:kind/:id').run({
+          params: { kind: 'static', id }, query: new URLSearchParams(), res,
+        });
+        return response;
+      };
+      const sail = await read(0x75d8);
+      expect(sail.status).toBe(200);
+      expect(await sharp(sail.bytes).metadata()).toMatchObject({ width: 2, height: 308 });
+      expect((await read(0x95f6)).status).toBe(404);
+    } finally { fs.rmSync(assetsDir, { recursive: true, force: true }); }
+  });
+
   it('extracts an atlas preview while parsing its manifest in a worker', async () => {
     const assetsDir = fixture();
     fs.writeFileSync(path.join(assetsDir, 'gump-atlas.json'), JSON.stringify({

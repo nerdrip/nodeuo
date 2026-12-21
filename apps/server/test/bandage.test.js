@@ -131,6 +131,23 @@ describe('[bandage', () => {
     expect(world.items.get(b).amount).toBe(2);
   });
 
+  it('does not consume belts, fountains or another definition with the same graphic as a bandage', () => {
+    const belt = putFirstAidBelt(world, mob.serial, {
+      layer:0, servuoClass:'FirstAidBelt', servuoClasses:['FirstAidBelt','Bandage','EnhancedBandage'],
+    });
+    const fountain = putBandage(world, mob.serial, 1);
+    Object.assign(world.items.get(fountain), {
+      itemId:0x2AC0, servuoClass:'FountainOfLife', servuoClasses:['FountainOfLife','FountainOfLifeDeed','EnhancedBandage'],
+    });
+    const unrelated = putBandage(world, mob.serial, 1);
+    world.items.get(unrelated).definitionId = 'custom-decoration';
+    const changed = putBandage(world, mob.serial, 2);
+    Object.assign(world.items.get(changed), {definitionId:'enhanced-bandage', itemId:0x1234});
+    bandage('self');
+    for (const id of [belt,fountain,unrelated]) expect(world.items.get(id)?.amount).toBe(1);
+    expect(world.items.get(changed).amount).toBe(1);
+  });
+
   it('finds bandages inside nested backpack containers', () => {
     const bag = {
       serial: 0x4000_1000,

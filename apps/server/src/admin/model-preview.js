@@ -130,7 +130,12 @@ async function drawStock(g, kind, id, pose) {
   const scene = { ...origin, houses: [], objects: [], ground: [], half: 18 };
   if (kind === 'multi') {
     const house = sampleBuilding({ ...center, multiId: id }, local, origin);
-    if (!house) throw Error('No matching multi in local assets.');
+    if (!house) {
+      const tiles = local.multiTiles(id);
+      if (tiles?.length && tiles.every(t => !t?.id || t?.visible === false))
+        throw Error('This blueprint contains only a footprint or hidden fixtures. Inspect it in 2D artwork.');
+      throw Error('No matching multi in local assets.');
+    }
     scene.houses.push(house);
   } else {
     const row = staticEntry(tiledata, id);
@@ -149,6 +154,7 @@ async function drawStock(g, kind, id, pose) {
   const handled = drawBuildings(g, scene);
   drawPaths(g, scene, handled);
   drawLife(g, scene, handled);
+  return scene.houses[0]?.boat === true;
 }
 
 // A small freestanding platform. Brass marks indicate the horizontal axes.
@@ -341,13 +347,14 @@ export function createPreview(canvas, onError) {
         !stock && record.shape === 'glb' && record.mesh?.rig
           ? prepareRig(record, { ...center, ...pose })
           : null;
+      let ship = false;
       if (record.variant === 'outfit' && fitting) {
         // The procedural garment has no standalone mesh. Measure the
         // complete fitted mannequin shown by the character renderer.
         const art = await previewArt();
         if (nonce !== token) return;
         fitEquipment(g, record, fitting, pose, art, stock);
-      } else if (stock) await drawStock(g, record.kind, record.id, pose);
+      } else if (stock) ship = await drawStock(g, record.kind, record.id, pose);
       else if (prepared) drawRig(g, prepared);
       else drawModel(g, record, { ...center, ...pose });
       if (token !== nonce) return;
@@ -496,6 +503,7 @@ export function createPreview(canvas, onError) {
         inspect: context.editing && prepared ? { prepared, data: data.slice(0, count * 3 * STRIDE) } : null,
         count,
         size: modelSize ?? size,
+        ship,
         fit,
         depth: -lo[1],
         accelerated: gpu.stats.rigActors > 0,

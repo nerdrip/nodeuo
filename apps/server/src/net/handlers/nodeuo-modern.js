@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { playerAnimation } from '@uo/protocol';
-import { hidesPublicInterior, mobileInViewerLayer } from './query-visibility.js';
+import { canQueryMobile, hidesPublicInterior, mobileInViewerLayer } from './query-visibility.js';
 import {
   buildNodeUOManifest,
   createNodeUOMessage,
@@ -255,13 +255,33 @@ export function hasWornArt(item) {
     || item.itemId > 0x7fff);
 }
 
+// 0x78 carries the transformed creature. Keep the underlying paperdoll
+// separate so opening it never changes the body seen on the map.
+function sendCostumeAppearance(state, mob) {
+  const mask = state.ctx.world.items.get(mob._costumeSerial);
+  if (!mask?.layer || mask.parent !== mob.serial || !canQueryMobile(state, mob)) return;
+  sendNodeUOChannel(state, {
+    channel: NodeUOChannel.Combat, namespace: 'nodeuo.animation',
+    payload: { serial: mob.serial, costume: {
+      item: mask.serial, layer: mask.layer, form: mob.body, body: mob._origBody, hue: mob._origHue,
+    } },
+  });
+}
+
 export function queueAppearance(state, packet) {
   if (state.nodeUOJsonTransport) queueWornArt(state, packet);
-  if (packet.length < 19 || packet[0] !== 0x78 || !state.nodeUOJsonTransport
-    || !state.supportsNodeUO?.(NodeUOFeature.SemanticAnimation)) return;
+  if (!state.nodeUOJsonTransport || !state.supportsNodeUO?.(NodeUOFeature.SemanticAnimation)) return;
+  if (packet[0] === 0x2e && packet.length === 15) {
+    const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength);
+    const owner = state.ctx.world.mobiles.get(view.getUint32(9));
+    if (owner?._costumeSerial === view.getUint32(1)) sendCostumeAppearance(state, owner);
+    return;
+  }
+  if (packet.length < 19 || packet[0] !== 0x78) return;
   const serial = ((packet[3] << 24) | (packet[4] << 16) | (packet[5] << 8) | packet[6]) >>> 0;
   const body = (packet[7] << 8) | packet[8];
   const mob = state.ctx.world?.mobiles?.get(serial);
+  if (mob?._costumeSerial && mob.body === body) return sendCostumeAppearance(state, mob);
   const key = mob?.definitionId ?? mob?.kind;
   if (!mob || mob.client || mob === state.mobile || mob.hidden || (mob.flags & 0x80) || body !== mob.body
     || typeof key !== 'string' || !/^[a-z0-9][a-z0-9-]{0,95}$/.test(key)) return;
@@ -1021,6 +1041,7 @@ export function initializeNodeUOModern(state) {
   if (state.nodeUOJsonTransport && state.supportsNodeUO?.('world.progressive-snapshot')) {
     sendNodeUOProgressiveSnapshot(state);
   } else sendNodeUOWorldSnapshot(state);
+  if (state.mobile._costumeSerial) sendCostumeAppearance(state, state.mobile);
   const day = state.ctx.dayNight;
   sendNodeUOChannel(state, {
     channel: NodeUOChannel.World, namespace: 'nodeuo.timeline', kind: NodeUOChannelMessage.Snapshot,

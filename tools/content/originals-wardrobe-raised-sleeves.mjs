@@ -11,6 +11,17 @@ const shirts = {
   736:[509,541],907:[501,550,41],908:[500,541],911:[463,510],914:[502,540],
   915:[507,575,48],1413:[520,542],486:[513,540],
 };
+// Short sleeves end above the elbow. The 913 shirt is a sleeveless
+// waistcoat, while the 913 tunic has two large, gathered sleeves. Measure
+// their side seams and cuff centres on the projected plate, per build.
+// [cuff row, last row, men's left/right seam and cuff, women's equivalents]
+const shortSleeves = {
+  735: [451,476, [68,83,105,117], [54,71,86,98]],
+  909: [440,465, [62,74,97,111], [50,62,79,91]],
+  910: [435,456, [65,77,100,110], [52,65,79,91]],
+  912: [469,530, [56,68,102,116], [45,58,80,92]],
+  913: [450,470, [63,76,103,116], [51,64,82,94]],
+};
 const gowns = new Map([
   [-2,518,575,51,680],[-1,522,585,49,651],[341,530,619,41,650],[342,539,628,44,658],
   [447,497,525,0,532],[448,498,527,0,536],[469,540,578,46,591],[517,543,602,50,612],
@@ -266,8 +277,62 @@ function trim(target) {
 }
 const cache = new Map();
 
+// Work on the already posed plate. The two cuff centres follow the turn
+// of their own arm. Keep the centre of the shirt still and pull a narrow
+// band of shaded cloth over the seam exposed by lifting each sleeve.
+function shortSleeve(target,female,anim) {
+  const [cuff,last,men,women] = shortSleeves[anim];
+  const source = { ...target, data:Buffer.from(target.data) };
+  for (const { sign } of stance(female).arms) {
+    const side=sign<0 ? 0 : 1;
+    const fit=female ? women : men;
+    const seam=fit[side], centre=fit[side+2];
+    const joint=sign<0 ? (female ? 83 : 89) : (female ? 90 : 88);
+    // The bells of the jester sleeve extend beside a flared skirt.
+    const cut = y => seam+fraction(430-y,0,35)*3+
+      (anim===912 ? fraction(y-460,0,65)*(side?36:24) : 0);
+    const hem=sign<0 ? 419 : 409;
+    const cap=female ? 337 : 334;
+    const shoulder=female ? 356 : 350;
+    const scale=female ? 1.07 : 0.88;
+    for(let y=320;y<=last;y++) {
+      const row=mix(shoulder,cuff,(y-cap)/(hem-cap));
+      const allowance=fraction(y,365,397)*(1-fraction(y,421,454));
+      const edge=cut(y)+(anim===912 ? 11 : 1)*allowance;
+      const blend=fraction(y,369,402);
+      const lap=fraction(y,366,406);
+      const u=fraction(y,cap,hem);
+      const out=mix(female ? 9 : 0,joint-centre,u);
+      for (let d=24;d<=172;d++) {
+        const x=365+sign*d;
+        const i=4*(y*target.width+x);
+        const inside=d<edge;
+        const weight=mix(fraction(d,24,70),inside?0:1,blend);
+        const shade=inside ? fraction(y,379,409)*(1-fraction(y,435,458))*fraction(d,edge-22,edge) : 0;
+        if (!weight && !shade) continue;
+        target.data[i+3]=0;
+        const sy=mix(y,row,weight);
+        if (sy>last) continue;
+        const offset=centre+(d-centre-out)/scale;
+        const src=mix(d,offset,weight)-shade*(anim===912 ? 15 : 9);
+        if (src<cut(sy) && !inside && sy>429) continue;
+        paint(source,target,x,y,sign,sy,src,1-shade*0.45);
+        // A turned cuff can project in front of the ribs. Let the overlap
+        // grow from the armpit, preserving the placket and the waist below.
+        if (inside && d>edge-18*lap && row<=last && offset>=cut(row)+2) {
+          paint(source,target,x,y,sign,row,offset,1-fraction(edge-d,0,12)*0.18);
+        }
+      }
+    }
+  }
+}
+
 export async function raiseSleeves(flat,target,style,female) {
   const {anim,base,layer} = style;
+  if ((layer===17 || (layer===5 && anim===735)) && shortSleeves[anim]) {
+    shortSleeve(target,female,anim);
+    return;
+  }
   const iron=base==='sleeves';
   const measure=iron ? [529,536] : layer===22 ? gowns.get(anim) :
     (layer===5 || layer===17) && shirts[anim];

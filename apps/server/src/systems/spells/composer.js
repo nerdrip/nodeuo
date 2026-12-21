@@ -5,6 +5,7 @@ import {
   worldItemSA,
 } from '@uo/protocol';
 import { NodeUOFeature, NodeUOSpellComposerMessage } from '@uo/nodeuo-protocol';
+import { GEM_ART, isRuby } from '../../../../scripts/src/_gem-art.js';
 import { sendNodeUOEvent } from '../../net/handlers/nodeuo-modern.js';
 import { getSpell, registerSpell, unregisterSpell } from './registry.js';
 import { containerChildrenRecursive, destroyItem } from '../../world/items.js';
@@ -564,7 +565,7 @@ function spellMetrics(draft) {
 
 const SCHEMA_MATERIALS = Object.freeze({
   blank: Object.freeze({ definitionId: 'blank-scroll', artId: 0x0E34, name: 'blank scroll' }),
-  ruby: Object.freeze({ definitionId: 'ruby', artId: 4217, name: 'ruby' }),
+  ruby: Object.freeze({ definitionId: 'ruby', artId: GEM_ART.Ruby, name: 'ruby' }),
   focus: Object.freeze({ definitionId: 'reagent-black-pearl', artId: 3962, name: 'black pearl' }),
   fire: Object.freeze({ definitionId: 'reagent-sulfurous-ash', artId: 3980, name: 'sulfurous ash' }),
   cold: Object.freeze({ definitionId: 'reagent-mandrake', artId: 3974, name: 'mandrake root' }),
@@ -1488,14 +1489,18 @@ export class SpellComposerService {
       ?? source?.parent ?? mobile.serial;
     const carried = [...containerChildrenRecursive(world, packSerial)];
     const matches = (item, material) => {
+      if (material.definitionId === 'ruby') return isRuby(item);
       if (item.definitionId === material.definitionId) return true;
+      const artId = Number(item.artId ?? item.itemId);
       if (material.definitionId === 'blank-scroll') {
-        // Introduction letters and other written scrolls share the art.
-        return item.category === 'blank-scroll' || item.definitionId === 'scroll-blank'
-          || (!item.definitionId && !item.script && (item.itemId|0) === material.artId
+        // Accept both our scribe's parchment and ServUO BlankScroll. Written
+        // scrolls and introduction letters can share the same artwork.
+        const key = item.definitionId || item.tagId;
+        return item.category === 'blank-scroll' || key === 'scroll-blank' || key === 'BlankScroll'
+          || (!key && !item.script && (artId === material.artId || artId === 0x0EF3)
             && (!item.name || /^(a )?blank scrolls?$/i.test(item.name)));
       }
-      return (item.itemId|0) === material.artId && !item.script;
+      return artId === material.artId && !item.script;
     };
     if (!admin) {
       const missing = requirements.filter((material) => carried

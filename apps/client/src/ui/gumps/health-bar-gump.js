@@ -14,8 +14,8 @@
 //
 // The earlier implementation drew the background as a parchment
 // ResizePic (0x0A28) and painted bars with raw Pixi Graphics. It looked
-// nothing like the real UO bar — Marcin asked for it to match the
-// vanilla layout exactly. We now mount the canonical UO gump arts
+// different from the vanilla UO layout. To match it exactly,
+// we now mount the canonical UO gump arts
 // (already in our atlas) and stretch the fill arts horizontally per
 // the current ratio.
 
@@ -59,8 +59,8 @@ export class HealthBarGump extends Gump {
   constructor(mobileSerial, x = 280, y = 80) {
     super();
     this.mobileSerial = mobileSerial >>> 0;
-    // RMB-close stays enabled on every bar including self — Marcin wants
-    // the player's own health/mana/stam bar dismissable like every other
+    // RMB-close stays enabled on every bar, including the player's
+    // own health/mana/stam bar. Dismiss it like any other
     // gump. Re-open via shift-drag from the avatar or the topbar
     // healthbar shortcut.
     this.setPosition(x, y);

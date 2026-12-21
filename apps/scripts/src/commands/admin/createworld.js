@@ -288,8 +288,8 @@ export default function register(api) {
       const args = ctx.args ?? [];
       // Preview gump path. Lets the operator inspect what each stage
       // would do (and which catalog files have data) before committing.
-      // Marcin asked for this so [createworld doesn't feel like a black
-      // box — every batch surfaces its plan first.
+      // Show the plan for each batch before [createworld changes
+      // anything so the operator can review the selected scope.
       if (args[0] === 'gump') {
         if (!api.gumps?.send) {
           ctx.state.sendSystemMessage('Gump runtime unavailable — use `[createworld` without `gump` to run.');

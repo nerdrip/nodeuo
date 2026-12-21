@@ -9,7 +9,8 @@ export default {
     const caster = ctx.sender;
     api.combat.animate(api.world, caster, 0x10);
     spawnField(api, ctx, picked, {
-      itemId: 0x398C,                  // FireField east-west ribbon
+      itemId: api.itemTypes?.resolve?.('FireFieldItem')?.itemId ?? 0x398C,
+      northSouthId: api.itemTypes?.resolve?.('FireFieldItem', { variant:'North–south' })?.itemId ?? 0x3996,
       length: 5,
       durationMs: 30_000,
       soundId: 0x20C,

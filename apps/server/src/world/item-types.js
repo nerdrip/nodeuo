@@ -2,9 +2,9 @@
 // RefreshPotion, IronIngot, …) to concrete art ids (UO graphic ids).
 //
 // Source data: `apps/scripts/src/data/config/item-types.json`, produced by
-// `packages/extractor/servuo-item-types.js`. The extractor catches ~2400
-// of ~2700 Item subclasses; the rest inherit their itemId from a base
-// class and don't appear here.
+// `packages/extractor/servuo-item-types.js`. Multi indices and invisible
+// roots are kept separate from inventory sprites. State-specific lookups
+// must not mutate the cached definition or replace an authored override.
 //
 // Resolution chain in `resolve()`:
 //   1. Direct hit on the loaded JSON map (case-sensitive, ServUO-style).
@@ -17,6 +17,7 @@
 // the entry or substitute a sentinel graphic.
 
 import { lazyCatalog } from './content-catalog.js';
+import { beverageArtId } from '../../../scripts/src/_beverage-art.js';
 
 // The native template remains addressable while a local edit is active.
 // Restoring the default can then refresh saved copies by stable identity.
@@ -91,12 +92,43 @@ const SUFFIX_FALLBACK = [
   ['Robe',       0x1F03],
 ];
 
+function withAppearance(row, opts) {
+  const art = row.servuoArt;
+  if (opts.content != null || opts.quantity != null) {
+    const id = beverageArtId(row.definitionId, opts.content, opts.quantity, opts.currentId);
+    if (id !== undefined) {
+      // A disposable bottle is gone when the last serving is consumed.
+      if (id === 0) return null;
+      const brand = row.definitionId === 'SmugglersLiquor' && Object.keys(art?.hues ?? {})
+        .find(label=>label.replaceAll(' ','').toLowerCase()===String(opts.content).replaceAll(' ','').toLowerCase());
+      return {...row, artId:id, itemId:id, hue:brand ? art.hues[brand] : row.hue};
+    }
+  }
+  if (opts.variant != null && art?.variants && Object.hasOwn(art.variants, opts.variant)) {
+    const id = art.variants[opts.variant];
+    if (art.kind === 'multi') return {...row,multiId:id};
+    if (art.kind === 'variant') {
+      const selected = {...row, artId:id, itemId:id, hue:art.hues?.[opts.variant] ?? row.hue};
+      if (row.equipLayer && id !== row.artId) {
+        // A different wand uses its own tile animation and natural gumps.
+        for (const key of ['paperdollGumpId','paperdollMaleGumpId','paperdollFemaleGumpId']) delete selected[key];
+      }
+      return selected;
+    }
+  }
+  return row;
+}
+
 /**
  * Resolve a ServUO type name to an unambiguous definition. `itemId` is kept
  * as a compatibility alias of `artId` for callers that build UO packets.
  *
  * @param {string} typeName        ServUO class name (e.g. "BlackPearl")
  * @param {Object} [opts]
+ * @param {string|number} [opts.content] Drink name or beverage enum.
+ * @param {number} [opts.quantity] Servings remaining.
+ * @param {number} [opts.currentId] Preserve a valid vessel orientation.
+ * @param {string} [opts.variant] Named ServUO state, facing or design.
  * @param {(name:string)=>any} [opts.templateLookup]  optional fallback that
  *   takes a type name and returns `{ itemId }`-shaped row from the
  *   server's hand-authored template registry.
@@ -105,11 +137,11 @@ const SUFFIX_FALLBACK = [
 export function resolveItemType(typeName, opts = {}) {
   if (!typeName) return null;
   const override = authored.get(String(typeName).toLowerCase());
-  if (override) return override;
+  if (override) return override.servuoArt ? withAppearance(override,opts) : override;
   const map = load();
-  if (map[typeName]) return map[typeName];
+  if (map[typeName]) return withAppearance(map[typeName],opts);
   const ci = _ciIndex[String(typeName).toLowerCase()];
-  if (ci) return map[ci];
+  if (ci) return withAppearance(map[ci],opts);
   // Optional template lookup (script-side authored items).
   const t = opts.templateLookup?.(typeName);
   const templateArtId = t?.artId ?? t?.itemId;

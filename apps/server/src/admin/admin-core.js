@@ -521,18 +521,21 @@
   function collectNavigationCommands() {
     const aliases = {
       world: 'create world setup map generation', isoeditor: 'map iso terrain statics',
-      studio: 'editors catalog', dressingroom: 'wardrobe clothing paperdoll outfits',
+      studio: 'content studio catalogues edit world rules profiles',
     };
-    document.querySelectorAll('[data-tab]').forEach((button) => addCommand({
+    const shell = document.getElementById('admin-sections');
+    document.querySelectorAll(shell ? '#tabs [data-tab]' : '[data-tab]').forEach((button) => addCommand({
       id: `tab:${button.dataset.tab}`,
       label: `Open: ${button.textContent.trim()}`,
-      keywords: `navigation tab ${button.dataset.tab} ${aliases[button.dataset.tab] ?? ''}`,
+      keywords: `navigation tab ${button.dataset.tab} ${button.dataset.tab === 'operations' ? '' : button.dataset.hint ?? ''} ${aliases[button.dataset.tab] ?? ''}`,
       visible: () => !button.hidden,
       run: () => button.click(),
     }));
     const studioTab = document.querySelector('#tabs [data-tab="studio"]');
-    if (!studioTab) {
-      addCommand({ id: 'open:studio', label: 'Open: Content Studio', keywords: 'editors catalog', run: () => { location.href = '/studio'; } });
+    if (studioTab) {
+      global.ContentNav?.commands(global.AdminCore, () => Number(document.documentElement.dataset.adminRank || 0), true);
+    } else {
+      if (location.pathname !== '/studio') addCommand({ id: 'open:studio', label: 'Open: Content Studio', keywords: 'editors catalog', run: () => { location.href = '/studio'; } });
       addCommand({ id: 'open:map', label: 'Open: Isometric map editor', keywords: 'map iso terrain statics', run: () => { location.href = '/editor'; } });
     }
     addCommand({ id: 'open:data', label: 'Open: Data tree editor', keywords: 'json data', visible: () => !studioTab?.hidden, run: () => { location.href = '/data-editor'; } });
@@ -545,16 +548,11 @@
       accounts: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M15 3.13a4 4 0 0 1 0 7.75"/><circle cx="9" cy="7" r="4"/>',
       characters: '<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/>',
       studio: '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
-      assets: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m21 15-5-5L5 21"/>',
-      npcstudio: '<path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2M4 5l4 4m12-4-4 4"/><circle cx="12" cy="7" r="4"/>',
-      dressingroom: '<path d="m8 3-6 4 2 5 3-1v10h10V11l3 1 2-5-6-4a4 4 0 0 1-8 0Z"/>',
-      itemstudio: '<path d="m3 7 9-4 9 4v11l-9 4-9-4ZM3 7l9 4 9-4m-9 4v11M8 5l9 4v5"/>',
       world: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
       atelier: '<path d="M9 15 19 3a1.4 1.4 0 0 1 2 2L11 17m0 0q1 5-9 4c4-3 0-7 7-6Z"/>',
       gmland: '<path d="m2 19 7-14 5 10 3-6 5 10Zm4-8 3 2 3-2"/>',
       inspector: '<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M6 10h8m-4-4v8"/>',
       scriptstudio: '<path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 20"/>',
-      modelstudio: '<path d="M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5M12 12v10"/>',
       isoeditor: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/>',
       director: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 8 6 4-6 4Z M6 4v16 M18 4v16"/>',
       'ai-graphs': '<circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="12" cy="19" r="2"/><path d="m6 7 5 10m7-10-5 10M7 5h10"/>',
@@ -577,25 +575,10 @@
       });
       observer.observe(header);
     }
-    const tabs = document.getElementById('tabs');
-    if (tabs && typeof ResizeObserver === 'function') {
-      // Keep the selected section reachable after rotation without moving the page.
-      const observer = new ResizeObserver(() => {
-        const active = tabs.querySelector('[aria-current="page"]');
-        if (!active || active.hidden) return;
-        const { left, right } = active.getBoundingClientRect();
-        const bounds = tabs.getBoundingClientRect();
-        if (left < bounds.left) tabs.scrollLeft += left - bounds.left - 10;
-        if (right > bounds.right) tabs.scrollLeft += right - bounds.right + 10;
-      });
-      observer.observe(tabs);
-      // The signed-in role is known only after the first identity response.
-      tabs.querySelectorAll('button[data-tab]').forEach(button => observer.observe(button));
-    }
   }
   function currentViewKey() {
     const section = document.querySelector('[data-ops-panel]:not([hidden])')?.dataset.opsPanel;
-    return `${location.pathname}:${location.hash || '#default'}${section ? ':' + section : ''}`;
+    return `${location.pathname}:${section ? '#operations' : location.hash || '#default'}${section ? ':' + section : ''}`;
   }
   function firstTable() {
     return [...document.querySelectorAll('main table, main .admin-virtual-table')].find(table => !table.closest('[hidden]'));
@@ -654,17 +637,31 @@
     if (!q) return available.slice(0, 40);
     const terms = q.split(/\s+/).filter(Boolean);
     const score = (entry) => {
-      const text = `${entry.label} ${entry.keywords || ''}`.toLowerCase(); let total = 0;
+      const label = entry.label.toLowerCase();
+      const text = label + ' ' + (entry.keywords || '').toLowerCase();
+      let total = 0;
+      let directMatch = true;
       for (const term of terms) {
         const direct = text.indexOf(term);
-        if (direct >= 0) { total += direct + (text.startsWith(term) ? -20 : 0); continue; }
-        let cursor = 0; let gaps = 0;
-        for (const char of term) { const found = text.indexOf(char, cursor); if (found < 0) { gaps += 40; continue; } gaps += found - cursor; cursor = found + 1; }
-        total += gaps + 20;
+        if (direct >= 0) {
+          total += direct < label.length ? direct / label.length : 1 + direct / text.length;
+          continue;
+        }
+        // Accept abbreviations only when all letters occur in order.
+        let cursor = 0;
+        for (const char of term) {
+          const found = text.indexOf(char, cursor);
+          if (found < 0) return null;
+          cursor = found + 1;
+        }
+        directMatch = false;
+        total += 3 + cursor / text.length;
       }
-      return total;
+      return { entry, score: total, directMatch };
     };
-    return available.map((entry) => ({ entry, score: score(entry) })).filter((row) => row.score < 160)
+    const rows = available.map(score).filter(Boolean);
+    const direct = rows.filter(row => row.directMatch);
+    return (direct.length ? direct : rows)
       .sort((a, b) => a.score - b.score || a.entry.label.localeCompare(b.entry.label)).slice(0, 40).map((row) => row.entry);
   }
   function renderPaletteResults(root) {

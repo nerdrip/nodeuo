@@ -735,7 +735,7 @@ export class LoginScene extends Scene {
     // bare authKey, then 0x91 GameLogin. Without the reconnect ServUO
     // re-runs Encryption.DetermineClientType on the next received
     // packet on the original socket, sees the wrong seed pattern and
-    // logs "Encrypted Client Unsupported". Marcin's symptom exactly.
+    // logs "Encrypted Client Unsupported".
     //
     // Our same-port WS shard (our @uo/server) accepts the in-place
     // continuation just fine — keep the legacy behaviour there since
@@ -786,8 +786,8 @@ export class LoginScene extends Scene {
     // Do NOT send ClientVersion (0xBD) / SystemInfo (0xA4) here. ServUO
     // marks 0xBD as `ingame=true` in PacketHandlers — at the character-
     // list phase state.Mobile is null and ServUO rejects with "Packet
-    // (0xBD) Requires State Mobile" + disconnect (Marcin's symptom on
-    // the bridge path). ClassicUO actually sends ClientVersion only in
+    // (0xBD) Requires State Mobile" and disconnects the bridge
+    // client. ClassicUO actually sends ClientVersion only in
     // RESPONSE to a server-side 0xBD request, never proactively here.
     // We deferred the version push to the in-game phase — see the
     // 0xBD-from-server handler that echoes our version back.

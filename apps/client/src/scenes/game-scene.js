@@ -2833,8 +2833,8 @@ export class GameScene extends Scene {
       // a mini StatusGump). Final dispatch lives in `_onMouseUp` /
       // `_onMouseMove`. Self-drag spawns a self-aware HealthBarGump too
       // (3 bars HP/MP/ST since server has full attribute knowledge for
-      // your own mobile) — Marcin reported he couldn't tear off his own
-      // bar because the previous code skipped self entirely.
+      // your own mobile). Skipping the local player here prevents
+      // dragging out the player's own health bar.
       this._dragMobSerial = hit.serial >>> 0;
       this._dragMobStart  = { x: e.clientX, y: e.clientY };
       this._dragMobShift  = !!e.shiftKey;
@@ -3505,8 +3505,8 @@ export class GameScene extends Scene {
       const dz = newZ - oldZ;
       // Lerp duration MUST match walker.js STEP_DELAY (400/200) so the
       // sprite finishes sliding exactly when the next step is ready —
-      // shorter lerps left a visible pause every tile (Marcin's
-      // "skacze przerywa" report).
+      // a shorter interpolation leaves the sprite stationary between
+      // tiles and makes continuous movement look jerky.
       const dur = reservation.delayMs;
       // Pass the protocol run bit explicitly. Inferring it from duration made
       // a mounted WALK (200 ms) look like Run even though the packet and

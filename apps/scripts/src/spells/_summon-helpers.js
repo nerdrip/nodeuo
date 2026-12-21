@@ -155,8 +155,8 @@ export function summonOne(api, ctx, opts) {
   // gold/loot/AI hookup). When it returns null — happens when the wrapper
   // bails on an edge case OR the script-loaded api.ctx reference drifted —
   // fall back to a direct createMobile so the spell at least produces the
-  // creature visible to nearby players. Marcin reported "vortex unavailable"
-  // even though monsters.json has the kind: this fallback closes that path.
+  // creature visible to nearby players. A missing spawn handler can
+  // otherwise make a vortex unavailable despite its monsters.json entry.
   let mob = null;
   if (caster.nodeUOWorldLayer) spot.nodeUOWorldLayer = caster.nodeUOWorldLayer;
   if (factory && !opts.templateOnly) {

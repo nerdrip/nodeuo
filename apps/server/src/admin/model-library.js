@@ -111,58 +111,58 @@
     return group;
   }
 
-  function open(kind, id, name) {
-    if (!accepts(kind) || !valid(id) || document.querySelector('.model-overlay')) return;
-    const dialog = document.createElement('dialog');
-    dialog.className = 'model-overlay';
-    dialog.setAttribute('aria-label', '3D model editor');
-    const toolbar = document.createElement('div');
-    toolbar.className = 'model-toolbar';
-    const frame = document.createElement('iframe');
-    const params = new URLSearchParams({ kind: families.get(kind), id: String(id), embedded: '1' });
-    frame.src = '/model-studio?' + params;
-    frame.title = '3D Studio for ' + hex(id);
-    const title = document.createElement('strong');
-    title.textContent =
-      name || { art: 'Item / static', body: 'Mobile body', multi: 'Multi / house' }[params.get('kind')];
-    const code = document.createElement('code');
-    code.textContent = hex(id);
-    const back = document.createElement('button');
-    back.type = 'button';
-    back.title = 'Back to the library (Esc)';
-    back.setAttribute('aria-label', back.title);
-    back.className = 'model-back';
-    back.textContent = '×';
-    const close = () => {
-      if (!dialog.open || !frame.dispatchEvent(new Event('model-exit', { cancelable: true }))) return;
-      dialog.close();
-      dialog.remove();
-    };
-    dialog.oncancel = (event) => {
-      event.preventDefault();
-      close();
-    };
-    back.onclick = close;
-    frame.addEventListener('model-close', close);
-    frame.addEventListener('model-published', refresh);
-    toolbar.append(switcher(1, close), title, code, back);
-    dialog.append(toolbar, frame);
-    document.body.append(dialog);
-    dialog.showModal();
+  const assetKinds = { art: 'static', body: 'animation', multi: 'multi' };
+  let prefer3D = new URLSearchParams(location.search).get('view') === '3d';
+
+  // Field pickers belong to an unrelated draft. Keep the picker in
+  // place and open exactly the same asset view as the library uses.
+  function open(kind, id) {
+    if (!accepts(kind) || !valid(id)) return;
+    const params = new URLSearchParams({ kind: assetKinds[families.get(kind)], id, view: '3d' });
+    window.open('/assets-workbench?' + params, '_blank', 'noopener');
+  }
+  function leave() {
+    const frame = document.querySelector('iframe.model-inline');
+    if (!frame) return true;
+    if (!frame.dispatchEvent(new Event('model-exit', { cancelable: true }))) return false;
+    frame.parentElement.classList.remove('show-model');
+    frame.remove();
+    return true;
   }
   function detail(container, kind, entry) {
     if (!accepts(kind) || !valid(entry.id)) return;
     const bar = document.createElement('div');
     bar.className = 'model-toolbar';
-    const name = entry.value?.name;
     const code = document.createElement('code');
     code.textContent = hex(entry.id);
-    bar.append(
-      switcher(0, () => open(kind, entry.id, name)),
-      code,
-      badgeFor(kind, entry.id, true),
-    );
+    function show() {
+      const frame = document.createElement('iframe');
+      frame.className = 'model-inline';
+      const params = new URLSearchParams({ kind: families.get(kind), id: entry.id, embedded: '1' });
+      frame.src = '/model-studio?' + params;
+      frame.title = '3D Studio for ' + hex(entry.id);
+      frame.addEventListener('model-close', () => {
+        const back = bar.querySelector('[data-dimension="2d"]');
+        back.click();
+        if (!frame.isConnected) back.focus();
+      });
+      frame.addEventListener('model-published', refresh);
+      container.classList.add('show-model');
+      bar.after(frame);
+      container.scrollTop = 0;
+    }
+    const switchView = (index) => {
+      if (index) show();
+      else if (!leave()) return false;
+      prefer3D = Boolean(index);
+      container.dispatchEvent(new Event('model-view-changed'));
+      return true;
+    };
+    const title = document.createElement('strong');
+    title.textContent = entry.value?.name || '';
+    bar.append(switcher(Number(prefer3D), switchView), code, title, badgeFor(kind, entry.id, true));
     container.querySelector('.detail-head')?.after(bar);
+    if (prefer3D) show();
   }
   function picker(root, kind) {
     if (!accepts(kind)) return;
@@ -177,7 +177,7 @@
         (index) => {
           root.classList.toggle('model-picker', !!index);
           info.textContent = index
-            ? 'Open a 3D model. Your record stays unchanged.'
+            ? 'Open the selected model in a new tab. Your record stays unchanged.'
             : 'Choose a graphic for this record.';
           return true;
         },
@@ -195,11 +195,11 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'model-quick';
-    button.title = 'Open 3D model for ' + hex(input.value);
+    button.title = 'Open 3D model for ' + hex(input.value) + ' in a new tab';
     button.setAttribute('aria-label', button.title);
     button.textContent = '3D';
     button.onclick = () => open(kind, input.value);
     field.append(button);
   }
-  window.ModelLibrary = { init, detail, badges, picker, quickAction, open };
+  window.ModelLibrary = { init, detail, badges, picker, quickAction, open, leave };
 })();

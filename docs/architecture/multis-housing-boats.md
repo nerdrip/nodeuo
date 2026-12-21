@@ -19,6 +19,12 @@ NodeUO keeps the original UO binary protocol as the compatibility baseline.
   collaboration, and structured results only after negotiation. It never
   changes the binary UO packet stream.
 
+## Refreshing an extracted catalogue
+
+Refresh older catalogues with `node packages/extractor/extract.js --src "<UO directory>" --only=multi` from the repository root. Serve the resulting `apps/client/public/assets/multi.json` to the client and reload any server process that caches the catalogue. This step leaves saved worlds untouched.
+
+The [extractor](../../packages/extractor/multi.js) reads each UOP component as 14 bytes followed by a variable number of four-byte entries. It checks the complete component count before publishing a plan. Older MUL archives use a fixed 12- or 16-byte stride inferred from the index. Keep technical components in the data even when they have no visible art.
+
 ## Runtime Representation
 
 A static house or custom multi is represented by one canonical anchor item.

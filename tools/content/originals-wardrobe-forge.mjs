@@ -98,21 +98,44 @@ function fit(y, stops) {
   return [l + f * (u - l), r + f * (v - r)];
 }
 
+// Distances from the centre of each cut to its ankle differ between a
+// riding boot and a curled shoe. Widths are for the men's portrait. The
+// other columns give lateral corrections at the knee, calf, ankle and toe.
+const shoeFits = {
+  477: [74, 3, 3, 4, 1], 480: [65, 6, 6, 6, 0],
+  479: [67, 0, 0, 0, 0], [-1]: [67, 0, 0, 0, 0],
+  476: [105, 7, 10, 12, 9], 762: [105, 3, 3, 4, 0],
+  482: [84, 0, 0, 0, 0], 941: [98, 8, 11, 12, 9],
+  569: [75, 4, 4, 4, 0], [-2]: [85, 5, 5, 4, 1],
+  572: [82, 0, 0, 0, 0], 875: [77, 2, 2, 2, 0],
+  1049: [77, 1, 1, 1, 0], 1051: [77, 1, 1, 1, 0],
+  1502: [77, 1, 1, 1, 0], 1498: [84, 0, 0, 0, 0],
+  716: [86, 2, 2, 2, 0], 1267: [89, 8, 8, 8, 0],
+};
+
+function footwear(id, female) {
+  const ankle = female ? 49 : 62;
+  const [width, knee, calf, heel, toe] = shoeFits[id];
+  return { width: Math.round(width * (female ? 0.91 : 1)), points: [
+    [631, (female ? 37 : 47) + knee], [735, (female ? 46 : 58) + calf],
+    [813, ankle + heel], [845, ankle + heel], [890, ankle + 15 + toe],
+  ] };
+}
+
 async function pair(target, art, female, base, opening, id) {
   const sleeves = base === 'sleeves', gloves = base === 'gloves';
   const hand = female ? 566 : 573;
   const top = sleeves ? 284 : gloves ? hand - 81 : opening;
   const bottom = sleeves ? 535 : gloves ? hand + 46 : 906;
-  const width = sleeves ? 97 : gloves ? 65 : base === 'sandals' ? 77 : opening < 730 ? 98 : 90;
+  const foot = !sleeves && !gloves && footwear(id, female);
+  const width = foot ? foot.width : Math.round((sleeves ? 97 : 65) * (female ? 0.86 : 1));
   const points = sleeves
     ? (female ? [[292, 55], [378, 71], [450, 82], [528, 100]] : [[292, 71], [378, 91], [450, 104], [528, 120]])
     : gloves
       ? (female ? [[500, 97], [563, 99], [608, 94]] : [[500, 116], [563, 115], [611, 108]])
-      : (female ? [[631, 37], [735, 46], [842, 49], [894, 63]] : [[631, 47], [735, 58], [842, 63], [894, 77]]);
-  // The turned toe is off-axis on the long leather and elven boots.
+      : foot.points;
   // On the sleeves the cuff sometimes leans inward under the pauldron.
   let offsets;
-  if ([476, 941].includes(id)) offsets = [[640, 3], [725, 11], [795, 11], [842, 9], [894, 15]];
   if (sleeves && [523, 528, 544, 550, 556, 679, 989, 1307, 1557].includes(id)) {
     const f = female ? 0.6 : 1;
     offsets = [[302, 0], [387, -5 * f], [472, -9 * f], [537, -6 * f]];
@@ -122,7 +145,7 @@ async function pair(target, art, female, base, opening, id) {
   }
   for (const sign of [-1, 1]) {
     const right = sign > 0;
-    const part = await resize(half(art, right), Math.round(width * (female ? 0.86 : 1)), bottom - top);
+    const part = await resize(half(art, right), width, bottom - top);
     const rowBytes = part.width * 4;
     for (let y = 0; y < part.height; y++) {
       const row = top + y;
@@ -132,7 +155,7 @@ async function pair(target, art, female, base, opening, id) {
       const data = part.data.subarray(y * rowBytes, (y + 1) * rowBytes);
       const visible = X => {
         const u = (X - x) / part.width, v = y / part.height;
-        if (id === 480) return u * u / 0.053 + (v - 0.06) ** 2 / 0.043 > 1;
+        if (id === 480) return (u + sign * 0.095) ** 2 / 0.085 + (v - 0.041) ** 2 / 0.057 > 1;
         if (id === 477) return u * u / 0.085 + (v - 0.015) ** 2 / 0.002 > 1;
         return true;
       };
@@ -176,10 +199,10 @@ async function lower(target, art, female, anatomy, base, hem) {
   const stops = skirt
     ? [[top, 0, female ? 66 : 72], [495, 0, 79], [530, 0, 91], [610, 0, 109], [bottom, 0, full ? 151 : 121]]
     : female
-      ? [[top, 0, 66], [510, 0, 80], [553, 0, 85], [600, 4, 79], [635, 7, 74],
-        [677, 11, 72], [731, 15, 80], [771, 23, 76], [811, 28, 71], [856, 27, 73]]
-      : [[top, 0, 73], [510, 0, 82], [568, 0, 90], [605, 2, 95], [636, 5, 95],
-        [662, 16, 86], [696, 21, 86], [732, 22, 97], [771, 32, 93], [811, 40, 88], [856, 39, 90]];
+      ? [[top, 0, 66], [510, 0, 80], [553, 0, 85], [588, 0, 81], [600, 4, 79], [635, 9, 74],
+        [677, 13, 69], [731, 17, 74], [771, 27, 70], [811, 32, 65], [856, 30, 68]]
+      : [[top, 0, 73], [510, 0, 82], [568, 0, 90], [590, 0, 90], [605, 2, 89], [636, 8, 83],
+        [662, 18, 79], [696, 24, 84], [732, 26, 88], [771, 37, 84], [811, 44, 80], [856, 43, 82]];
   const src = await resize(art, undefined, bottom - top);
   const ranges = contour(src);
   for (let y = 0; y < src.height; y++) {

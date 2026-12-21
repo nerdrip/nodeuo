@@ -1,16 +1,23 @@
 # Assets workbench
 
-**Admin → Assets** is the shared entry point for content tools, but it does not
-merge their data models. The distinction is intentional:
+Choose **Content → Assets** in the [admin panel](admin/content-layers.md#choose-an-editor).
+This section manages the files behind an appearance. To give a creature
+an outfit or a different body, use **NPCs & mobs**. For inventory art and
+equipment bindings, use **Items**. **Catalogues → Gumps & layouts** edits
+interface controls and text. **Assets → Gump graphics** changes the image
+associated with a gump ID.
 
-- **Content Studio / scripted gumps** edits the layout, controls, text, and
-  logic of interfaces sent by the server;
-- **Gump graphics** in Assets edits the client image assigned to a numeric ID;
-- **Data Editor** edits server script data;
-- **Iso World Editor** edits terrain and statics placed in the world.
+### Check a ship or building
 
-No existing tool was removed. The workbench links directly to those tools and
-exposes client resources separately.
+1. Open **Multis**. Use **ID** to jump to a specific blueprint, for example
+   `0x001A`. The 2D preview uses the same isometric spacing and height order
+   as the map. The list retains hidden parts and attachment points. Use
+   **Actual size** to inspect the visible parts at their original resolution.
+2. Switch to **3D model** to inspect the same ID. The library stays available
+   while you browse. An automatic model is the default when no mapping has
+   been published. A different preset is a draft until you publish it.
+3. Return to **2D artwork** to work on the blueprint. A [3D mapping](3d-studio.md)
+   and a blueprint override are independent. Changing views publishes neither.
 
 ## Scope
 
@@ -25,11 +32,11 @@ native, already-decoded files. It does not contain a MUL/UOP decoding layer.
 | Hues, AnimData, Multi, RadarCol | structured browsing and editing |
 | Cliloc | text search and editing |
 | Sounds, music | metadata and preview without loading all of `sounds.bin` |
-| Mobile animations | Assets catalog and the existing Animation Inspector |
+| Animation files | Import, inspect or restore frames. Play them in [NPCs & mobs → Animations](admin/npc-studio.md#compare-animations). |
 | Fonts, cursors, lights | catalog and preview; cursor hotspots are editable |
 | World maps/statics | existing Iso World Editor |
 | Verdata/runtime remaps | `patches.json` under Runtime remaps |
-| Skills, speech, professions, NPC/quest/gump scripts | Content Studio / Data Editor |
+| Skills, speech, professions, NPC/quest/gump scripts | Catalogues, Script Studio and Data Editor |
 
 ## Graphic overrides
 
@@ -78,7 +85,7 @@ the authenticated `/assets/*` routes.
 The Ultima importer is the only writer of the generated mobile atlas graph. It
 updates full compatibility metadata, the sharded index, conversion tables,
 hashed pages and stale-file cleanup together, and commits the index last. The
-client, Animation Inspector, panel validation and command-line audits all use
+client, NPC Studio, panel validation and command-line audits all use
 that same graph; no secondary hand-maintained body catalog exists.
 
 Existing decoded deployments can be upgraded without the original MUL/UOP

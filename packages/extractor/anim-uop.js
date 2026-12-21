@@ -5,9 +5,9 @@
 // every Stygian Abyss creature, all post-AOS reskins of older mobs, the
 // new equipment art — moved into the UOP containers and the matching
 // MUL idx slot was either zeroed out (size = 0xFFFFFFFF) or reduced to
-// a 1×1 placeholder. Without UOP support the extractor pulled "two
-// pixels of hair" for clockwork scorpion / dragon wolf / etc. — what
-// Marcin saw on screen.
+// a 1×1 placeholder. Without UOP support, the extractor returned
+// only a few pixels for creatures such as the clockwork scorpion
+// and dragon wolf.
 //
 // Each UOP entry is keyed by the lowercase virtual filename
 // `build/animationlegacyframe/{body:06d}/{action:02d}.bin` hashed via

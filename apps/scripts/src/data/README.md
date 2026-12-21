@@ -2,7 +2,7 @@
 
 The installed pack has two source directories, `config/` and `world/`.
 Admin changes live separately in `local/overrides/` and `local/custom/`.
-See [Content Studio](../../../../docs/admin/content-layers.md) for comparison, recovery and backups.
+See [Content → Catalogues](../../../../docs/admin/content-layers.md) for comparison, recovery and backups.
 
 Use `readContentJSON(file)` from `../_content-layers.js` to read a general catalogue at runtime.
 Use `readDefinitionLayers` or `readDefinitionRows` from `../_definition-layers.js` for items, NPCs and monsters.
@@ -71,7 +71,7 @@ craft, drop, or skill check after the next script reload.
 | `mobile-types.json` | Generated ServUO classes fill gaps in the two registries after the authored definitions load. Use NPC Studio to override imported records locally. | `npcs/00-servuo-mobile-catalog.js` |
 | `npc-names.json` | Random name pools — `human.male`/`human.female` (1487 / 2110), `tokuno`/`elf`/`gargoyle` + per-monster pools (daemon, ratman, lizardman, savage…). Extracted from ServUO `Data/names.xml` by `tools/extractors/extract-names.mjs`. | `server/src/world/npc-names.js#pickNameForMob` |
 | `items.json` | Item templates (graphic, layer, weight, stackable, script hook). | `data.js` → `templates.registerTemplate` |
-| `item-types.json` | Item-type→kind tags (`'weapon'`, `'armor'`, `'reagent'`) for filtering and crafting input lookup. | crafting system + admin gump |
+| `item-types.json` | Imported ServUO item definitions, inventory variants, wearable layers, paperdoll bindings and transformations. Use [Item Studio](../../../../docs/admin/item-studio.md) to create a local override or duplicate. | `server/src/world/item-types.js` |
 | `magic-properties.json` | AOS magic-property catalog (HCI, DCI, SDI, Splintering, Velocity, …). | `loot.js` rollMagicProperties + reforging |
 | `loot-tables.json` | Named drop tables (entries: `{template, chance, amount}`). Monsters point at one via `loot:` field. | `data.js` → `LootRegistry` |
 | `loot-packs.json` | Tier-based loot packs (lich-rich, dragon-hoard, boss-rare-drop, …). | spawn/death pipeline |

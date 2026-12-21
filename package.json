@@ -1,7 +1,7 @@
 {
   "name": "ultima-online",
   "private": true,
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Ultima Online shard (ServUO port) + browser client (ClassicUO port), Node.js + WebSocket",
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -36,6 +36,8 @@
     "audit:content-layers": "node tools/audit/content-layers-browser.mjs",
     "audit:gm-land-catalogues": "node tools/audit/gm-land-catalogues-browser.mjs",
     "audit:npc-wardrobe": "node tools/audit/npc-wardrobe-browser.mjs",
+    "audit:classic-equipment": "node tools/audit/classic-equipment.mjs",
+    "audit:servuo-item-art": "node tools/audit/servuo-item-art.mjs",
     "audit:item-studio": "node tools/audit/item-studio-browser.mjs",
     "audit:diorama": "node tools/audit/diorama-browser.mjs",
     "audit:regression": "node tools/audit/diorama-regression.mjs",

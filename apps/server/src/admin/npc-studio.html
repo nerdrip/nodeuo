@@ -7,7 +7,10 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/admin-assets/item-studio.css">
   <link rel="stylesheet" href="/admin-assets/npc-studio.css">
+  <script defer src="/admin-assets/npc-motion.js"></script>
   <script defer src="/admin-assets/npc-studio.js"></script>
+<link rel="stylesheet" href="/admin-assets/content-nav.css">
+<script src="/admin-assets/content-nav.js"></script>
 </head>
 <body>
 <header>
@@ -29,6 +32,7 @@
       <div class="row"><h2>Catalogue</h2><button id="new">＋ New NPC</button></div>
       <div id="kinds" role="group" aria-label="Definition type">
         <button data-kind="npcs">NPCs</button><button data-kind="monsters">Mobs</button>
+        <button data-kind="animations">Animations</button>
       </div>
       <input id="search" type="search" aria-label="Search definitions" placeholder="Name, ID, role or body…">
       <div class="origin-filters" role="group" aria-label="Source">
@@ -53,12 +57,24 @@
   </section>
   <section class="card stage">
     <div class="row"><h2>Preview</h2>
-      <div id="modes" role="group" aria-label="Paperdoll style" hidden>
+      <div id="modes" role="group" aria-label="Graphics style" hidden>
         <button data-mode="classic" aria-pressed="true">Classic</button>
         <button data-mode="originals">Originals</button>
       </div>
     </div>
     <div id="portrait"><div id="illustration"></div><div id="caption"></div></div>
+    <div id="motion" hidden>
+      <div class="grid">
+        <label>Action<select id="action"></select></label>
+        <label>Facing<select id="direction"></select></label>
+      </div>
+      <div class="row">
+        <button id="play" aria-label="Play">▶</button>
+        <input id="phase" type="range" aria-label="Animation frame" min="0" max="0" value="0">
+        <output id="frame" for="phase"></output>
+      </div>
+      <small id="clipSource" role="status"></small>
+    </div>
     <div id="facts"></div>
     <div class="row" id="spawn"><code id="command"></code><button id="copyCommand">Copy command</button></div>
   </section>

@@ -9,7 +9,7 @@ import {
 // The studio, server and isolated worker speak only this numeric, declarative format.
 // Only bounded pixel streams, geometry and sampled poses can be published.
 // No source GLB, external URL, image container, JS or extension is executed.
-export const MODEL_KINDS = { art: 'Item / static', body: 'Mobile body', multi: 'Multi / house' };
+export const MODEL_KINDS = { art: 'Item / static', body: 'Mobile body', multi: 'Multi' };
 // Built-in rigs are reusable as animated bodies or stationary sculptures.
 export const MODEL_CREATURES = {
   wyrm: [12, 'Dragon', '#824239'],

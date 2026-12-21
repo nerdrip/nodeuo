@@ -7,8 +7,9 @@ import { AIScheduler } from '../src/world/ai.js';
 import { createScriptGameApi } from '../src/script-game-api.js';
 import { buildScriptCombatApi } from '../src/net/handlers.js';
 import * as spells from '../src/systems/spells/index.js';
-import { setItemParent } from '../src/world/items.js';
+import { findMergeableStack, setItemParent } from '../src/world/items.js';
 import register from '../../scripts/src/spells/index.js';
+import { mageryScrollArt } from '../../scripts/src/_scrolls.js';
 import aggressive from '../../scripts/src/npcs/ai/aggressive.js';
 import monsters from '../../scripts/src/data/config/monsters.json';
 import build from '../../scripts/src/items/scripts/tools/magic-scroll.js';
@@ -43,6 +44,27 @@ function fixture() {
   const scroll=build(api);
   return {api,user,world,pack,state,pos,use:item=>scroll.onUse(world,item,user)};
 }
+
+it('keeps saved Clumsy and new Reactive Armor scrolls distinct even when they share art',()=>{
+  const {world,user,api,pack,state,pos,use}=fixture();
+  user.skills[26]=120;
+  const give=(spellId,itemId=mageryScrollArt(spellId))=>
+    api.game.mobile.giveItem(user,{itemId,spellId,script:'magic-scroll',amount:2});
+  const saved=give(1,0x1F2D);
+  const armor=give(7);
+  expect(saved.itemId).toBe(armor.itemId);
+  expect(findMergeableStack(world,pack.serial,armor)).toBeNull();
+  expect(findMergeableStack(world,pack.serial,give(7))).toBe(armor);
+  use(saved);
+  expect(state.cursor.kind).toBe(0);
+  state.answer({serial:world.createMobile({...pos,x:655,hp:100}).serial});
+  expect(saved.amount).toBe(1);
+  expect(user._reactiveArmor).toBeFalsy();
+  vi.advanceTimersByTime(2000);
+  use(armor);
+  expect(user._reactiveArmor).toBe(true);
+  expect(armor.amount).toBe(1);
+});
 
 it('targets a mobile with a real XML Nether Bolt scroll and consumes exactly one accepted cast',()=>{
   const {world,user,api,pack,state,pos,use}=fixture();

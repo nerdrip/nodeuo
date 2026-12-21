@@ -70,8 +70,15 @@ function checkPowers(config, wearable) {
 export function studioDefinition(input, base, copy, scripts) {
   check(object(input) && Object.keys(input).every(k => fields.has(k)),'Unrecognized item fields.');
   const row = { ...base };
+  // Runtime rules belong to the imported source. A copy or an explicit
+  // graphic override is a standalone item, never a hidden marker or hull.
+  if (copy || (input.artId != null && input.artId !== base?.artId)) {
+    if (row.servuoArt?.kind === 'marker') delete row.visible;
+    if (row.servuoArt?.kind === 'multi') delete row.multiId;
+    delete row.servuoArt;
+  }
   if (copy) {
-    for (const k of ['servuoClass','servuoClasses','source','id','itemId','tagId','labelNumber']) delete row[k];
+    for (const k of ['servuoClass','servuoClasses','costumeBody','costumeHue','source','id','itemId','tagId','labelNumber']) delete row[k];
   }
   for (const k of fields) {
     if (!Object.hasOwn(input,k)) continue;
@@ -240,7 +247,7 @@ export function registerItemStudio(routes, { store, clientAssetsDir, studioAsset
   } });
   routes.push({ method:'GET', path:'/api/item-studio/preview', async run({query,res}) {
     const opts = { publicDir, mode:query.get('mode'),view:query.get('view') };
-    const limits = {body:[400,667],layer:[1,25],group:[0,76],direction:[0,4],frame:[0,31],...numberFields};
+    const limits = {body:[400,667],layer:[1,25],group:[0,76],direction:[0,4],frame:[0,31],costumeBody:[0,65535],costumeHue:[-1,65535],...numberFields};
     for (const key of Object.keys(limits)) {
       if (!query.has(key)) continue;
       const n = Number(query.get(key));
@@ -250,6 +257,11 @@ export function registerItemStudio(routes, { store, clientAssetsDir, studioAsset
     if (!['classic','originals'].includes(opts.mode) || !['map','paperdoll','inventory'].includes(opts.view)
         || (opts.view !== 'inventory' && (![400,401,605,606,666,667].includes(opts.body) || !layers.has(opts.layer))) || !opts.artId) return {error:'Invalid preview'};
     const image = await itemStudioPreview(opts);
+    if (image?.omission) {
+      res.writeHead(204, {'cache-control':'private, no-store','x-world-omission':image.omission});
+      res.end();
+      return;
+    }
     if (!image) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, {'content-type':'image/png','cache-control':'private, no-store','x-frames':String(image.frames)});
     res.end(image.png);

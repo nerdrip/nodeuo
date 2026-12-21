@@ -5,6 +5,7 @@ import { resolveItemType } from '../src/world/item-types.js';
 import { createScriptGameApi } from '../src/script-game-api.js';
 import * as mlQuests from '../src/systems/quests/mlquests.js';
 import registerVendor, { VENDOR_KINDS } from '../../scripts/src/npcs/vendors/vendor.js';
+import registerResources from '../../scripts/src/items/definitions/resources.js';
 import registerQuests from '../../scripts/src/quests/_bulk-quests.js';
 import { gatherMLProgress, handInGathered } from '../../scripts/src/quests/_gather.js';
 import buildHeal from '../../scripts/src/items/scripts/consumables/potion-heal.js';
@@ -45,6 +46,40 @@ function shop(restored = true, vendorKind = 'provisioner') {
 }
 
 describe('NPC trade after spawn and reload', () => {
+  it('keeps the jeweler’s gold and silver rings distinct from stock to backpack', () => {
+    const { state, world, vendor, stock, put } = shop(true, 'jeweler');
+    put({ itemId: 0x0EED, amount: 500 });
+    for (const [name, definitionId, price] of [['gold ring', 'GoldRing', 95], ['silver ring', 'SilverRing', 75]]) {
+      const { artId: itemId, equipLayer } = resolveItemType(definitionId);
+      const row = stock(name);
+      expect(row).toMatchObject({ definitionId, itemId, price, equipLayer });
+      vendor.onBuy(state, [{ serial: row.serial, amount: 1 }]);
+      expect([...world.items.values()].find(item => item.definitionId === definitionId))
+        .toMatchObject({ itemId, equipLayer, stackable: false });
+    }
+  });
+
+  it('sells the same gems as the ServUO catalogue and mining resources', () => {
+    const { state, world, vendor, stock, put } = shop(true, 'jeweler');
+    const resources = [];
+    registerResources({ catalog: { items: { registerItem: row => resources.push(row) } } });
+    const gems = resources.filter(row => row.tagId.startsWith('gem-'));
+    expect(gems).toHaveLength(9);
+    for (const gem of gems) {
+      const imported = resolveItemType(gem.name.replaceAll(' ', ''));
+      expect(gem.id, gem.name).toBe(imported.artId);
+    }
+    put({ itemId: 0x0EED, amount: 5000 });
+    for (const name of ['sapphire', 'ruby', 'emerald', 'diamond', 'tourmaline']) {
+      const row = stock(name);
+      const itemId = gems.find(gem => gem.tagId === 'gem-' + name).id;
+      expect(row.itemId, name).toBe(itemId);
+      vendor.onBuy(state, [{ serial: row.serial, amount: 2 }]);
+      expect([...world.items.values()].find(item => item.definitionId === name))
+        .toMatchObject({ itemId, amount: 2, stackable: true });
+    }
+  });
+
   it('sells individual sheets for tradable player charts', () => {
     const { state, buyer, world, vendor, put, api } = shop(true, 'cartographer');
     const row = vendor.listStock().find(entry => entry.itemId === 0x14eb);

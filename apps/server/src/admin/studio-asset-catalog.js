@@ -2,6 +2,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { equipmentAnimationBody, equipmentPaperdollGump, resolveEquipmentConversion } from '../../../client/src/assets/equipment-art.js';
 import { readDefinitionRows } from '../../../scripts/src/_definition-layers.js';
 
 export function createStudioAssetCatalog({ clientAssetsDir, scriptsDir }) {
@@ -27,27 +28,22 @@ export function createStudioAssetCatalog({ clientAssetsDir, scriptsDir }) {
     try {
       appearanceAssets ||= {
         tiledata: readClientAssetJson('tiledata.json'),
-        gumps: readClientAssetJson('gump-atlas.json'),
-        mobiles: (() => {
+        gumpAtlas: readClientAssetJson('gump-atlas.json'),
+        graphicsVersion: 'classic',
+        equipmentConversion(body,item) {
+          return resolveEquipmentConversion(this.mobilesAtlas,this.tiledata,'classic',body,item);
+        },
+        mobilesAtlas: (() => {
           try { return readClientAssetJson('mobiles-atlas-index.json'); }
           catch { return readClientAssetJson('mobiles-atlas.json'); }
         })(),
       };
       const tile = appearanceAssets.tiledata?.statics?.[id] ?? null;
-      const tiles = appearanceAssets.gumps?.tiles ?? {};
-      const equipConv = appearanceAssets.mobiles?.equipConv ?? {};
-      const convertedBase = (body) => {
-        let gump = Number(equipConv?.[body]?.[id]?.gump ?? 0) | 0;
-        if (gump >= 60000) gump -= 60000;
-        else if (gump >= 50000) gump -= 50000;
-        return gump > 0 ? gump : 0;
-      };
-      const base = convertedBase(400) || convertedBase(401) || (Number(tile?.animId) | 0);
-      const maleCandidate = base > 0 ? base + 50000 : id + 50000;
-      const femaleCandidate = base > 0 ? base + 60000 : id + 60000;
-      const male = tiles[maleCandidate] ? maleCandidate : 0;
-      const femaleSpecific = tiles[femaleCandidate] ? femaleCandidate : 0;
-      const female = femaleSpecific || male;
+      // Equipconv is keyed by animation, not static art. Resolve each sex
+      // separately with the same rules as the in-game paperdoll.
+      const male = equipmentPaperdollGump(appearanceAssets,400,id);
+      const female = equipmentPaperdollGump(appearanceAssets,401,id);
+      const converted = [400,401].some(body=>appearanceAssets.equipmentConversion(body,id)?.gump);
       return {
         artId: id,
         tileName: String(tile?.name ?? '').trim(),
@@ -55,8 +51,8 @@ export function createStudioAssetCatalog({ clientAssetsDir, scriptsDir }) {
         animationId: Number(tile?.animId ?? 0) | 0,
         maleGumpId: male,
         femaleGumpId: female,
-        femaleSpecificGumpId: femaleSpecific,
-        source: convertedBase(400) || convertedBase(401) ? 'equipconv'
+        femaleSpecificGumpId: female !== male ? female : 0,
+        source: converted ? 'equipconv'
           : Number(tile?.animId) > 0 ? 'tiledata' : male ? 'legacy-art-offset' : 'missing',
         renderable: !!male,
       };
@@ -208,10 +204,15 @@ export function createStudioAssetCatalog({ clientAssetsDir, scriptsDir }) {
       if (!appearanceAssets) resolveItemAppearance(0);
       if (!appearanceAssets) return [];
       const entries = [];
+      const atlas = appearanceAssets.mobilesAtlas;
+      const banks = new Set(atlas.shards ? Object.values(atlas.shards).flatMap(s=>s.bodyIds ?? [])
+        : Object.keys(atlas.bodies ?? {}).map(Number));
       for (const [artId,tile] of Object.entries(appearanceAssets.tiledata.statics ?? {})) {
         if (!(tile?.layer > 0 && tile.layer <= 24 && tile.animId > 0)) continue;
         const { maleGumpId, femaleGumpId } = resolveItemAppearance(artId);
-        entries.push({ artId:Number(artId), name:tile.name, layer:tile.layer, animation:tile.animId, maleGumpId, femaleGumpId });
+        const track = equipmentAnimationBody(appearanceAssets,Number(artId),undefined,400);
+        const animation = banks.has(track) ? track : 0;
+        entries.push({ artId:Number(artId), name:tile.name, layer:tile.layer, animation, maleGumpId, femaleGumpId });
       }
       cache.set('equipment',entries);
       return entries;

@@ -39,17 +39,25 @@ beforeAll(async () => {
   const rect=(u,w=1,h=1)=>({page:0,u,v:0,w,h,cx:0,cy:0});
   const body=rect(0,4,4);
   const bank=frames=>({actions:{4:{dirs:{0:frames}}}});
-  await json('assets/tiledata.json',{statics:{111:{layer:5,animId:434},112:{layer:5,animId:434,flags:0x40000}}});
+  await json('assets/tiledata.json',{statics:{0x108a:{layer:8,animId:498},0x8fe:{layer:1,animId:668},0x406A:{layer:1,animId:673},111:{layer:5,animId:434},112:{layer:5,animId:434,flags:0x40000}}});
   await json('assets/mobiles-atlas-index.json',{
-    shardSize:100,shards:{4:{file:'shard.json'}},pages:[{file:'mobile.png'}],
-    equipConv:{400:{438:{animBody:440}}},
+    shardSize:100,shards:{4:{file:'shard.json'},6:{file:'shard.json'}},pages:[{file:'mobile.png'}],
+    mobTypes:{668:{type:'EQUIPMENT',flags:0x10000},611:{type:'MONSTER',flags:0}},
+    equipConv:{400:{438:{animBody:440}},666:{498:{animBody:0xffff}}},
   });
   await json('assets/shard.json',{bodies:{
+    666:{actions:{...bank([body,body]).actions,0:{dirs:{0:[body]}},1:{dirs:{0:[body,body]}}}},
+    668:{actions:{37:{dirs:{0:[null,rect(6)]}},1:{dirs:{0:[rect(6)]}}}},
+    611:{actions:{0:{dirs:{0:[rect(6)]}},1:{dirs:{0:[rect(4)]}},2:{dirs:{0:[body]}}}},
+    673:{actions:{7:{dirs:{0:[rect(6)]}}}},622:bank([rect(4)]),
     400:bank([body,body]),434:bank([{...rect(4),cy:2}]),440:bank([rect(6)]),
   }});
   await json('assets/gump-atlas.json',{tiles:{12:body,13:body,50434:rect(4),60434:rect(6)}});
   await json('assets/static-atlas.json',{tiles:{111:rect(6),0x406f:rect(4)}});
   await image(source+'art/characters/base.png',4,4,()=>blue);
+  await image(source+'art/characters/sail.png',180,1920,(_x,y)=>y<960 ? blue : red);
+  await image(source+'art/characters/wide.png',2048,64,()=>blue);
+  await image(source+'art/characters/oversize.png',1,8193,()=>blue);
   await image(source+'art/characters/crop.png',8,4,sample);
   await image(source+'art/characters/front.png',4,4,(x,y)=>x===1 && y===1 ? red : [0,0,0,0]);
   const spec={ world:source+'characters/world.json',paperdoll:source+'fits/doll.json' };
@@ -57,6 +65,9 @@ beforeAll(async () => {
   await json(source+'index.json',{characterSets:{400:spec},shards:{'static/40':{file:shard}}});
   await json(shard,{key:'static/40',replacements:{
     'gfxv2/ai4x/hd/static/406f.png':{file:source+'art/characters/base.png',dyeMode:'full'},
+    'gfxv2/ai4x/hd/static/4071.png':{file:source+'art/characters/sail.png'},
+    'gfxv2/ai4x/hd/static/4072.png':{file:source+'art/characters/wide.png'},
+    'gfxv2/ai4x/hd/static/4073.png':{file:source+'art/characters/oversize.png'},
   }});
   const file=key=>source+'art/characters/'+key+'.png';
   await json(spec.paperdoll,{wearer:400,registration:'front',itemOverrides:{222:{gumpId:501}},layerOverrides:{5:{222:{gumpId:502}}},
@@ -96,6 +107,16 @@ describe('fitting room',()=>{
       expect((await pixels(front)).get(mode==='classic'?0:1,mode==='classic'?0:1)).toEqual(red);
     });
   }
+  it('applies one definition form only to the map and restores the outfit after removal',async()=>{
+    const ring={layer:8,artId:0x108a,costumeBody:611,costumeHue:0};
+    const options={publicDir,body:400,mode:'classic',view:'map',equipment:[shirt,ring]};
+    const image=await dressingRoomPreview(options);
+    expect(image.missing).toEqual([]);
+    expect(image.png).toEqual((await preview(ring)).png);
+    expect((await dressingRoomPreview({...options,equipment:[shirt]})).frames).toBe(2);
+    expect(await dressingRoomPreview({...options,equipment:[ring,{...ring,layer:1}]})).toBeNull();
+    expect(await dressingRoomPreview({...options,equipment:[{...ring,costumeBody:-1}]})).toBeNull();
+  });
   it('rejects duplicate layers and invalid bindings before rendering',async()=>{
     for (const equipment of [[shirt,shirt],[{...shirt,hue:-1}],[{...shirt,classicAnimationId:1.5}],[{...shirt,layer:25}]]) {
       expect(await dressingRoomPreview({publicDir,mode:'classic',view:'map',body:400,equipment})).toBeNull();
@@ -104,6 +125,35 @@ describe('fitting room',()=>{
 });
 
 describe('item studio preview',()=>{
+  it('uses the native gargoyle stance and never invents an incompatible human pose',async()=>{
+    const options={artId:0x8fe,layer:1};
+    const image=await pixels(await preview({...options,body:666}));
+    expect(image.get(0,3)).toEqual(green);
+    expect(image.get(4,3)).toEqual(green);
+    expect(await preview(options)).toEqual({omission:'gargoyle'});
+    expect((await preview({...options,body:666,group:0})).frames).toBe(2);
+    const outfit={publicDir,mode:'classic',view:'map',body:666,equipment:[options],group:0};
+    expect((await dressingRoomPreview(outfit)).frames).toBe(2);
+    expect(await preview({...options,classicAnimationId:668})).toBeNull();
+  });
+  it('distinguishes known missing banks and explicit suppression from broken bindings',async()=>{
+    const ring={artId:0x108a,layer:8};
+    expect(await preview(ring)).toEqual({omission:'no-bank'});
+    expect(await preview({...ring,body:666})).toEqual({omission:'suppressed'});
+    expect(await preview({...ring,classicAnimationId:498})).toBeNull();
+    const outfit={publicDir,mode:'classic',body:400,view:'map',equipment:[ring]};
+    expect((await dressingRoomPreview(outfit)).missing).toEqual([]);
+    expect((await dressingRoomPreview(outfit)).png).toEqual((await dressingRoomPreview({...outfit,equipment:[]})).png);
+    expect((await dressingRoomPreview({...outfit,equipment:[{...ring,classicAnimationId:498}]})).missing).toEqual([8]);
+  });
+  it('plays creature actions for a costume and keeps its paperdoll separate',async()=>{
+    const opts={costumeBody:611,costumeHue:0};
+    expect((await pixels(await preview(opts))).get(0,0)).toEqual(red);
+    expect((await pixels(await preview({...opts,group:2}))).get(0,0)).toEqual(green);
+    expect(await preview({...opts,costumeBody:0})).toEqual({omission:'costume-base'});
+    expect(await preview({...opts,costumeBody:-4})).toBeNull();
+    expect(await preview({...opts,view:'paperdoll'})).toEqual(await preview({view:'paperdoll'}));
+  });
   it('resolves both inventory banks by land-offset ID, without a body or slot',async()=>{
     const options={publicDir,view:'inventory',artId:111};
     const icon=(mode,hue=0)=>itemStudioPreview({...options,mode,hue});
@@ -116,6 +166,19 @@ describe('item studio preview',()=>{
     expect((await pixels(await icon('originals',0x4001))).get(0,0)).toEqual(blue);
     expect(await itemStudioPreview({...options,mode:'classic',artId:0x406f})).toBeNull();
     expect(await itemStudioPreview({...options,mode:'originals',artId:112})).toBeNull();
+  });
+  it('fits tall and wide Originals inventory art without stretching small icons or bypassing source limits',async()=>{
+    const icon=(artId,hue=0)=>itemStudioPreview({publicDir,view:'inventory',mode:'originals',artId,hue});
+    const sail=await pixels(await icon(113));
+    expect([sail.width,sail.height]).toEqual([144,1536]);
+    expect(sail.get(0,0)).toEqual(blue);
+    expect(sail.get(143,1535)).toEqual(red);
+    expect((await pixels(await icon(113,1))).get(0,0)).toEqual(green);
+    const wide=await pixels(await icon(114));
+    expect([wide.width,wide.height]).toEqual([1536,48]);
+    const small=await pixels(await icon(111));
+    expect([small.width,small.height,small.get(3,3)]).toEqual([4,4,blue]);
+    expect(await icon(115)).toBeNull();
   });
   it('uses the native foot pivot, shared animation clock and separate item dye',async()=>{
     const result=await preview();
@@ -171,6 +234,12 @@ describe('item studio preview',()=>{
       expect(await sample(111,0x4001)).toEqual(red);
       expect(await sample(112,1)).toEqual(red);
     }
+  });
+  it('does not substitute a human dagger unless explicitly selected',async()=>{
+    const options={artId:0x406A,layer:1};
+    expect(await preview(options)).toBeNull();
+    expect(await preview({...options,classicAnimationId:673})).toBeNull();
+    expect((await preview({...options,classicAnimationId:622})).frames).toBe(2);
   });
   it('rejects invalid numbers and missing actions or files',async()=>{
     for (const options of [{body:420},{direction:5},{group:0},{frame:2},{artId:-1},{layer:99},{mode:'originals',body:401}]) {

@@ -18,7 +18,7 @@ import { canPrepareGfxV2Image, graphicsVersion, disposeGfxV2Texture, trimOrigina
 import { leafRoofPlacement } from './originals-roof-placements.js';
 import { BODY_FALLBACK, genericMobileBody, idleAction, resolvedMobileBody } from './mobile-atlas.js';
 import { animationAction, CLASSIC_COMBAT_BANK } from '@uo/protocol/animation';
-import { equipmentAnimationBody, resolveEquipmentConversion } from './equipment-art.js';
+import { classicEquipmentAction, equipmentAnimationBody, equipmentFrameAt, resolveEquipmentConversion } from './equipment-art.js';
 import { validModelId } from './equipment-presentation.js';
 import { originalCreatureDefinitionKey, originalTribalPaintReferenceBody } from './originals-creature-animations.js';
 import { loadOriginalCreature } from './originals-creature-stream.js';
@@ -1440,7 +1440,7 @@ class AssetManager extends FacetAssets {
       b = this.mobilesAtlas?.bodies?.[realBody];
     }
     if (!b) return null;
-    let resolvedAction = this._resolveMobileActionAlias(b, action);
+    let resolvedAction = this._resolveMobileActionAlias(b, action, realBody, direction, equipment);
     let dirFrames = b.actions?.[resolvedAction]?.dirs?.[direction];
     if (!dirFrames?.length) {
       if (equipment !== false) return null;
@@ -1472,7 +1472,8 @@ class AssetManager extends FacetAssets {
     const cycle = equipment !== false && wearerFrames > 1 ? wearerFrames : frameCount;
     const phase = (((frame | 0) % cycle) + cycle) % cycle;
     const actualFrame = cycle === frameCount ? phase : Math.floor(phase * frameCount / cycle);
-    const meta = dirFrames[actualFrame] ?? dirFrames[0];
+    const meta = dirFrames[actualFrame] ?? (equipment !== false && this.graphicsVersion === 'classic'
+      ? equipmentFrameAt(dirFrames, actualFrame) : dirFrames[0]);
     if (!meta) return null;
     return {
       realBody,
@@ -1485,7 +1486,10 @@ class AssetManager extends FacetAssets {
     };
   }
 
-  _resolveMobileActionAlias(bodyEntry, action) {
+  _resolveMobileActionAlias(bodyEntry, action, realBody, direction, equipment = false) {
+    if (equipment !== false && this.graphicsVersion === 'classic' && !this._customMobileBodies.has(realBody)) {
+      return classicEquipmentAction(bodyEntry, this.mobilesAtlas.mobTypes?.[realBody], equipment, action, direction);
+    }
     return animationAction(bodyEntry, action);
   }
 
@@ -1594,7 +1598,7 @@ class AssetManager extends FacetAssets {
     const entry = this._mobileBodyEntry(body, equipment, action);
     if (!entry) return false;
     const actions = entry.body.actions ?? {};
-    const actionKey = String(this._resolveMobileActionAlias(entry.body, action));
+    const actionKey = String(this._resolveMobileActionAlias(entry.body, action, entry.realBody, direction, equipment));
     if (!Object.prototype.hasOwnProperty.call(actions, actionKey)) return false;
     if (direction == null) return true;
     const dirs = actions[actionKey]?.dirs ?? {};
@@ -1800,7 +1804,7 @@ class AssetManager extends FacetAssets {
     const realBody = entry?.realBody;
     const b = entry?.body;
     if (b?.shard) return;
-    const resolvedAction = b && this._resolveMobileActionAlias(b, action);
+    const resolvedAction = b && this._resolveMobileActionAlias(b, action, realBody, direction, equipment);
     const dirFrames = b?.actions?.[resolvedAction]?.dirs?.[direction];
     if (!dirFrames?.length) {
       // The sync lookup may have selected an alternate pose or facing.

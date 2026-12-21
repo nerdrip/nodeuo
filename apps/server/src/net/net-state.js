@@ -496,8 +496,8 @@ export class NetState {
    * uncompressed per the canonical ServUO/CUO behaviour. ClassicUO
    * desktop only enables its Huffman decoder after sending 0x91
    * GameLogin; if our server compresses 0xA8 the desktop client sees
-   * garbage and hangs on "Verifying Account…" forever (Marcin's
-   * symptom). The browser client auto-probes either mode so it works
+   * garbage and hangs on "Verifying Account…". The browser
+   * client auto-probes the compression mode, so it works
    * with both — desktop CUO can't.
    *
    * @param {Uint8Array} packet

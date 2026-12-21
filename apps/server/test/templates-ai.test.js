@@ -2,7 +2,7 @@
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { World } from '../src/world/world.js';
-import { registerTemplate, spawn, useItem, _resetTemplatesForTest, templateNames } from '../src/world/templates.js';
+import { registerTemplate, spawn, useItem, _resetTemplatesForTest, templateNames, getTemplate, unregisterTemplate, installLocal } from '../src/world/templates.js';
 import { AIScheduler } from '../src/world/ai.js';
 import { MonsterRegistry } from '../src/world/monsters.js';
 
@@ -46,12 +46,36 @@ describe('item templates', () => {
     expect(templateNames()).toEqual(['a', 'b']);
   });
 
+  it('keeps class ownership across registration order, reloads and local edits', () => {
+    const world = new World();
+    const bandage = { definitionId:'enhanced-bandage', artId:0x0E21, servuoClass:'EnhancedBandage' };
+    const fountain = { definitionId:'fountain-of-life', artId:0x2AC0, servuoClass:'FountainOfLife',
+      servuoClasses:['FountainOfLife','EnhancedBandage','FountainOfLifeDeed','BaseAddonContainer'] };
+    registerTemplate(bandage);
+    registerTemplate(fountain);
+    expect(spawn(world,'EnhancedBandage',{x:0,y:0,z:0})).toMatchObject({definitionId:bandage.definitionId,artId:bandage.artId});
+    expect(getTemplate('FountainOfLifeDeed')).toBeUndefined();
+    const dispose = installLocal([{...bandage,artId:5},{...fountain,artId:6}]);
+    expect(getTemplate('EnhancedBandage').artId).toBe(5);
+    expect(getTemplate('FountainOfLife').artId).toBe(6);
+    expect(getTemplate('BaseAddonContainer')).toBeUndefined();
+    dispose();
+    registerTemplate({name:'legacy',itemId:7,servuoClasses:['EnhancedBandage']});
+    expect(getTemplate('EnhancedBandage').artId).toBe(bandage.artId);
+    unregisterTemplate('enhanced-bandage');
+    expect(getTemplate('EnhancedBandage').artId).toBe(7);
+    registerTemplate(bandage);
+    unregisterTemplate('legacy');
+    expect(getTemplate('EnhancedBandage').artId).toBe(bandage.artId);
+  });
+
   it('resolves ServUO aliases for spawning without polluting template names', () => {
     registerTemplate({ name: 'gift-box', itemId: 0x232A, servuoClasses: ['GiftBox', 'GiftBoxRectangle'] });
     const world = new World();
     const item = spawn(world, 'GiftBox', { x: 1, y: 2, z: 0 });
     expect(item.itemId).toBe(0x232A);
     expect(templateNames()).toEqual(['gift-box']);
+    expect(getTemplate('GiftBoxRectangle').artId).toBe(0x232A);
   });
 });
 

@@ -1,6 +1,6 @@
 # Installed content and local changes
 
-Use **Content Studio** at `/studio` or the JSON **Data Editor** at `/data-editor` to change the server's data. The installation includes the ServUO imports and the project's shipped definitions. These form the default layer. The panel leaves those files intact.
+Open **Content → Catalogues** at `/studio` or the JSON **Data Editor** at `/data-editor` to change the server's data. The installation includes the ServUO imports and the project's shipped definitions. These form the default layer. The panel leaves those files intact.
 
 | Status | Meaning | How to undo |
 | --- | --- | --- |
@@ -8,6 +8,21 @@ Use **Content Studio** at `/studio` or the JSON **Data Editor** at `/data-editor
 | Override | A replacement for an existing record | **Compare & restore → Restore default** |
 | Custom | A new entry, including a duplicate | Remove the local entry, then publish. |
 | Removed | A local instruction to hide a shipped entry in a general catalogue | **Review changes** and restore that entry. |
+
+## Choose an editor
+
+Use the **Content** tab in the main panel. The same navigation appears above each editor. On a phone, use the section selector beside **Admin**. Ctrl+K in the panel opens a specific tool directly.
+
+| Task | Section |
+| --- | --- |
+| Rules, world placement, gumps, stock and recovery | **Catalogues** |
+| Inventory, clothing, equipment and effects | [Items](item-studio.md) |
+| Services, AI, creatures, outfits and body playback | [NPCs & mobs](npc-studio.md) |
+| Try a whole outfit on several characters | [Fitting room](dressing-room.md) |
+| Import or restore an image, frame or multi | [Assets](../assets-workbench.md) |
+| Assign a mesh to a graphic or body | [3D models](../3d-studio.md) |
+
+Use **Catalogues → Advanced sources** for file-level work such as inspecting script bindings, editing type tables and comparing several records at once. Existing file and record bookmarks still open the source editor. The section list respects the current role. Game Masters retain the source tools they can access without the Admin-only studios.
 
 ## Edit a town
 

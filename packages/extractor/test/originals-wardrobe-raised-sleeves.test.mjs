@@ -22,6 +22,31 @@ test('sleeveless plates retain the ordinary torso projection', async () => {
   }
 });
 
+test('short cuffs cover the shoulder and end above the bent elbow on both builds',local,async () => {
+  for (const female of [false,true]) {
+    const arms=await raisedArms(female);
+    const anatomy=await flatAnatomy(female);
+    for (const [layer,anim] of [[5,735],[17,909],[17,910],[17,912],[17,913]]) {
+      const style=tailor(layer,anim);
+      const flat=canvas(1040,948);
+      await style.paint(flat,female,anatomy);
+      const front=reframe(flat,female);
+      await raiseSleeves(flat,front,{ ...style,layer,anim },female);
+      const alpha=(x,y)=>front.data[4*(front.width*y+x)+3];
+      const label=[layer,anim,female].join('/');
+      for (let y=340;y<=400;y++) for (let x=235;x<=485;x++) {
+        if (arms.data[4*(arms.width*y+x)+3]>152) {
+          assert.ok(alpha(x,y)>120,'exposed upper arm '+[label,x,y]);
+        }
+      }
+      assert.ok(alpha(273,414)>160 && alpha(455,405)>160,'missing cuff '+label);
+      assert.ok(alpha(260,466)<60,'right elbow hidden '+label);
+      // The jester's bell hangs over the opposite elbow.
+      if (anim!==912) assert.ok(alpha(468,439)<60,'left elbow hidden '+label);
+    }
+  }
+});
+
 // Check the entire painted arm through the bend and stop just before the
 // wrist. The cuff may overlap the wrist but must leave the grip exposed.
 function armMask(arms,{sign,elbow:[ex,ey],wrist:[wx,wy]}) {

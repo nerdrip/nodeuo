@@ -1,6 +1,6 @@
 // ServUO item-definition extractor.
 //
-// Walks `templates/ServUO/Scripts/Items/` recursively. For every
+// Walks `templates/ServUO/Scripts/` recursively. For every
 // `public class X : Y` we grab:
 //   - the first `: base(0xZZZZ` constructor (graphic literal)
 //   - or `ItemID = 0xZZZZ` set in a constructor body
@@ -17,14 +17,17 @@
 // vendor/recipes/quests/artifacts expose (e.g. "BlackPearl") to
 // concrete itemId graphics.
 //
-// Scope-of-fit: classes that genuinely don't carry an itemId in their
-// own constructor (they rely on a parent's default) are skipped here;
-// scripts can still resolve them through the registered template
-// catalog by name.
+// Resolve known signatures and stateful art before the generic literal
+// heuristic. A zero needs an explicit non-static source, never a placeholder.
 
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync, mkdirSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { addonAppearance } from './servuo-addon-art.js';
+import { catalogueAppearance } from './servuo-catalogue-art.js';
+import { servuoAppearance } from './servuo-item-art.js';
+import { catalogueHue } from './servuo-item-hues.js';
+import { enrichItemArt } from './servuo-paperdoll.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -197,10 +200,16 @@ function run() {
     let src;
     try { src = readFileSync(f, 'utf8'); } catch { continue; }
     for (const descriptor of eachClass(src)) {
-      if (descriptors.has(descriptor.className)) { collisions++; continue; }
+      const previous = descriptors.get(descriptor.className);
+      if (previous) {
+        collisions++;
+        // ServUO has both a creature and a reward named JackInTheBox.
+        if (previous.baseName !== 'BaseCreature' || descriptor.baseName !== 'Item') continue;
+      }
       descriptors.set(descriptor.className, {
         ...descriptor,
         ...extractClass(descriptor.body),
+        ...(descriptor.baseName==='BaseWall' && {wallTypes:src.match(/enum\s+\w+WallTypes\s*\{([^}]+)\}/)?.[1]}),
         source: relative(ROOT, f).replaceAll('\\', '/'),
       });
     }
@@ -237,14 +246,23 @@ function run() {
 
   for (const [className, descriptor] of descriptors) {
     if (descriptor.abstract || !isItemClass(className)) continue;
-    const artId = resolveArt(className);
-    if (artId == null || artId < 0 || artId > 0xFFFF) continue;
+    const appearance = servuoAppearance(descriptor, descriptors)
+      ?? addonAppearance(descriptor, descriptors)
+      ?? catalogueAppearance(descriptor, resolveArt(className), descriptors);
+    const artId = appearance?.artId ?? resolveArt(className);
+    if (artId == null) continue;
+    const valid = id => Number.isInteger(id) && id >= 0 && id <= 0xFFFF;
+    const art = appearance?.servuoArt;
+    if (!valid(artId) || (artId === 0 && !['multi','components','internal','parameter'].includes(art?.kind))
+      || Object.values(art?.variants ?? {}).some(id=>!valid(id) || (!id && art.kind !== 'multi'))) {
+      throw Error('Unresolved ServUO artwork for '+className+' in '+descriptor.source);
+    }
     withId++;
     out[className] = {
       definitionId: className,
       artId,
       name: descriptor.name ?? humanName(className),
-      hue: descriptor.hue,
+      hue: catalogueHue(descriptor),
       script: scriptFor(className),
       base: descriptor.baseName ?? undefined,
       source: descriptor.source,
@@ -252,12 +270,33 @@ function run() {
       ...(descriptor.weight != null ? { weight: descriptor.weight } : {}),
       ...(descriptor.movable === false ? { movable: false } : {}),
       ...(descriptor.stackable ? { stackable: true } : {}),
-      ...(descriptor.artId == null ? { inheritedArt: true } : {}),
+      ...(descriptor.artId == null && !appearance ? { inheritedArt: true } : {}),
+      ...appearance,
       ...runtimeFieldsFor(className),
     };
   }
+  // A ServUO-only refresh must not erase the existing Classic equipment bindings.
+  // Never borrow a binding from a different graphic or from a shard override.
+  const assets = join(ROOT,'apps/client/public/assets');
+  const tileFile = join(assets,'tiledata.json'), gumpFile = join(assets,'gump-atlas.json');
+  if (existsSync(tileFile) && existsSync(gumpFile)) {
+    const tiles = JSON.parse(readFileSync(tileFile,'utf8'));
+    const gumps = JSON.parse(readFileSync(gumpFile,'utf8')).tiles;
+    for (const row of Object.values(out)) {
+      if (tiles.statics?.[row.artId]?.layer > 0) enrichItemArt(row, tiles, gumps);
+    }
+  } else if (existsSync(OUT)) {
+    const previous = JSON.parse(readFileSync(OUT,'utf8'));
+    for (const [key,row] of Object.entries(out)) {
+      const old = previous[key];
+      if (!old || old.artId !== row.artId || row.visible === false) continue;
+      for (const field of ['clothing','equipLayer','paperdollGumpId','paperdollMaleGumpId','paperdollFemaleGumpId']) {
+        if (old[field] != null) row[field] = old[field];
+      }
+    }
+  }
   mkdirSync(dirname(OUT), { recursive: true });
-  writeFileSync(OUT, JSON.stringify(out, null, 2));
+  writeFileSync(OUT, JSON.stringify(out, null, 2) + '\n');
   console.log(`[servuo-item-types] scanned ${scanned} files, ${descriptors.size} classes, ${withId} concrete item definitions, ${collisions} collisions`);
   console.log(`[servuo-item-types] wrote ${Object.keys(out).length} item definitions to ${OUT}`);
 }

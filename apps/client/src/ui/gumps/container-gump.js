@@ -772,9 +772,9 @@ export class ContainerGump extends WindowGump {
   /** Drag-and-drop drop landing on the gump body (between/around item
    *  entries). Without this hook, UIManager walks up the parent chain
    *  looking for `onDrop`, finds none, then emits `drag:dropped-on-world`
-   *  → the item goes to the player's feet. Marcin reported items
-   *  "disappearing" when re-arranged inside the backpack — they were
-   *  actually being dropped on the ground at his position. Pixel-true
+   *  → the item goes to the player's feet. This makes items look
+   *  as if they disappeared when rearranged inside a backpack.
+   *  The server has actually dropped them on the ground. Pixel-true
    *  drop matches CUO behaviour. */
   onDrop(btn, lx, ly) {
     if (btn !== 0 || !dragDrop.isHolding()) return;

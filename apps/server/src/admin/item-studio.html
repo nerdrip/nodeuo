@@ -7,6 +7,8 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/admin-assets/item-studio.css">
   <script defer src="/admin-assets/item-studio.js"></script>
+<link rel="stylesheet" href="/admin-assets/content-nav.css">
+<script src="/admin-assets/content-nav.js"></script>
 </head>
 <body>
 <header>
@@ -25,7 +27,7 @@
   <aside class="card">
     <div class="tools">
       <div class="row"><h2>Catalogue</h2><button id="new" disabled>＋ New item</button></div>
-      <input id="search" type="search" aria-label="Search items" placeholder="Name, ID or graphic…">
+      <input id="search" type="search" aria-label="Search items" placeholder="Name, ID, variant or graphic…">
       <div class="origin-filters" role="group" aria-label="Definition origin">
         <button data-origin="all" aria-pressed="true">All</button>
         <button data-origin="default" aria-pressed="false">Default</button>
@@ -36,7 +38,12 @@
         <select id="scope" aria-label="Source">
           <option value="all">All sources</option><option value="server">Server</option><option value="library">Library</option>
           <option value="runtime">Scripts</option>
-          <option value="missing">Needs graphic</option>
+          <optgroup label="Artwork">
+            <option value="variant">Variants</option><option value="multi">Multis</option>
+            <option value="components">Add-ons</option><option value="marker">Hidden triggers</option>
+            <option value="parameter">Set at creation</option><option value="internal">Internal</option>
+            <option value="missing">Needs graphic</option>
+          </optgroup>
         </select>
         <select id="filter" aria-label="Equipment filter"><option value="-1">All items</option><option value="-2">Wearable</option><option value="0">Not worn</option></select>
       </div>
@@ -59,6 +66,7 @@
       <option value="605">Elf · Male</option><option value="606">Elf · Female</option>
       <option value="666">Gargoyle · Male</option><option value="667">Gargoyle · Female</option></select></div>
     <div class="row" id="modes" hidden></div>
+    <label id="variantRow" hidden>Preview variant<select id="variant"></select></label>
     <div id="display"></div>
     <div id="controls">
       <div class="row">

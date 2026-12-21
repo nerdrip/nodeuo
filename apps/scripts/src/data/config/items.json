@@ -113,7 +113,7 @@
   },
   {
     "definitionId": "raw-ribs",
-    "artId": 2427,
+    "artId": 2545,
     "name": "raw ribs",
     "hue": 0,
     "script": null,
@@ -129,7 +129,7 @@
   },
   {
     "definitionId": "ruby",
-    "artId": 4217,
+    "artId": 3859,
     "name": "a ruby",
     "hue": 0,
     "script": null,
@@ -137,7 +137,7 @@
   },
   {
     "definitionId": "sapphire",
-    "artId": 4218,
+    "artId": 3857,
     "name": "a sapphire",
     "hue": 0,
     "script": null,
@@ -145,7 +145,7 @@
   },
   {
     "definitionId": "emerald",
-    "artId": 4220,
+    "artId": 3856,
     "name": "an emerald",
     "hue": 0,
     "script": null,
@@ -153,7 +153,7 @@
   },
   {
     "definitionId": "diamond",
-    "artId": 4216,
+    "artId": 3878,
     "name": "a diamond",
     "hue": 0,
     "script": null,
@@ -175,7 +175,7 @@
   },
   {
     "definitionId": "scroll",
-    "artId": 7956,
+    "artId": 7981,
     "name": "a magic scroll",
     "hue": 0,
     "script": "magic-scroll",
@@ -191,7 +191,7 @@
   },
   {
     "definitionId": "dragon-scale",
-    "artId": 7120,
+    "artId": 9908,
     "name": "a dragon scale",
     "hue": 0,
     "script": null,
@@ -477,7 +477,7 @@
   },
   {
     "definitionId": "wine",
-    "artId": 2459,
+    "artId": 2503,
     "name": "a bottle of wine",
     "hue": 0,
     "script": "drink"
@@ -1558,7 +1558,7 @@
   },
   {
     "definitionId": "wooden-chest",
-    "artId": 3708,
+    "artId": 3651,
     "name": "a wooden chest",
     "hue": 0,
     "script": null,
@@ -1566,7 +1566,7 @@
   },
   {
     "definitionId": "metal-chest",
-    "artId": 3650,
+    "artId": 2475,
     "name": "a metal chest",
     "hue": 0,
     "script": null,
@@ -1582,7 +1582,7 @@
   },
   {
     "definitionId": "barrel",
-    "artId": 3705,
+    "artId": 3703,
     "name": "a barrel",
     "hue": 0,
     "script": null,
@@ -5654,7 +5654,7 @@
   },
   {
     "definitionId": "ankh-west",
-    "artId": 4479,
+    "artId": 3,
     "name": "a ankh west",
     "hue": 0,
     "script": "ankh",
@@ -5748,7 +5748,7 @@
   },
   {
     "definitionId": "coral",
-    "artId": 15101,
+    "artId": 15097,
     "name": "coral",
     "hue": 0,
     "script": null,
@@ -5824,7 +5824,7 @@
   },
   {
     "definitionId": "banner",
-    "artId": 5360,
+    "artId": 5550,
     "name": "a banner",
     "hue": 0,
     "script": null,
@@ -5983,7 +5983,7 @@
   },
   {
     "definitionId": "craftable-house-item",
-    "artId": 5360,
+    "artId": 464,
     "name": "a craftable house item",
     "hue": 0,
     "script": null,
@@ -6035,7 +6035,7 @@
   },
   {
     "definitionId": "decorative-shield",
-    "artId": 5360,
+    "artId": 5484,
     "name": "a decorative shield",
     "hue": 0,
     "script": null,
@@ -6232,7 +6232,7 @@
   },
   {
     "definitionId": "guildstone",
-    "artId": 5360,
+    "artId": 3798,
     "name": "a guildstone",
     "hue": 0,
     "script": null,
@@ -6254,7 +6254,7 @@
   },
   {
     "definitionId": "hanging-skeleton",
-    "artId": 5360,
+    "artId": 6659,
     "name": "a hanging skeleton",
     "hue": 0,
     "script": null,
@@ -6303,7 +6303,7 @@
   },
   {
     "definitionId": "holiday-potted-plant",
-    "artId": 5360,
+    "artId": 4552,
     "name": "a holiday potted plant",
     "hue": 0,
     "script": null,
@@ -6512,7 +6512,7 @@
   },
   {
     "definitionId": "paroxysmus-iron-gate",
-    "artId": 8314,
+    "artId": 2135,
     "name": "a paroxysmus iron gate",
     "hue": 0,
     "script": null,
@@ -6564,7 +6564,7 @@
   },
   {
     "definitionId": "prism-of-light-pillar",
-    "artId": 8710,
+    "artId": 8317,
     "name": "a prism of light pillar",
     "hue": 0,
     "script": null,
@@ -6584,7 +6584,7 @@
   },
   {
     "definitionId": "reward-brazier",
-    "artId": 5360,
+    "artId": 6570,
     "name": "a reward brazier",
     "hue": 0,
     "script": null,
@@ -6596,7 +6596,7 @@
   },
   {
     "definitionId": "reward-potted-cactus",
-    "artId": 5360,
+    "artId": 7695,
     "name": "a reward potted cactus",
     "hue": 0,
     "script": null,

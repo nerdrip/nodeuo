@@ -1,21 +1,21 @@
 # 3D Studio
 
-Sign in with an Admin account and choose **3D Studio** in the admin panel or open `/model-studio`. You can preview and test changes in the GM Land admin panel. Use the main shard's panel to publish models for everyone.
+Sign in with an Admin account and choose **3D models** in the content navigation bar or open `/model-studio`. You can preview and test changes in the GM Land admin panel. Use the main shard's panel to publish models for everyone.
 
 ## Start from a 2D graphic
 
-1. In **Assets**, select **Static Art / Items**, **Mobile animations** or **Multis**. Search for a lamp post, choose a row, then switch from **2D artwork** to **3D model**. The editor keeps that graphic ID and family fixed. The same number can identify an unrelated body, house or item.
-2. The library marks published mappings with a **3D** badge. The detail panel distinguishes an automatic model, a published override and any conditional variants. IDs without a matching model open on **Default**. Use **Override** for a built-in model, or **Import local GLB** for your own mesh. Choose an existing entry under **Published** to edit that variant.
+1. In **Assets**, select **Static Art / Items**, **Animation files** or **Multis**. Choose a row and switch from **2D artwork** to **3D model**. The model appears in the detail pane. The asset categories, search and results stay available. Select another row to inspect that graphic in the same view. The same numeric ID can refer to an unrelated body, building and item.
+2. **Default** shows generated geometry. A **3D** badge can indicate a built-in animated rig, a published override or a conditional variant. Read the status beside the ID for details. **Inherited** identifies a model supplied by another mapping or pack. **Override** appears for a saved mapping. To create a replacement, choose a preset or use **Import local GLB**. **Draft** marks a private edit. The **Published** list shows the saved variants for the current ID.
 3. Review the result, then **Publish override** and confirm. To replace a published mesh, use **Replace GLB**. **Restore default** clears only the base assignment. **Remove this variant** clears only the selected variant.
 4. Choose **2D artwork** or press **Esc** to return to the same selection and search. Leaving a modified draft requires confirmation. The 2D artwork, animation frames and building blueprints remain independent.
 
-In **Content Studio**, use **3D** next to a graphic or body ID. In the visual picker, switch to **3D · Models** to inspect or edit models without changing the open record. Switch back to **2D · Select** to choose a graphic for the record. Use the left and right arrow keys to focus a switch option, then press Enter or Space.
+In a **Catalogues** form that exposes a graphic or body ID, choose **3D** beside the field. In the visual picker, switch to **3D · Models** and select a thumbnail. Both shortcuts open the model in a new tab and leave the original draft and search in place. Switch back to **2D · Select** to choose a graphic for the record. Use the left and right arrow keys to focus a switch option, then press Enter or Space.
 
-Direct links accept decimal and hexadecimal IDs. Try `/assets-workbench?kind=animation&id=12`, `/model-studio?kind=body&id=0x000C` or `/model-studio?kind=art&id=0x0B20&variant=hue&match=21`. The **Open 2D artwork** link in the standalone editor opens the corresponding asset library.
+Direct links accept decimal and hexadecimal IDs. Try `/assets-workbench?kind=multi&id=0x000A&view=3d` for a ship, `/assets-workbench?kind=animation&id=12`, `/model-studio?kind=body&id=0x000C` or `/model-studio?kind=art&id=0x0B20&variant=hue&match=21`. The **Open 2D artwork** link in the standalone editor opens the corresponding asset library.
 
 ## Try a model override
 
-1. Choose **Lamp post**. **Default** shows the generated geometry for lamp post `0x0B20`. **Override** shows the proposed replacement.
+1. In the standalone editor, choose **Lamp post** under **Examples**. **Default** shows the generated geometry for lamp post `0x0B20`. **Preset** previews the example before publication. If the ID already has a published model, **Override** displays that assignment.
 2. Select **Runic obelisk**, choose the **Iron** material and pick a tint. Drag to rotate the view and scroll to zoom. With the preview focused, you can also use the left and right arrow keys and `+` or `-`. **Fit view** resets the camera.
 3. Compare **Daylight**, **Twilight** and **Midnight**. The preview uses the client's WebGL 2 renderer, local Classic materials and its own scene lighting. In the game, neighbouring objects, weather and the player's art pack also affect the result. The preview automatically fits large models in the frame. The dimensions below it show the model's size in the game world in X, height, Z order.
 4. To experiment privately, stay in the preview. With **All instances** selected, choose **Publish override** and confirm to set the fallback model for this ID in the selected family. In the game, open `[3d` or `[fps` and choose **Refresh**.
@@ -121,7 +121,7 @@ Definition takes precedence over family, then attack or hit, movement, hue and t
 
 Choose **Equipped (hand or head)**, then **Open**. Import a GLB up to 450 triangles. The model's base starts at the grip or brow. Move **Anchor point** to the point on the unscaled mesh that should touch the grip or brow. The grid marks the origin. One unit is one tile, so start near 0.32 for a book. Scale can reach 2. Each anchor and the vertical lift must stay between −1 and 1.
 
-**Ground art** shows the generated ground reference. With **Override** selected, use **Fit preview** to switch between the mesh and axes, either hand or the head of a human mannequin. Try both body types and poses. The mannequin uses the same joints as the 3D client. Triangle counts and dimensions refer to the mesh alone. Preview choices never change the inventory layer or the published model.
+**Ground art** shows the generated ground reference. With the imported draft or saved override selected, use **Fit preview** to switch between the mesh and axes, either hand or the head of a human mannequin. Try both body types and poses. The mannequin uses the same joints as the 3D client. Triangle counts and dimensions refer to the mesh alone. Preview choices never change the inventory layer or the published model.
 
 Check fit and clipping on a character in the 3D portrait and shoulder view. Check held items in first person too. The client prioritizes the player and limits equipped replacements for nearby characters to control geometry cost. Placing the item on the ground uses its regular art mappings. Publishing an equipped variant leaves them intact.
 

@@ -606,8 +606,8 @@ export class UIManager {
     const hit = this.pickAtScreen(e.clientX, e.clientY);
     // Notify the system cursor whenever we cross into / out of a gump
     // so it can flip from the directional walk arrow to the default
-    // pointer over UI panels. Marcin asked for the cursor to follow
-    // what's under it (walk over world, default over gumps).
+    // pointer over UI panels. Recompute the cursor shape when
+    // the pointer crosses between the world and a gump.
     const overGump = !!hit;
     if (this._lastOverGump !== overGump) {
       this._lastOverGump = overGump;
@@ -670,9 +670,9 @@ export class UIManager {
     // controls use incompatible signatures — ScrollArea expects
     // `(btn, lx, ly)`, ResizeGrip/Worldmap expect `(lx, ly)`. Calling
     // them with the wrong shape silently feeds the btn-byte as lx and
-    // turns the drag math into an infinite mutation loop (Marcin
-    // reported the whole tab freezing when dragging on a gump element
-    // that happened to expose onMouseMove). Drag-aware controls
+    // turns the drag math into an infinite mutation loop. That can
+    // freeze the whole tab while dragging a gump element that
+    // exposes onMouseMove. Drag-aware controls
     // register their own window-level mousemove listener for the
     // duration of the drag — see scroll-area.js onMouseDown.
     const newCtrl = hit?.control ?? null;
@@ -782,9 +782,9 @@ export class UIManager {
           // Translate the screen point to each ancestor's LOCAL space
           // as we walk up — passing 0,0 here used to send every drop
           // to the bag's top-left corner regardless of where the user
-          // released, which is the "items appear in another spot"
-          // bug Marcin asked us to fix. ContainerGump.onDrop reads
-          // these to compute the in-bag pixel coords for the server.
+          // released the item. ContainerGump.onDrop uses the local
+          // coordinates to compute the in-bag pixel position that
+          // the server stores for the item.
           let n = upHit.control.parent;
           let lx = upHit.lx + upHit.control.x;
           let ly = upHit.ly + upHit.control.y;

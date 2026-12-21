@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { startAdminServer } from '../../apps/server/src/admin/admin-server.js';
+import { closeAssetWorkers } from '../../apps/server/src/admin/asset-routes.js';
 import * as templates from '../../apps/server/src/world/templates.js';
 import registerQuestContent from '../../apps/scripts/src/quests/_quest-content.js';
 import registerMobiles from '../../apps/scripts/src/npcs/servuo-p1-mobiles.js';
@@ -49,7 +50,10 @@ try {
   const context=await browser.newContext({viewport:{width:1440,height:910}});
   const base=await serve(join(root,'apps/client'),context);
   const catalog=async origin=>(await context.request.get(origin+'/api/item-studio/catalog')).json();
-  const {records,wardrobe,originals}=await catalog(base);
+  const {records,wardrobe,originals,equipment}=await catalog(base);
+  const goldRing=equipment.find(row=>row.artId===0x108a);
+  assert.ok(goldRing?.maleGumpId);
+  assert.equal(goldRing.animation,0,'A ring without an animation should remain available in the paperdoll picker only');
   assert.equal(originals,wardrobe.length>0);
   assert.ok(records.every(r=>r.origin==='default'));
   const live=records.filter(r=>r.source==='runtime');
@@ -60,11 +64,15 @@ try {
     assert.equal(test.definitionId,base.definitionId);
     if(entry.source==='runtime') assert.ok(!('layer' in test) && !('itemId' in test));
   }
-  console.log({definitions:records.length,scripts:live.length,outfits:wardrobe.length,missingArt:records.filter(r=>!r.data.artId).length});
+  const indirect=records.filter(r=>!r.data.artId);
+  const missing=indirect.filter(({data})=>!['internal','parameter','components','multi'].includes(data.servuoArt?.kind));
+  assert.deepEqual(missing.map(r=>r.data.definitionId),[]);
+  console.log({definitions:records.length,scripts:live.length,outfits:wardrobe.length,indirectArt:indirect.length,missingArt:missing.length});
   page=await context.newPage();
   const errors=[];
   page.on('pageerror',e=>{errors.push(e.message);console.log(e.message);});
   page.setDefaultTimeout(16000);
+  const saved=async()=>page.waitForFunction(()=>document.querySelector('#status').textContent==='Saved');
   const shot=name=>page.screenshot({path:join(out,name+'.png'),fullPage:true});
   const field=key=>page.locator('[data-field="'+key+'"]');
   const press=name=>page.getByRole('button',{name,exact:true}).first().click();
@@ -72,10 +80,95 @@ try {
   const preview=()=>page.locator('#display canvas').nth(originals?5:2).waitFor();
   await preview();
   await shot('studio');
-  await page.locator('#scope').selectOption('missing');
-  const missing=records.filter(r=>!r.data.artId);
-  assert.equal(await page.locator('#count').textContent(),missing.length.toLocaleString('en-US')+' items');
+  assert.equal(await page.locator('#count').textContent(),records.length.toLocaleString('en-US')+' items');
+  if(originals) {
+    await page.locator('#scope').selectOption('wardrobe');
+    assert.equal(await page.locator('#count').textContent(),wardrobe.length.toLocaleString('en-US')+' templates');
+  }
+  // Backpack art goes in the dedicated inventory slot and native paperdoll.
+  const backpack=records.find(r=>r.data.definitionId==='Backpack' && r.data.equipLayer===21)
+    ?? records.find(r=>r.data.equipLayer===21 && r.data.paperdollGumpId);
+  assert.ok(backpack);
   await page.locator('#scope').selectOption('all');
+  await page.locator('#search').fill(backpack.data.definitionId);
+  await page.locator('#results [title="'+backpack.data.definitionId+'"]').click();
+  await page.locator('#classicpaperdoll canvas').waitFor();
+  if (originals) await page.locator('#originalsinventory canvas').waitFor();
+  assert.equal(await page.locator('#classicmap,#originalsmap,#originalspaperdoll').count(),0);
+  assert.ok(await page.locator('#controls').isHidden());
+  async function selectGear(id) {
+    await page.locator('#search').fill(id);
+    await page.locator('#results [title="'+id+'"]').click();
+  }
+  await selectGear('CompassionsEye');
+  await page.locator('#classicmap small',{hasText:'No separate world animation'}).waitFor();
+  await page.locator('#classicpaperdoll canvas').waitFor();
+  await selectGear('LifeSyphon');
+  await press('Show on gargoyle');
+  await page.locator('#classicmap canvas').waitFor();
+  assert.equal(await page.locator('#body').inputValue(),'666');
+  await page.locator('#motion').selectOption('0');
+  await preview();
+  await shot('gargoyle-weapon');
+  await page.locator('#motion').selectOption('4');
+  await page.locator('#body').selectOption('400');
+  await selectGear('BloodwormCostume');
+  await page.locator('#previewNote',{hasText:'World form'}).waitFor();
+  await preview();
+  await shot('costume');
+  await page.locator('#scope').selectOption('marker');
+  await page.locator('#search').fill('PaintedCavesTele');
+  await page.locator('#search').press('Enter');
+  await page.locator('#display h3',{hasText:'Hidden trigger'}).waitFor();
+  assert.equal(await page.locator('#results .icon img, #title .icon img, #display canvas').count(),0);
+  assert.ok(await field('equipLayer').isDisabled());
+  await press('Appearance');
+  assert.ok(await page.locator('[data-action="match"]').isDisabled());
+  await press('Duplicate');
+  assert.equal(await field('artId').inputValue(),'');
+  assert.ok(await page.locator('#save').isDisabled());
+  await press('Discard');await page.locator('#confirm').click();
+  await page.locator('#search').clear();
+  await page.locator('#scope').selectOption('missing');
+  assert.equal(await page.locator('#count').textContent(),'0 items');
+  for(const [kind,id] of [['parameter','GenericHouseDoor'],['internal','Fists'],['components','Hatch'],
+    ['multi','SmallBoat'],['variant','Pitcher']]) {
+    await page.locator('#scope').selectOption(kind);
+    await page.locator('#search').fill(id==='Pitcher'?'Pitcher Milk 0x9f0':id);
+    await page.locator('#results [title="'+id+'"]').click();
+    await page.waitForFunction(id=>document.querySelector('#display')?.textContent && document.querySelector('#previewNote') &&
+      document.querySelector('#title').textContent.includes(id)
+      && (id==='SmallBoat'?document.querySelector('#hull canvas'):id==='Pitcher'?document.querySelector('#variant [value="Milk"]')
+        :id==='Fists'?document.querySelector('#display').textContent.includes('Unarmed combat')
+        :document.querySelector('#classicinventory canvas') || id==='GenericHouseDoor' && document.querySelector('#display').textContent.includes('door art')),id);
+    if(kind==='multi'){
+      assert.match(await page.locator('#display a').getAttribute('href'),/multi&id=0$/);
+      await page.locator('#variant').selectOption('South');
+      await page.locator('#display a[href$="id=2"]').waitFor();
+      await page.locator('#hull canvas').waitFor();
+      await shot('ship');
+    }
+    if(id==='Pitcher'){
+      assert.equal(await page.locator('#variant').inputValue(),'Milk');
+      const water=page.waitForRequest(r=>r.url().includes('item-studio/preview?') && new URL(r.url()).searchParams.get('artId')==='8093');
+      await page.locator('#variant').selectOption('Water');
+      await water;
+      const loaded=page.waitForResponse(r=>r.url().includes('item-studio/preview?') && new URL(r.url()).searchParams.get('artId')==='2544' && r.ok());
+      await page.locator('#variant').selectOption('Milk');
+      await loaded;
+      await page.locator('#display canvas').nth(originals?1:0).waitFor();
+      assert.equal(await field('artId').inputValue(),String(0x0FF6));
+      await shot('variants');
+    }
+    assert.ok(await page.locator('#save').isDisabled());
+  }
+  await press('Duplicate variant');
+  assert.equal(await field('artId').inputValue(),'2544');
+  assert.equal(await field('definitionId').inputValue(),'Pitcher-copy');
+  await press('Save item');
+  await saved();
+  await page.goto(base+'/item-studio?id=robe');
+  await preview();
   await press('Duplicate');
   await field('definitionId').fill('qa-magical-robe');
   await field('name').fill('Robe of the evening tide');
@@ -95,6 +188,7 @@ try {
     await page.locator('[data-key="'+field+'"]').click();
     await page.locator('#find').fill('0x'+id.toString(16));
     const option=page.locator('#assets [data-id="'+id+'"]');
+    await page.waitForFunction(()=>document.querySelectorAll('#assets [data-id]').length===1);
     await option.waitFor();
     await page.waitForFunction(id=>document.querySelector('#assets [data-id="'+id+'"] img')?.naturalWidth>0,id);
     await option.click();
@@ -124,7 +218,6 @@ try {
   await page.locator('[data-down="0"]').click();
   await shot('effects');
   await press('Save item');
-  const saved=async()=>page.waitForFunction(()=>document.querySelector('#status').textContent==='Saved');
   await saved();
   await page.reload();
   await field('definitionId').waitFor();
@@ -167,7 +260,10 @@ try {
   assert.equal(await page.locator('#give').textContent(),'[give leather-cap@1db9');
   const changed=(await catalog(base)).records.filter(r=>r.origin!=='default');
   const items=changed.map(r=>r.data);
-  assert.equal(changed.filter(r=>r.origin==='custom').length,3);
+  assert.equal(changed.filter(r=>r.origin==='custom').length,4);
+  const pitcher=items.find(r=>r.definitionId==='Pitcher-copy');
+  assert.equal(pitcher.artId,2544);
+  assert.equal(pitcher.servuoArt,undefined);
   assert.equal(changed.filter(r=>r.origin==='override').length,1);
   const robe=items.find(r=>r.definitionId==='qa-magical-robe'), tile=items.find(r=>r.definitionId==='qa-tile');
   const bow=items.find(r=>r.definitionId==='qa-bow');
@@ -189,11 +285,11 @@ try {
   assert.equal(Object.keys(robe.itemStudio.effects).length,4);
   assert.deepEqual(tile.itemStudio.effects.onWalkOff,[{type:'sound',value:11}]);
   assert.equal(tile.equipLayer,undefined);
-  assert.equal(reloaded,4);
+  assert.equal(reloaded,5);
   await page.reload();
   await page.locator('#compare').waitFor();
   await page.locator('#search').clear();
-  for(const [name,count] of [['Custom',3],['Default',records.length-1],['Override',1]]) {
+  for(const [name,count] of [['Custom',4],['Default',records.length-1],['Override',1]]) {
     await press(name);
     assert.equal(await page.locator('#count').textContent(),count.toLocaleString('en-US')+(count===1?' item':' items'));
   }
@@ -204,7 +300,7 @@ try {
   await shot('restore');
   await page.locator('#restore').click();
   await press('Cancel');
-  assert.equal(reloaded,4);
+  assert.equal(reloaded,5);
   // Simulate expiration between comparison and publication. Reauthentication
   // must retry restore, and may never turn the draft into a new save.
   await page.route('**/api/item-studio/restore',route=>route.fulfill({status:428,json:{error:'fresh authentication required'}}),{times:1});
@@ -216,7 +312,8 @@ try {
   await page.locator('#title [data-origin="default"]').waitFor();
   const after=(await catalog(base)).records;
   assert.deepEqual(after.find(r=>r.data.definitionId===cap.definitionId),records.find(r=>r.data.definitionId===cap.definitionId));
-  assert.equal(after.filter(r=>r.origin==='custom').length,3);
+  assert.equal(after.filter(r=>r.origin==='custom').length,4);
+  assert.deepEqual(after.find(r=>r.data.definitionId==='Pitcher'),records.find(r=>r.data.definitionId==='Pitcher'));
 
   // Restart the admin with the same shard and a Classic-only client. Use
   // read-only atlas inputs on this volume without copying hundreds of MB.
@@ -249,9 +346,9 @@ try {
   assert.equal(edited.originalsPaperdollItemId,robe.originalsPaperdollItemId);
   assert.doesNotMatch(requests.join('\n'),/originals/i);
   assert.equal(await readFile(join(cfg,'items.json'),'utf8'),defaults);
-  assert.equal(reloaded,6);
+  assert.equal(reloaded,7);
   assert.deepEqual(errors,[]);
-  console.log('Three custom items, override and restore, six triggers, bonuses, preview and Classic-only edit passed. Shipped data unchanged.');
+  console.log('Four custom items including a variant, override and restore, six triggers, bonuses, preview and Classic-only edit passed. Shipped data unchanged.');
 } catch(e) {
   if(page) {
     await page.screenshot({path:join(out,'failure.png')});
@@ -261,5 +358,6 @@ try {
 } finally {
   await browser?.close();
   if(server) await new Promise(r=>server.close(r));
+  await closeAssetWorkers();
   await rm(tmp,{recursive:true,force:true});
 }

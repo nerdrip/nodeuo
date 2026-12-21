@@ -165,7 +165,7 @@ export function paintTest(flow) {
       <label>Mana %<input required type="number" name="mana" value="42" min="0" max="100"></label>
       <label>Map<input required type="number" name="facet" value="1" min="0" max="255"></label>
       <label class="inline"><input name="guild" type="checkbox"> Guild member</label>
-      <label>Item IDs in backpack<input name="items" maxlength="512" placeholder="3636, 4217"></label>
+      <label>Item IDs in backpack<input name="items" maxlength="512" placeholder="3636, 3859"></label>
     </form><div id="sim-output" role="status"></div>`;
   $('sim-form').oninput=()=>simulation(flow);
   $('sim-form').onsubmit=e=>e.preventDefault();

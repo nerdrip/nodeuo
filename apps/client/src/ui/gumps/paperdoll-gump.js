@@ -23,6 +23,7 @@ import { drawOriginalsPlaque, ORIGINALS_INK, ORIGINALS_SERIF, OriginalsPaperdoll
   paperdollChromeLayout } from '../originals-chrome.js';
 import { bus } from '../../core/event-bus.js';
 import { world } from '../../world/world.js';
+import { paperdollWearer } from '../../world/costumes.js';
 import { dragDrop } from '../../managers/drag-drop.js';
 import { targetManager } from '../../managers/target-manager.js';
 import { clientGumpDefinitions } from '../../managers/client-gump-definitions.js';
@@ -159,7 +160,7 @@ export class PaperdollGump extends Gump {
     this._slots = new Map();
     this._equipmentSerials = new Set();
 
-    const mob = world.mobiles.get(this.mobileSerial);
+    const mob = paperdollWearer(world.mobiles.get(this.mobileSerial));
     this._canonicalPaperdollFile = canonicalPaperdollFitDescriptor(assets, originalPaperdollWearer(assets, mob?.body, mob?.equipment));
     this._loadPaperdollTexture = id => {
       if (!id) return Promise.resolve(null);
@@ -432,6 +433,7 @@ export class PaperdollGump extends Gump {
         }
       }),
       bus.on('mobile:incoming', (m) => { if (m.serial === this.mobileSerial) this._refresh(); }),
+      bus.on('paperdoll:wearer', serial => { if (serial === this.mobileSerial) this._refresh(); }),
       bus.on('mobile:update',   (m) => { if (m.serial === this.mobileSerial) this._refresh(); }),
       // Refresh war/peace button sprite when the mode flips. Without
       // this listener the button stayed locked to whichever sprite was
@@ -535,7 +537,7 @@ export class PaperdollGump extends Gump {
       if (this._portraitRequest !== request) return;
       if (!this._portrait) {
         this._portrait = this.add(new PaperdollPortrait(this._chrome.portrait, this._equipFromHeld, mode === 'illustrated'));
-        this._portrait.update(world.mobiles.get(this.mobileSerial));
+        this._portrait.update(paperdollWearer(world.mobiles.get(this.mobileSerial)));
         this._applyLayoutOverrides();
       } else this._portrait.setStyle(mode === 'illustrated');
     } catch (error) {
@@ -577,7 +579,7 @@ export class PaperdollGump extends Gump {
   }
 
   _refresh() {
-    const mob = world.mobiles.get(this.mobileSerial);
+    const mob = paperdollWearer(world.mobiles.get(this.mobileSerial));
     if (this._gear && world.player?.serial !== this.mobileSerial) {
       this.close();
       return;
@@ -901,7 +903,7 @@ export class PaperdollGump extends Gump {
     }
     if (!layer || layer === LAYER_BACKPACK) return;
     if (this._previewHeld === held) return;
-    const mob = world.mobiles.get(this.mobileSerial);
+    const mob = paperdollWearer(world.mobiles.get(this.mobileSerial));
     if (!mob?.equipment) return;
     this._clearPreview();
     const item = world.items.get(held.serial >>> 0);
@@ -967,7 +969,7 @@ export class PaperdollGump extends Gump {
   }
 
   _clearPreview() {
-    const mob = this._preview && world.mobiles.get(this.mobileSerial);
+    const mob = this._preview && paperdollWearer(world.mobiles.get(this.mobileSerial));
     if (this._previewPlates) {
       for (const { slot, texture, visible } of this._previewPlates) {
         if (!slot.node || slot.node.destroyed) continue;

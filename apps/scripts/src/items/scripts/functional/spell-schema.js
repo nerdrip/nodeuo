@@ -1,4 +1,5 @@
 import { itemBySerial, mobileBySerial } from '../../../_entities.js';
+import { isRuby } from '../../../_gem-art.js';
 import { destroyItemBySerial } from '../../../_items.js';
 import { allMobiles } from '../../../_spatial.js';
 import { consumeOne } from '../_shared/consume.js';
@@ -449,8 +450,7 @@ export function buildSpellSchemaPedestalScript(api) {
         return true;
       }
 
-      const ruby = dropped?.definitionId === 'ruby' || (dropped?.itemId | 0) === 4217;
-      if (ruby) {
+      if (isRuby(dropped)) {
         if ((item.schemaCharge ?? 0) >= PEDESTAL_MAX_CHARGE) {
           return reject('The pedestal is already fully charged.');
         }

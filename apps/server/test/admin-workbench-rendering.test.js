@@ -24,12 +24,16 @@ function loadDeclarations(file, names) {
 }
 
 it('opens only registered admin views and logs tab names separately from the format', async () => {
-  document.body.innerHTML = '<main id="main"></main>';
+  document.body.innerHTML = '<nav id="tabs"><button data-tab="statistics">Stats</button>' +
+    '<select id="admin-sections"><option value="statistics">Stats</option></select></nav><main id="main"></main>';
   window.AdminCore = { beginView: () => ({ aborted: false }), renderState: vi.fn() };
   window.stopLiveFollow = vi.fn();
+  document.documentElement.dataset.adminRank = '4';
+  window.eval(read('content-nav.js'));
   const error = vi.spyOn(window.console, 'error').mockImplementation(() => {});
   const { activate, registerTab } = loadDeclarations('admin-ui.html', [
-    'tabs', 'activeView', 'directorDirty', 'logTimer', 'animTimer', 'opsTestPoll', 'activate', 'registerTab',
+    'tabs', 'activeView', 'directorDirty', 'logTimer', 'opsTestPoll', 'activate', 'registerTab',
+    'navigation', 'sections', 'sectionButtons', 'sectionGroups', 'adminTitle', 'syncSection',
   ]);
   const render = vi.fn(() => { throw new Error('test failure'); });
   expect(() => registerTab('unsupported', 'not a renderer')).toThrow('Tab renderer must be a function');
@@ -42,6 +46,8 @@ it('opens only registered admin views and logs tab names separately from the for
   await activate('constructor');
   expect(window.stopLiveFollow).not.toHaveBeenCalled();
   await activate('statistics');
+  expect(document.querySelector('#admin-sections').value).toBe('statistics');
+  expect(document.querySelector('[aria-current=page]').textContent).toBe('Stats');
   expect(render).toHaveBeenCalledOnce();
   expect(error).toHaveBeenCalledWith('[admin-ui] tab %s failed', 'statistics', expect.anything());
 });
@@ -59,18 +65,35 @@ it('treats script paths and source as literal text and preserves initial blank l
   expect(document.querySelector('[data-lines]').textContent).toBe('2 lines');
 });
 
-it('renders an animation frame only for numeric action and body identifiers', async () => {
-  window.studio = { selected: { value: { bodyId: 12 } } };
-  window.AdminCore = { escapeHtml: String };
-  document.body.innerHTML = '<div id="editor"><input data-animation-action value="3"></div>';
-  const { runStudioTool } = loadDeclarations('studio.html', ['$', 'runStudioTool']);
-  const host = document.createElement('div');
-  await runStudioTool('animation-frame', host);
-  expect(host.querySelector('img').getAttribute('src')).toBe('/api/animations/frame/12/3/0/0');
-  document.querySelector('input').value = 'unknown';
-  await runStudioTool('animation-frame', host);
-  expect(host.querySelector('img')).toBeNull();
-  expect(host.textContent).toContain('Invalid animation action');
+it('uses one NPC player for Admin and keeps the read-only preview for source editors', () => {
+  window.eval(read('studio-workbenches.js'));
+  const subject = { definitionId: 'dragon', bodyId: 59 };
+  const editor = window.ContentStudioWorkbench;
+  document.body.innerHTML = editor.render('mobiles', subject, 'config/monsters.json', '0', true);
+  expect(document.querySelector('[data-motion-screen]')).toBeNull();
+  expect(document.querySelector('a[href="/npc-studio?body=59"]')?.rel).toBe('noopener');
+  document.body.innerHTML = editor.render('mobiles', subject, 'config/monsters.json', '0', false);
+  expect(document.querySelector('[data-motion-screen]')).toBeTruthy();
+  expect(document.querySelector('a[href^="/npc-studio"]')).toBeNull();
+});
+
+it('limits Content navigation to permitted routes and preserves the current section', () => {
+  window.happyDOM.setURL('http://admin.local/studio');
+  window.eval(read('content-nav.js'));
+  window.ContentNav.mount({ scopes: { edit: true } });
+  const targets = () => [...document.querySelectorAll('#content-nav > div > a')].map(a => a.pathname);
+  expect(targets()).toEqual(['/studio', '/assets-workbench']);
+  expect(document.querySelector('#content-nav [aria-current="page"]').pathname).toBe('/studio');
+  expect(document.querySelector('#content-nav select').value).toBe('/studio');
+  const commands = [];
+  let rank = 3;
+  window.ContentNav.commands({ addCommand: command => commands.push(command) }, () => rank, true);
+  const allowed = () => commands.filter(command => command.visible()).map(command => command.id);
+  expect(allowed()).toEqual(['content:assets']);
+  rank = 4;
+  expect(allowed()).toContain('content:animations');
+  expect(allowed()).toContain('content:npcstudio');
+  expect(allowed()).not.toContain('content:studio');
 });
 
 function openUpload() {

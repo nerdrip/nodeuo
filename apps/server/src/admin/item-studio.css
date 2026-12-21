@@ -145,6 +145,10 @@ dialog p{margin:17px 0;color:#c1cbd7}
 .scene figure.thumb{border:0}
 .thumb figcaption,.thumb small{display:none}
 .scene.single canvas{inset:15%;width:70%;height:70%}
+#classicinventory canvas{image-rendering:pixelated}
+#hull canvas{inset:5%;width:90%;height:90%}
+#variantRow{min-width:0}
+#variant{max-width:100%}
 .scene figure:nth-child(3) canvas{image-rendering:pixelated}
 @media(max-width:690px){main:has(.origin-filters) aside.card{height:365px}#title:has(#compare){flex-wrap:wrap}#title>#compare{margin-left:0}}
 @media(max-width:1200px){#title>#compare{flex:0 0 84px}}

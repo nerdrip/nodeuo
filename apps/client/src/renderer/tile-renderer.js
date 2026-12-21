@@ -24,8 +24,8 @@ import { profile as profileManager } from '../managers/profile-manager.js';
 import { isDormantOriginalCommunicationCrystal } from './originals-communication-crystal.js';
 import { houseCustomization, HouseCustomState } from '../managers/house-customization-manager.js';
 import { houseManager } from '../managers/house-manager.js';
-import { isNoDrawStatic, isVisibleMultiTile, staticEntry } from '../shared/tiledata.js';
-import { FLAG_INTERNAL, FLAG_PARTIAL_HUE } from '../shared/tiledata-flags.js';
+import { isNoDrawStatic, isShipFitting, isTokunoShipMarker, isVisibleMultiTile, staticEntry, staticPriorityZ } from '../shared/tiledata.js';
+import { FLAG_PARTIAL_HUE } from '../shared/tiledata-flags.js';
 import { displayItemIdForAmount } from '../shared/stack-graphics.js';
 import { clientPerformanceGovernor, clientRuntimeProfile, FrameTaskScheduler } from '../shared/runtime-governor.js';
 import { MobileAnimation, Action } from './mobile-animation.js';
@@ -70,11 +70,6 @@ import {
   activeChunkShimmers,
   doorTileIndex,
 } from './chunk-visual.js';
-
-// North, east, south and west. Slots 1 and 2 of the native classic ships.
-const SHIP_TILLER_ART = [0x3e4e, 0x3e55, 0x3e4b, 0x3e50];
-const SHIP_HATCH_ART = [0x3eae, 0x3e65, 0x3eb9, 0x3e93];
-
 
 export class TileRenderer {
   /** @param {import('pixi.js').Container} parent */
@@ -843,25 +838,14 @@ export class TileRenderer {
       const tiles = assets.multiTiles(it.multiId);
       if (tiles) {
         const prepared = [];
-        const hideTokunoMarkers = assets.graphicsVersion === 'originals' && it.multiId === 0x39;
-        const classicShip = net.nodeUONegotiated && it.multiId >= 0 && it.multiId <= 0x17;
+        const hideTokunoMarkers = assets.graphicsVersion === 'originals';
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         for (let i = 0; i < tiles.length; i++) {
           const t = tiles[i];
-          // NodeUO classic hulls do not send separate hatch and tiller
-          // items. Keep their native art on the hull. Other emulators
-          // can send interactive versions of both slots themselves.
-          const fitting = classicShip && ((i === 1 && t?.id === SHIP_TILLER_ART[it.multiId & 3])
-            || (i === 2 && t?.id === SHIP_HATCH_ART[it.multiId & 3]));
+          const fitting = net.nodeUONegotiated && isShipFitting(t, i, it.multiId, assets.tiledata);
           if (!isVisibleMultiTile(t, i) && !fitting) continue;
           if (isNoDrawStatic(assets.tiledata, t.id)) continue;
-          if (hideTokunoMarkers && (t.id === 0x95f6 || t.id === 0x95f7)) {
-            // These native internal slots have no source image. The legacy
-            // atlas lookup would draw the unrelated water entries 0x4000 lower.
-            const marker = staticEntry(assets.tiledata, t.id);
-            if (marker?.flags === (FLAG_INTERNAL | FLAG_PARTIAL_HUE) && marker.flagsHi === 2
-              && marker.height === 0 && marker.name === 'NoName') continue;
-          }
+          if (hideTokunoMarkers && isTokunoShipMarker(it.multiId, t.id, assets.tiledata)) continue;
           const wx = it.x + t.x, wy = it.y + t.y, wz = it.z + t.z;
           prepared.push({ t, wx, wy, wz });
           if (wx < x0) x0 = wx;
@@ -1100,18 +1084,7 @@ export class TileRenderer {
     const flags  = tdEntry?.flags ?? 0;
     const height = tdEntry?.height ?? 0;
     const role   = assets.houseRole?.(itemId) ?? null;
-    const isRoof       = (flags & 0x10000000) !== 0 || role === 'roof';
-    const isWall       = (flags & 0x10)       !== 0 || role === 'wall';
-    const isBackground = (flags & 0x1)        !== 0;
-    const isBridge     = (flags & 0x400)      !== 0 || role === 'stair';
-    let priorityZ = wz;
-    if (isBackground) priorityZ -= 1;
-    if (height > 0)   priorityZ += 1;
-    if (isBridge)     priorityZ = wz - 1;
-    // Walls + roofs need to sort ABOVE same-tile floors even when the
-    // height field on the tiledata entry happens to be 0 (some retail
-    // wall art has height=0). Force the +1 bump via the housedata role.
-    if ((isWall || isRoof) && height === 0) priorityZ = wz + 1;
+    const priorityZ = staticPriorityZ(wz, flags, height, role);
     sp.zIndex = depthKey(xb, yb, priorityZ, LAYER_ITEM);
     if (hue && assets.huesTexture && assets.huesMeta) {
       const mode = artworkHueMode(hue, tex, tex._uoGfxV2 && Boolean(flags & FLAG_PARTIAL_HUE));

@@ -127,6 +127,7 @@
 
   details summary { cursor: pointer; padding: 4px 0; color: #ffd070; }
 </style>
+<script src="/admin-assets/content-nav.js"></script>
 </head>
 <body>
 
@@ -141,35 +142,39 @@
   <div class="stat">mem: <b id="hd-mem">…</b> MB</div>
   <div class="admin-actions">
     <span class="stat" id="hd-who" style="opacity:.8">…</span>
-    <button id="hd-refresh" onclick="refreshDashboard()">Refresh</button>
+    <button id="hd-refresh" onclick="refreshDashboard()">Refresh stats</button>
     <button onclick="logout()" class="danger">Log out</button>
   </div>
 </header>
 
 <nav id="tabs">
   <button data-tab="dashboard" class="active">Dashboard</button>
-  <button data-tab="accounts" data-min-rank="4">Accounts</button>
-  <button data-tab="characters">Characters</button>
-  <button data-tab="studio" data-min-rank="3" style="color:#f0c878">Content Studio</button>
-  <button data-tab="assets" data-min-rank="3" style="color:#7ed39a">Assets</button>
-  <button data-tab="npcstudio" data-min-rank="4" style="color:#f0c878">NPC Studio</button>
-  <button data-tab="dressingroom" data-min-rank="4">Fitting room</button>
-  <button data-tab="itemstudio" data-min-rank="4" style="color:#f0c878">Item Studio</button>
-  <button data-tab="scriptstudio" data-min-rank="4" style="color:#f0c878">Script Studio</button>
-  <button data-tab="modelstudio" data-min-rank="4" style="color:#f0c878">3D Studio</button>
-  <button data-tab="world" data-min-rank="4">World setup</button>
-  <button data-tab="isoeditor" data-min-rank="3" style="color:#80ff80">World Editor</button>
-  <button data-tab="director" data-min-rank="4">Director</button>
-  <button data-tab="atelier" data-min-rank="4">Atelier</button>
-  <button data-tab="gmland" data-min-rank="3">GM Land</button>
-  <button data-tab="ai-graphs" data-min-rank="3" style="color:#80d8ff">AI Graphs</button>
-  <button data-tab="simulators" data-min-rank="3" style="color:#ffd080">Simulators</button>
-  <button data-tab="platform" data-min-rank="3" style="color:#9de5c6">Platform</button>
-  <button data-tab="operations" style="color:#6fe7ff">Operations</button>
-  <button data-tab="performance" data-min-rank="4">Performance</button>
-  <button data-tab="inspector" data-min-rank="4">World inspector</button>
-  <button data-tab="logs">Logs</button>
-  <button data-tab="docs" style="color:#72d5e8">Docs</button>
+  <details name="admin-section"><summary>People</summary><div>
+    <button data-tab="accounts" data-min-rank="4" data-hint="Manage access and account status">Accounts</button>
+    <button data-tab="characters" data-hint="Find players and live mobiles">Characters</button>
+  </div></details>
+  <button data-tab="studio" data-min-rank="3">Content</button>
+  <button data-tab="scriptstudio" data-min-rank="4">Script Studio</button>
+  <details name="admin-section"><summary>World</summary><div>
+    <button data-tab="world" data-min-rank="4" data-hint="Populate or repair facets">World setup</button>
+    <button data-tab="isoeditor" data-min-rank="3" data-hint="Edit terrain and place objects">World Editor</button>
+    <button data-tab="inspector" data-min-rank="4" data-hint="Inspect live world state">World inspector</button>
+  </div></details>
+  <details name="admin-section"><summary>Tools</summary><div>
+    <button data-tab="director" data-min-rank="4" data-hint="Direct scenes and events">Director</button>
+    <button data-tab="atelier" data-min-rank="4" data-hint="Build and preview scenes">Atelier</button>
+    <button data-tab="gmland" data-min-rank="3" data-hint="Manage the rehearsal shard">GM Land</button>
+    <button data-tab="ai-graphs" data-min-rank="3" data-hint="Author behaviour graphs">AI Graphs</button>
+    <button data-tab="simulators" data-min-rank="3" data-hint="Test gameplay and balance">Simulators</button>
+  </div></details>
+  <details name="admin-section"><summary>Server</summary><div>
+    <button data-tab="operations" data-hint="Health, backups and client settings">Operations</button>
+    <button data-tab="performance" data-min-rank="4" data-hint="Profile and diagnose bottlenecks">Performance lab</button>
+    <button data-tab="platform" data-min-rank="3" data-hint="Moderation, approvals and live events">Platform</button>
+    <button data-tab="logs" data-hint="Read and follow server output">Logs</button>
+  </div></details>
+  <button data-tab="docs">Docs</button>
+  <select id="admin-sections" aria-label="Administration section"></select>
 </nav>
 
 <main id="main"></main>
@@ -240,10 +245,11 @@ let directorDirty;
 let atelierDirty;
 function registerTab(name, render) {
   if (typeof render !== 'function') throw new TypeError('Tab renderer must be a function');
-  const external = ['studio', 'npcstudio', 'dressingroom', 'itemstudio', 'scriptstudio', 'modelstudio', 'docs'].includes(name);
+  const content = ContentNav.shortcuts.find(section => section.key === name);
+  const external = !!content || ['scriptstudio', 'docs'].includes(name);
   const legacy = { data: 4, scripts: 4, 'data-editor': 3, 'world-design': 3, spawners: 3, 'game-systems': 3 };
   const button = [...document.querySelectorAll('#tabs [data-tab]')].find(item => item.dataset.tab === name);
-  const rank = Number(button?.dataset.minRank ?? legacy[name] ?? 0);
+  const rank = Number(button?.dataset.minRank ?? content?.rank ?? legacy[name] ?? 0);
   tabs.set(name, Object.freeze({ name, render, external, rank }));
 }
 function activate(requested) {
@@ -277,7 +283,8 @@ function activate(requested) {
   }
   if (activeView === 'operations' && !tab.external && document.querySelector('#ops-panel-settings[data-edited]') &&
       !confirm('Leave Operations and discard unpublished client settings?')) {
-    history.replaceState(null, '', '#operations');
+    const panel = document.getElementById('ops-select')?.value;
+    history.replaceState(null, '', panel && panel !== 'runtime' ? '#operations/' + panel : '#operations');
     return;
   }
   // External workbenches have their own history entry. Retain the current
@@ -289,17 +296,10 @@ function activate(requested) {
   activeView = name;
   document.getElementById('modal-host')?.replaceChildren();
   if (logTimer) { logTimer(); logTimer = null; }
-  if (name !== 'animations' && animTimer) { clearInterval(animTimer); animTimer = null; }
   stopLiveFollow();
   if (opsTestPoll) { opsTestPoll(); opsTestPoll = null; }
   const viewSignal = AdminCore.beginView();
-  for (const b of document.querySelectorAll('nav button')) {
-    b.classList.toggle('active', b.dataset.tab === name);
-    if (b.dataset.tab === name) {
-      b.setAttribute('aria-current', 'page');
-      b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    } else b.removeAttribute('aria-current');
-  }
+  syncSection(name);
   document.getElementById('main').innerHTML = '';
   const rendered = Promise.resolve().then(() => {
     if (!viewSignal.aborted) return tab.render();
@@ -310,11 +310,84 @@ function activate(requested) {
       message: error?.message || `Could not load ${name}.`, retry: () => activate(name),
     });
   });
-  location.hash = name;
+  if (name !== 'operations' || !location.hash.startsWith('#operations/')) location.hash = name;
   return rendered;
 }
-document.querySelectorAll('nav button').forEach((b) =>
-  b.addEventListener('click', () => activate(b.dataset.tab)));
+const navigation = document.getElementById('tabs');
+const sections = document.getElementById('admin-sections');
+const sectionButtons = [...navigation.querySelectorAll('button[data-tab]')];
+const sectionGroups = [...navigation.querySelectorAll('details')];
+const adminTitle = document.title;
+
+function syncSection(name) {
+  const selected = sectionButtons.find(button => button.dataset.tab === name);
+  for (const button of sectionButtons) {
+    button.classList.toggle('active', button === selected);
+    if (button === selected) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+  for (const group of sectionGroups) {
+    const summary = group.querySelector('summary');
+    const current = group.contains(selected ?? null) ? selected.textContent : '';
+    summary.textContent = current ? group.dataset.label + ' / ' + current.replace(/^World /, '') : group.dataset.label;
+  }
+  sections.value = selected ? name : '';
+  document.title = (selected?.textContent || name) + ' · ' + adminTitle;
+}
+
+function updateSectionOptions(rank) {
+  if (sections.dataset.rank === String(rank)) return;
+  sections.dataset.rank = String(rank);
+  const prompt = new Option('Choose a section', '');
+  prompt.disabled = true;
+  sections.replaceChildren(prompt);
+  for (const entry of navigation.children) {
+    if (entry === sections) continue;
+    if (entry.matches('button')) {
+      if (!entry.hidden) sections.add(new Option(entry.textContent, entry.dataset.tab));
+      continue;
+    }
+    const group = document.createElement('optgroup');
+    group.label = entry.dataset.label;
+    for (const button of entry.querySelectorAll('button:not([hidden])')) {
+      group.append(new Option(button.textContent, button.dataset.tab));
+    }
+    entry.hidden = !group.childElementCount;
+    if (!entry.hidden) sections.append(group);
+  }
+  sections.value = activeView || 'dashboard';
+  if (sections.selectedIndex < 0) sections.value = '';
+}
+
+function closeSectionMenus(restoreFocus = false) {
+  for (const group of sectionGroups) {
+    if (!group.open) continue;
+    group.open = false;
+    if (restoreFocus) group.querySelector('summary').focus();
+  }
+}
+for (const group of sectionGroups) group.dataset.label = group.querySelector('summary').textContent;
+for (const button of sectionButtons) {
+  button.addEventListener('click', () => {
+    closeSectionMenus(true);
+    if (activeView !== button.dataset.tab) activate(button.dataset.tab);
+  });
+}
+sections.addEventListener('change', () => {
+  const requested = sections.value;
+  // Preserve the current selection if the user declines to leave a draft.
+  sections.value = activeView;
+  if (sections.selectedIndex < 0) sections.value = '';
+  if (requested !== activeView) activate(requested);
+});
+navigation.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeSectionMenus(true);
+});
+for (const event of ['pointerdown', 'focusin']) {
+  document.addEventListener(event, e => {
+    if (!navigation.querySelector('details[open]')?.contains(e.target)) closeSectionMenus();
+  });
+}
 
 // ---------------------------- Dashboard -----------------------------------
 const dashboard = { samples: [], identity: null, identityAt: 0, pending: false, error: '', busy: new Set() };
@@ -328,6 +401,7 @@ function showIdentity(me) {
   document.querySelectorAll('[data-min-rank]').forEach((element) => {
     element.hidden = rank < Number(element.dataset.minRank);
   });
+  updateSectionOptions(rank);
   const count = me?.characters?.length ?? 0;
   document.getElementById('hd-who').textContent = me
     ? `${me.displayName || me.account} · ${me.accessLevel} · ${count} char${count === 1 ? '' : 's'}` : '…';
@@ -473,7 +547,6 @@ registerTab('dashboard', () => {
           <button data-min-rank="3" data-action="save" class="primary" onclick="doSave()">Save world</button>
           <button data-min-rank="4" data-action="reload" onclick="doReload()">Reload scripts</button>
           <button data-min-rank="2" data-action="broadcast" onclick="doBroadcast()">Broadcast…</button>
-          <button onclick="AdminCore.openPalette()">Find tools <kbd>Ctrl K</kbd></button>
         </div>
       </div>
       <dl class="shard-totals">
@@ -628,8 +701,12 @@ registerTab('characters', async () => {
         <div><h2 style="margin-bottom:2px">Item locator</h2><div class="muted">Search runtime items by definition, name, art ID or serial. Results resolve nested containers to the owning character and show backpack, bank or equipment.</div></div>
       </div>
       <form class="row" style="margin-top:10px" onsubmit="event.preventDefault();locateCharacterItems()">
-        <input id="character-item-filter" placeholder="e.g. katana, gold, 0x13ff…" autocomplete="off" />
-        <label><input id="character-item-owned" type="checkbox" checked> owned only</label>
+        <input id="character-item-filter" aria-label="Item or owner" placeholder="Item, owner, art ID or serial…" autocomplete="off" />
+        <select id="character-item-location" aria-label="Item location">
+          <option value="owned">Owned by characters</option>
+          <option value="ground">On the ground</option>
+          <option value="all">All locations</option>
+        </select>
         <button class="primary" type="submit">Find items</button>
       </form>
       <div id="character-item-results" class="muted" style="margin-top:9px">Enter a query to locate an item. Nothing is loaded until you search.</div>
@@ -771,9 +848,11 @@ async function locateCharacterItems(offset = 0) {
   const query = input.value.trim();
   if (!query) { host.textContent = 'Enter a definition, name, art ID or serial.'; input.focus(); return; }
   host.innerHTML = '<div class="admin-state">Resolving owners and containers…</div>';
-  const owned = document.getElementById('character-item-owned')?.checked ? '1' : '';
+  const scope = document.getElementById('character-item-location').value;
+  const filters = new URLSearchParams({ filter: query, limit: 200, offset });
+  if (scope === 'owned' || scope === 'ground') filters.set(scope, '1');
   try {
-    const result = await api('GET', `/api/items?filter=${encodeURIComponent(query)}&owned=${owned}&limit=200&offset=${offset}`);
+    const result = await api('GET', '/api/items?' + filters);
     if (!host.isConnected || request !== itemLookup) return;
     if (!result.items?.length) { host.innerHTML = '<div class="admin-state">No matching items.</div>'; return; }
     host.innerHTML = `<div class="item-locator-grid">${result.items.map((item) => {
@@ -967,42 +1046,12 @@ function renderMobileKV(m) {
 }
 
 // ---------------------------- Items ---------------------------------------
-let itemOffset = 0;
-const ITEM_PAGE = 200;
 registerTab('items', async () => {
   // Compatibility for old bookmarks. Runtime item inspection now lives in
   // the owning character workflow instead of presenting a context-free dump.
   activate('characters');
   setTimeout(() => document.getElementById('character-item-filter')?.focus(), 0);
 });
-async function loadItems() {
-  const f = document.getElementById('i-filter').value;
-  const g = document.getElementById('i-ground').checked ? '1' : '';
-  const r = await api('GET', `/api/items?filter=${encodeURIComponent(f)}&ground=${g}&limit=${ITEM_PAGE}&offset=${itemOffset}`);
-  document.getElementById('items-result').innerHTML = `
-    <div style="margin:6px 0;opacity:.7">Showing ${r.items.length} of ${r.count} —
-      "tp here" defaults to last-clicked online player (set via Characters tab),
-      override per-click in the prompt.</div>
-    <div id="items-table"></div>
-    <div class="row" style="justify-content:flex-end;margin-top:8px">
-      <button ${itemOffset <= 0 ? 'disabled' : ''} onclick="itemOffset=Math.max(0,itemOffset-ITEM_PAGE);loadItems()">← Previous</button>
-      <span style="opacity:.7">${r.count ? itemOffset + 1 : 0}–${Math.min(r.count, itemOffset + r.items.length)} of ${r.count}</span>
-      <button ${itemOffset + r.items.length >= r.count ? 'disabled' : ''} onclick="itemOffset+=ITEM_PAGE;loadItems()">Next →</button>
-    </div>
-  `;
-  const table=new AdminCore.VirtualTable(document.getElementById('items-table'),{
-    key:it=>it.serial,
-    columns:[{label:'Serial',width:'120px'},{label:'ItemId',width:'90px'},{label:'Name',width:'minmax(140px,1fr)'},{label:'Amount',width:'80px'},{label:'Where',width:'150px'},{label:'Actions',width:'230px'}],
-    renderCells:it=>[it.serial,`0x${it.itemId.toString(16)}`,esc(it.name??'?'),it.amount??1,it.parent??`${it.x},${it.y},${it.z}`,`<button onclick="inspectItem('${it.serial}')">inspect</button><button data-min-rank="2" onclick="tpToItem('${it.serial}')">tp here</button><button class="danger" data-min-rank="3" onclick="deleteItem('${it.serial}')">del</button>`],
-  });
-  table.setItems(r.items); AdminCore.reportClientMetrics({itemsTable:table.snapshot()});
-}
-function searchItems() { itemOffset = 0; loadItems(); }
-async function deleteItem(serial) {
-  if (!confirm('Delete item ' + serial + '?')) return;
-  try { await api('DELETE', `/api/items/${serial}`); loadItems(); }
-  catch (e) { alert('failed: ' + e.message); }
-}
 
 /** Teleport the LOGGED-IN ADMIN's character to an item. Server picks
  *  the character from the auth account; if there's more than one slot
@@ -1072,6 +1121,7 @@ async function inspectItem(serial) {
     </div>
     ${definitionLink('item',links.template?.name)}
     <div class="row">
+      <button data-min-rank="2" onclick="closeModal();tpToItem('${escJS(it.serial)}')">Teleport to item</button>
       <button data-min-rank="3" onclick="liveHue('${it.serial}',${it.hue ?? 0},true)">Change this item's hue</button>
       ${!it.parent ? `<button data-min-rank="3" onclick="liveMove('${it.serial}',${it.x},${it.y},${it.z},${it.map},true)">Move this item</button>` : ''}
       ${links.owner ? `<button onclick="closeModal();adminQuickLink('entity','${links.owner.serial}')">Parent</button>` : ''}
@@ -1268,7 +1318,7 @@ registerTab('data', async () => {
       <div class="script-split">
         <div class="script-tree" id="d-tree"></div>
         <div class="script-pane">
-          <p class="muted">Shipped files stay intact. Changes become local overrides. New records stay separate. Use Content Studio to review or restore defaults.</p>
+          <p class="muted">Shipped files stay intact. Changes become local overrides. New records stay separate. Use Content → Catalogues to review or restore defaults.</p>
           <div id="d-status" style="font-size:11px;opacity:.7">click a file in the tree to open</div>
           <textarea id="d-editor" spellcheck="false"
             placeholder="// pick a JSON file from the tree on the left to edit"></textarea>
@@ -1709,22 +1759,6 @@ async function runCombatSim(){const out=document.getElementById('sim-combat-out'
 async function runLootSim(){const out=document.getElementById('sim-loot-out');out.textContent='Running…';try{const table=document.getElementById('sim-loot').value;const trials=+document.getElementById('sim-loot-trials').value;const r=await api('GET',`/api/simulate/loot?table=${encodeURIComponent(table)}&trials=${trials}`);if(!r.ok)throw new Error(r.error);out.innerHTML=`<table><thead><tr><th>Drop</th><th>Chance</th><th>Avg/roll</th></tr></thead><tbody>${r.drops.map((d)=>`<tr><td>${esc(d.key)}</td><td>${(d.dropRate*100).toFixed(2)}%</td><td>${d.averageAmountPerRoll.toFixed(3)}</td></tr>`).join('')}</tbody></table><details><summary>Item-count histogram</summary><pre>${esc(JSON.stringify(r.itemCountHistogram,null,2))}</pre></details>`;}catch(e){out.textContent=e.message;}}
 Object.assign(window,{runCombatSim,runLootSim});
 
-// ------------------------- Body animation preview -------------------------
-let animTimer = null, animBodyData = null, animFrame = 0;
-registerTab('animations', async () => {
-  document.getElementById('main').innerHTML = `<div class="card"><h2>Body / action / direction preview</h2>
-    <div class="toolbar"><label>Body <input id="anim-body" value="0xD7"></label><button onclick="loadAnimationBody()">Load</button><button onclick="validateAnimations()">Validate all monster definitions</button></div>
-    <div class="animation-preview-grid"><div style="height:300px;background:#090d14;display:grid;place-items:center;border:1px solid #35435a"><img id="anim-img" alt="Selected body animation frame" style="max-width:260px;max-height:280px;image-rendering:pixelated"></div>
-    <div><label>Action<select id="anim-action" onchange="restartAnimation()"></select></label><label>Direction<select id="anim-dir" onchange="restartAnimation()"></select></label><div id="anim-meta"></div></div></div>
-    <div id="anim-validation"></div><div id="anim-catalog" style="height:360px;min-height:220px"></div></div>`;
-  await loadAnimationBody();
-});
-async function loadAnimationBody(){const body=document.getElementById('anim-body').value;animBodyData=await api('GET',`/api/animations/body/${encodeURIComponent(body)}`);const action=document.getElementById('anim-action');action.innerHTML=(animBodyData.actions??[]).map((a)=>`<option value="${a.action}">${a.action}</option>`).join('');document.getElementById('anim-meta').innerHTML=`<div class="kv"><b>Requested</b><div>${animBodyData.requested}</div><b>Resolved body</b><div>${animBodyData.resolved}${animBodyData.alias?' (body.def alias)':''}</div><b>Type</b><div>${esc(animBodyData.info?.type??'unknown')}</div><b>Status</b><div>${animBodyData.ok?'OK':animBodyData.errors.length+' error(s)'}</div></div>${animBodyData.errors?.length?`<pre style="color:#ff7777">${esc(animBodyData.errors.join('\n'))}</pre>`:''}`;restartAnimation();}
-function restartAnimation(){if(animTimer)clearInterval(animTimer);animFrame=0;const actionId=+document.getElementById('anim-action').value;const action=animBodyData?.actions?.find((a)=>a.action===actionId);const dir=document.getElementById('anim-dir');const previous=dir.value;dir.innerHTML=(action?.directions??[]).map((d)=>`<option value="${d.direction}">${d.direction} (${d.frames} frames)</option>`).join('');if([...dir.options].some((o)=>o.value===previous))dir.value=previous;drawAnimationFrame();animTimer=setInterval(drawAnimationFrame,120);}
-function drawAnimationFrame(){if(document.hidden)return;const body=document.getElementById('anim-body')?.value,action=+document.getElementById('anim-action')?.value,dir=+document.getElementById('anim-dir')?.value;if(body==null)return;const entry=animBodyData?.actions?.find((a)=>a.action===action)?.directions?.find((d)=>d.direction===dir);if(!entry?.frames)return;document.getElementById('anim-img').src=`/api/animations/frame/${encodeURIComponent(body)}/${action}/${dir}/${animFrame++%entry.frames}`;}
-async function validateAnimations(){const host=document.getElementById('anim-validation');host.textContent='Validating…';const r=await api('GET','/api/animations/validate');host.innerHTML=`<h3>Definitions: ${r.total} · invalid ${r.invalid} · warnings ${r.warnings}</h3>`;const catalog=document.getElementById('anim-catalog');const table=new AdminCore.VirtualTable(catalog,{columns:[{label:'Kind',width:'minmax(160px,1fr)'},{label:'Body',width:'150px'},{label:'Status',width:'minmax(220px,2fr)'}],rowHeight:38,overscan:8,maxDomNodes:120,key:(row,index)=>`${row.kind??'body'}:${row.body??index}`,renderCells:(row)=>[esc(row.kind??'body'),`${row.body} → ${row.resolved}`,row.ok?'OK':esc((row.errors??[]).join('; '))]});table.setItems(r.results??[]);AdminCore.reportClientMetrics({animationCatalogRows:r.results?.length??0,animationCatalogDom:table.snapshot().domNodes});}
-Object.assign(window,{loadAnimationBody,restartAnimation,validateAnimations});
-
 // ---------------------------- Logs ----------------------------------------
 let logTimer = null;
 // ---------------------- Game-system operations ----------------------------
@@ -1736,7 +1770,7 @@ let gameSystemPage=0;
 const gameSystemPageSize=12;
 registerTab('game-systems', async () => {
   document.getElementById('main').innerHTML=`
-    <section class="card gs-shell"><div class="workbench-hero"><div><h2>Game Systems</h2><p class="muted">Browse authored activities without mixing their catalogue, live state and telemetry into one unbounded table.</p></div><div class="toolbar"><a href="/studio#game-systems">Edit definitions</a><a href="/docs#authoring">Authoring guide</a><button onclick="gameSystemsReload()">Validate & reload</button></div></div><div id="gs-summary" class="workbench-metrics"></div><div class="toolbar" style="margin-top:12px"><select id="gs-system" aria-label="Game system to start"></select><button class="primary" onclick="gameSystemsStart()">Start selected</button><button onclick="gameSystemsSimulate()">Simulate balance</button></div><nav class="workbench-tabs" aria-label="Game-system views"><button data-gs-view="catalog" onclick="gameSystemsTab('catalog')">Catalogue</button><button data-gs-view="instances" onclick="gameSystemsTab('instances')">Live instances</button><button data-gs-view="telemetry" onclick="gameSystemsTab('telemetry')">Telemetry & adapters</button></nav></section>
+    <section class="card gs-shell"><div class="workbench-hero"><div><h2>Game Systems</h2><p class="muted">Browse authored activities without mixing their catalogue, live state and telemetry into one unbounded table.</p></div><div class="toolbar"><a href="/studio?domain=game-systems">Edit definitions</a><a href="/docs#authoring">Authoring guide</a><button onclick="gameSystemsReload()">Validate & reload</button></div></div><div id="gs-summary" class="workbench-metrics"></div><div class="toolbar" style="margin-top:12px"><select id="gs-system" aria-label="Game system to start"></select><button class="primary" onclick="gameSystemsStart()">Start selected</button><button onclick="gameSystemsSimulate()">Simulate balance</button></div><nav class="workbench-tabs" aria-label="Game-system views"><button data-gs-view="catalog" onclick="gameSystemsTab('catalog')">Catalogue</button><button data-gs-view="instances" onclick="gameSystemsTab('instances')">Live instances</button><button data-gs-view="telemetry" onclick="gameSystemsTab('telemetry')">Telemetry & adapters</button></nav></section>
     <section class="card" id="gs-panel"><div class="gs-empty">Loading game systems…</div></section>`;
   await gameSystemsRefresh();
 });
@@ -1794,7 +1828,7 @@ let platformPreviewId='';
 registerTab('platform', async () => {
   document.getElementById('main').innerHTML=`
   <div class="grid2">
-    <div class="card"><h2>Moderation case inbox</h2><p class="muted">Cases are durable across restarts and keep an immutable activity timeline.</p><div class="toolbar"><input id="pf-case-query" placeholder="Search cases"><select id="pf-case-status" aria-label="Moderation case status"><option value="">All states</option><option>open</option><option>investigating</option><option>resolved</option><option>dismissed</option></select><button onclick="platformRefresh()">Filter</button></div><div id="pf-cases"></div><h3>Create staff case</h3><label>Category<input id="pf-case-category" value="operations"></label><label>Summary<textarea id="pf-case-summary" rows="3"></textarea></label><button class="primary" onclick="platformCreateCase()">Create case</button></div>
+    <div class="card"><h2>Moderation case inbox</h2><p class="muted">Cases are durable across restarts and keep an immutable activity timeline.</p><form class="toolbar" onsubmit="event.preventDefault();platformLoadCases()"><input type="search" id="pf-case-query" aria-label="Search cases" placeholder="Search cases"><select id="pf-case-status" aria-label="Moderation case status"><option value="">All states</option><option>open</option><option>investigating</option><option>resolved</option><option>dismissed</option></select><button type="submit">Filter</button></form><div id="pf-cases" aria-live="polite"></div><h3>Create staff case</h3><label>Category<input id="pf-case-category" value="operations"></label><label>Summary<textarea id="pf-case-summary" rows="3"></textarea></label><button class="primary" onclick="platformCreateCase()">Create case</button></div>
     <div class="card"><h2>Isolated content preview</h2><p class="muted">Mutations and event simulations remain inside a time-limited shadow session. They never alter the live world.</p><label>Content graph resources, one per line<textarea id="pf-preview-resources" rows="5" placeholder="script:authored/events/example.js"></textarea></label><div class="toolbar"><button class="primary" onclick="platformStartPreview()">Start preview</button><button onclick="platformEndPreview()">End preview</button><span id="pf-preview-state" class="muted">inactive</span></div><label>Draft mutation JSON<textarea id="pf-preview-mutation" rows="4">{"resource":"draft:example","operation":"merge","value":{"enabled":true}}</textarea></label><button onclick="platformMutatePreview()">Stage mutation</button><label>Event<input id="pf-preview-event" value="player:login"></label><label>Payload JSON<textarea id="pf-preview-payload" rows="3">{}</textarea></label><button onclick="platformSimulatePreview()">Simulate event</button><div id="pf-preview-result"></div></div>
     <div class="card"><h2>Change approvals</h2><p class="muted">A requester cannot approve their own change. Enforcement may be enabled after teams have enrolled a second administrator.</p><div id="pf-policy"></div><label>Operation<select id="pf-approval-kind"><option value="content.release.activate">Activate content release</option><option value="content.release.rollback">Rollback content release</option><option value="protocol.rollout.publish">Publish protocol rollout</option><option value="protocol.rollout.rollback">Rollback protocol rollout</option><option value="protocol.kill-switch">Change protocol kill switch</option><option value="protocol.settings.update">Update protocol settings</option></select></label><label>Exact resource<input id="pf-approval-resource" placeholder="release:id, revision:12, feature:name, or global"></label><label>Summary<textarea id="pf-approval-summary" rows="2"></textarea></label><button data-min-rank="4" onclick="platformRequestApproval()">Request approval</button><div id="pf-approvals"></div></div>
     <div class="card"><h2>Script event contracts</h2><p class="muted">Static inventory of event producers and consumers. Unconnected hooks are highlighted so generated scripts do real work.</p><div class="toolbar"><input id="pf-contract-query" placeholder="Event or script"><button onclick="platformLoadContracts(true)">Rescan</button><a data-min-rank="4" href="/script-studio">Open Script Studio</a></div><div id="pf-contracts"></div></div>
@@ -1802,15 +1836,35 @@ registerTab('platform', async () => {
   </div><div class="card"><h2>Operational timeline</h2><div id="pf-incidents"></div></div>`;
   await platformRefresh();
 });
+let platformCaseRequest = 0;
+async function platformLoadCases() {
+  const list = document.getElementById('pf-cases');
+  if (!list) return;
+  const query = document.getElementById('pf-case-query').value.trim();
+  const status = document.getElementById('pf-case-status').value;
+  const ticket = ++platformCaseRequest;
+  list.setAttribute('aria-busy', 'true');
+  try {
+    const cases = await api('GET', '/api/platform/moderation?' + new URLSearchParams({ query, status }));
+    if (ticket !== platformCaseRequest || !list.isConnected) return;
+    list.innerHTML=`<table><thead><tr><th>Case</th><th>Summary</th><th>Status / owner</th><th>Action</th></tr></thead><tbody>${(cases.cases??[]).map(row=>`<tr><td>${esc(row.id.slice(0,12))}<br><span class="muted">${esc(row.category)} · ${new Date(row.updatedAt).toLocaleString()}</span></td><td>${esc(row.summary)}</td><td>${esc(row.status)}<br>${esc(row.owner||'unassigned')}</td><td><button onclick="platformCase('${esc(row.id)}','investigating',${row.revision})">Take</button> <button onclick="platformCase('${esc(row.id)}','resolved',${row.revision})">Resolve</button> <details><summary>Timeline</summary><pre>${esc(JSON.stringify(row.timeline??[],null,2))}</pre></details></td></tr>`).join('')||'<tr><td colspan="4">No matching cases.</td></tr>'}</tbody></table>`;
+  } catch (error) {
+    if (ticket !== platformCaseRequest || !list.isConnected || error.name === 'AbortError') return;
+    AdminCore.renderState(list, 'error', { message: error.message, retry: platformLoadCases });
+  } finally {
+    if (ticket === platformCaseRequest) list.removeAttribute('aria-busy');
+  }
+}
 async function platformRefresh(){
-  const query=document.getElementById('pf-case-query')?.value??'',status=document.getElementById('pf-case-status')?.value??'';
-  const [overview,cases,approvals,incidents,events]=await Promise.all([api('GET','/api/platform/overview'),api('GET',`/api/platform/moderation?query=${encodeURIComponent(query)}&status=${encodeURIComponent(status)}`),api('GET','/api/platform/approvals'),api('GET','/api/platform/incidents?limit=100'),api('GET','/api/platform/live-events?completed=true')]);
-  const pf=document.getElementById('pf-policy');if(pf)pf.innerHTML=`<label><input id="pf-policy-required" type="checkbox" ${overview.policy?.approvalsRequired?'checked':''}> require approved change request</label><label>Approvers<input id="pf-policy-count" type="number" min="1" max="3" value="${overview.policy?.requiredApprovers??1}"></label><button data-min-rank="4" onclick="platformSavePolicy()">Save policy</button>`;
-  const list=document.getElementById('pf-cases');if(list)list.innerHTML=`<table><thead><tr><th>Case</th><th>Summary</th><th>Status / owner</th><th>Action</th></tr></thead><tbody>${(cases.cases??[]).map(row=>`<tr><td>${esc(row.id.slice(0,12))}<br><span class="muted">${esc(row.category)} · ${new Date(row.updatedAt).toLocaleString()}</span></td><td>${esc(row.summary)}</td><td>${esc(row.status)}<br>${esc(row.owner||'unassigned')}</td><td><button onclick="platformCase('${esc(row.id)}','investigating',${row.revision})">Take</button> <button onclick="platformCase('${esc(row.id)}','resolved',${row.revision})">Resolve</button> <details><summary>Timeline</summary><pre>${esc(JSON.stringify(row.timeline??[],null,2))}</pre></details></td></tr>`).join('')||'<tr><td colspan="4">No matching cases.</td></tr>'}</tbody></table>`;
+  const [overview, approvals, incidents, events] = await Promise.all([
+    api('GET', '/api/platform/overview'), api('GET', '/api/platform/approvals'),
+    api('GET', '/api/platform/incidents?limit=100'), api('GET', '/api/platform/live-events?completed=true'),
+    platformLoadCases(), platformLoadContracts(false),
+  ]);
+  const pf=document.getElementById('pf-policy');if(pf&&!pf.hasChildNodes())pf.innerHTML=`<label><input id="pf-policy-required" type="checkbox" ${overview.policy?.approvalsRequired?'checked':''}> require approved change request</label><label>Approvers<input id="pf-policy-count" type="number" min="1" max="3" value="${overview.policy?.requiredApprovers??1}"></label><button data-min-rank="4" onclick="platformSavePolicy()">Save policy</button>`;
   const ap=document.getElementById('pf-approvals');if(ap)ap.innerHTML=`<table><thead><tr><th>Request</th><th>Status</th><th>Review</th></tr></thead><tbody>${(approvals.approvals??[]).map(row=>`<tr><td>${esc(row.kind)} · ${esc(row.resource)}<br><span class="muted">${esc(row.requestedBy)} · ${esc(row.summary)}</span></td><td>${esc(row.status)} · ${(row.approvals??[]).length}/${row.requiredApprovers}</td><td>${row.status==='pending'?`<button data-min-rank="4" onclick="platformDecide('${esc(row.id)}','approve')">Approve</button> <button class="danger" data-min-rank="4" onclick="platformDecide('${esc(row.id)}','reject')">Reject</button>`:''}</td></tr>`).join('')||'<tr><td colspan="3">No approval requests.</td></tr>'}</tbody></table>`;
   const timeline=document.getElementById('pf-incidents');if(timeline)timeline.innerHTML=`<table><thead><tr><th>Time</th><th>Kind</th><th>Summary</th><th>Actor</th></tr></thead><tbody>${(incidents.incidents??[]).map(row=>`<tr><td>${new Date(row.at).toLocaleString()}</td><td>${esc(row.kind)}</td><td>${esc(row.summary)}</td><td>${esc(row.actor||'system')}</td></tr>`).join('')||'<tr><td colspan="4">No platform events yet.</td></tr>'}</tbody></table>`;
   const live=document.getElementById('pf-live-events');if(live)live.innerHTML=`<table><thead><tr><th>Event</th><th>Phase</th><th>Status</th><th>Control</th></tr></thead><tbody>${(events.events??[]).map(row=>`<tr><td>${esc(row.title)}<br><span class="muted">${esc(row.id)} · r${row.revision}</span></td><td>${esc(row.currentPhase||'—')}</td><td>${esc(row.status)}</td><td><button onclick="platformTransitionLiveEvent('${esc(row.id)}','active','${esc(row.currentPhase||row.phases?.[0]?.id||'')} ',${row.revision})">Activate</button> <button onclick="platformTransitionLiveEvent('${esc(row.id)}','paused','',${row.revision})">Pause</button> <button onclick="platformTransitionLiveEvent('${esc(row.id)}','completed','',${row.revision})">Complete</button></td></tr>`).join('')||'<tr><td colspan="4">No authored live events.</td></tr>'}</tbody></table>`;
-  await platformLoadContracts(false);
 }
 async function platformCreateCase(){const summary=document.getElementById('pf-case-summary').value.trim();if(!summary)return;const r=await api('POST','/api/platform/moderation/create',{category:document.getElementById('pf-case-category').value,summary});flashToast(r.ok?'Case created':r.error);await platformRefresh()}
 async function platformCase(caseId,status,expectedRevision){const r=await api('POST','/api/platform/moderation/update',{caseId,status,expectedRevision});flashToast(r.ok?'Case updated':r.error);await platformRefresh()}
@@ -1824,27 +1878,31 @@ async function platformSavePolicy(){const r=await api('PUT','/api/platform/polic
 async function platformLoadContracts(refresh=false){const host=document.getElementById('pf-contracts');if(!host)return;const query=document.getElementById('pf-contract-query')?.value??'',r=await api('GET',`/api/platform/event-contracts?query=${encodeURIComponent(query)}&refresh=${refresh}`);host.innerHTML=`<p>${r.summary?.connected??0} connected · ${r.summary?.noProducer??0} without producer · ${r.summary?.noConsumer??0} without consumer · ${r.scannedFiles??0} files</p><table><thead><tr><th>Event</th><th>Status</th><th>Producers</th><th>Consumers</th></tr></thead><tbody>${(r.contracts??[]).slice(0,250).map(row=>`<tr><td>${esc(row.id)}</td><td>${esc(row.status)}</td><td>${esc(row.producers.join(', ')||'—')}</td><td>${esc(row.consumers.join(', ')||'—')}</td></tr>`).join('')}</tbody></table>`}
 async function platformSaveLiveEvent(){try{const value=JSON.parse(document.getElementById('pf-live-event').value),r=await api('POST','/api/platform/live-events/upsert',value);flashToast(r.ok?'Live event saved':r.error);await platformRefresh()}catch(e){flashToast(e.message)}}
 async function platformTransitionLiveEvent(eventId,status,phase,expectedRevision){const r=await api('POST','/api/platform/live-events/transition',{eventId,status,phase:phase.trim(),expectedRevision});flashToast(r.ok?'Live event transitioned':r.error);await platformRefresh()}
-Object.assign(window,{platformRefresh,platformCreateCase,platformCase,platformStartPreview,platformMutatePreview,platformSimulatePreview,platformEndPreview,platformRequestApproval,platformDecide,platformSavePolicy,platformLoadContracts,platformSaveLiveEvent,platformTransitionLiveEvent});
+Object.assign(window,{platformLoadCases,platformRefresh,platformCreateCase,platformCase,platformStartPreview,platformMutatePreview,platformSimulatePreview,platformEndPreview,platformRequestApproval,platformDecide,platformSavePolicy,platformLoadContracts,platformSaveLiveEvent,platformTransitionLiveEvent});
 
 // Keep costly checks, release state and audit queries on their own panels.
 // A section retains loaded values and drafts while the operator compares it
 // with another section. Refresh affects only the selected panel.
+// Share the labels and destinations between the toolbar, phone picker and Find.
+const operationPanels = [
+  ['runtime', 'Runtime', 'tick memory profiler replay scripts AI'],
+  ['network', 'Protocol', 'compatibility commands network'],
+  ['checks', 'Health checks', 'readiness dependencies assets verification economy checkpoints'],
+  ['insights', 'Live metrics', 'performance optimization'],
+  ['alerts', 'Alerts & budgets', 'thresholds'],
+  ['storage', 'Storage', 'backups snapshots restore migrations'],
+  ['delivery', 'Releases', 'rollouts feature flags delivery'],
+  ['settings', 'Client settings', 'nodeuo transport theme'],
+  ['tests', 'Test runner', 'approved tests'],
+  ['audit', 'Audit log', 'events history'],
+];
 registerTab('operations', async () => {
   const root = document.getElementById('main');
   root.innerHTML = `
   <div class="ops-controls">
   <select id="ops-select" aria-label="Operations section"></select>
   <div id="ops-navigation" class="toolbar" role="group" aria-label="Operations">
-    <button data-ops-tab="runtime" aria-controls="ops-panel-runtime">Runtime</button>
-    <button data-ops-tab="network" aria-controls="ops-panel-network">Protocol</button>
-    <button data-ops-tab="checks" aria-controls="ops-panel-checks">Health checks</button>
-    <button data-ops-tab="insights" aria-controls="ops-panel-insights">Performance</button>
-    <button data-ops-tab="alerts" aria-controls="ops-panel-alerts">Alerts & budgets</button>
-    <button data-ops-tab="storage" aria-controls="ops-panel-storage">Storage</button>
-    <button data-ops-tab="delivery" aria-controls="ops-panel-delivery">Releases</button>
-    <button data-ops-tab="settings" aria-controls="ops-panel-settings">Client settings</button>
-    <button data-ops-tab="tests" aria-controls="ops-panel-tests">Test runner</button>
-    <button data-ops-tab="audit" aria-controls="ops-panel-audit">Audit log</button>
+    ${operationPanels.map(([key, label]) => `<button data-ops-tab="${key}" aria-controls="ops-panel-${key}">${esc(label)}</button>`).join('')}
   </div>
   <div class="toolbar ops-update">
     <button id="ops-refresh" onclick="opsRefresh()">Refresh section</button>
@@ -1900,6 +1958,8 @@ registerTab('operations', async () => {
     if (event.target.id !== 'ops-audit-filter') panel.dataset.edited = 'true';
   }));
   function showOpsPanel(key) {
+    if (![...panels].some(panel => panel.dataset.opsPanel === key)) key = 'runtime';
+    history.replaceState(null, '', key === 'runtime' ? '#operations' : '#operations/' + key);
     selector.value = key;
     for (const panel of panels) panel.hidden = panel.dataset.opsPanel !== key;
     root.querySelectorAll('[data-ops-tab]').forEach(button => {
@@ -1911,7 +1971,7 @@ registerTab('operations', async () => {
     if (!panel.dataset.updated && !panel.dataset.loading) return opsRefresh(key);
     showOpsStatus(panel);
   }
-  await showOpsPanel('runtime');
+  await showOpsPanel(location.hash.split('/')[1]);
 });
 function showOpsStatus(panel) {
   if (!panel.isConnected || panel.hidden) return;
@@ -2106,7 +2166,7 @@ registerTab('world', async () => {
   const { mountWorldSetup } = await import('/admin-assets/world-setup.js');
   if (!signal.aborted) return mountWorldSetup({
     root: document.getElementById('main'), signal, api, esc, confirmAccess, core: AdminCore,
-    doSave, doReload, doBroadcast, refreshDashboard,
+    doReload, refreshDashboard,
   });
 });
 
@@ -2246,21 +2306,9 @@ registerTab('data-editor', () => renderEmbeddedWorkbench({
 // One discoverable hub for both categories. Existing script/data/world
 // editors remain available as their own tools; the UOFiddler-inspired part
 // edits decoded client resources and never replaces scripted gump authoring.
-registerTab('assets', () => renderEmbeddedWorkbench({
-  title: 'Assets', src: '/assets-workbench', background: '#080b0f',
-  description: '2D artwork, animations, building blueprints and per-ID 3D model overrides',
-}));
-
-// Content Studio is a full three-column application rather than a small
-// auxiliary editor. Navigate to its same-origin route directly so it gets the
-// whole viewport and cannot ever be broken by iframe/X-Frame-Options/CSP
-// interactions. studio.html already exposes a persistent "← Admin" return.
-registerTab('studio', () => { location.assign('/studio'); });
-registerTab('npcstudio', () => { location.assign('/npc-studio'); });
-registerTab('dressingroom', () => { location.assign('/dressing-room'); });
-registerTab('itemstudio', () => { location.assign('/item-studio'); });
+// Keep old bookmarks working with the same access checks as the main tabs.
+for (const {key, path} of ContentNav.shortcuts) registerTab(key, () => location.assign(path));
 registerTab('scriptstudio', () => { location.assign('/script-studio'); });
-registerTab('modelstudio', () => { location.assign('/model-studio'); });
 registerTab('gmland', async () => {
   const signal=AdminCore.viewSignal();
   const {mountLab}=await import('/admin-assets/gm-land.js');
@@ -2342,8 +2390,19 @@ function escJS(s) {
 }
 
 // ---------------------------- Boot ----------------------------------------
-const initialTab = (location.hash || '#dashboard').slice(1);
+function requestedSection() {
+  const key = location.hash.slice(1);
+  if (key.startsWith('operations/')) return 'operations';
+  return tabs.has(key) ? key : 'dashboard';
+}
+const initialTab = requestedSection();
 AdminCore.boot();
+for (const [key, label, keywords] of operationPanels) {
+  AdminCore.addCommand({
+    id: 'ops:' + key, label: 'Operations / ' + label, keywords,
+    run: () => { location.hash = key === 'runtime' ? 'operations' : 'operations/' + key; },
+  });
+}
 showIdentity(null);
 if (tabs.get(initialTab)?.rank) {
   // Don't fire requests for an administrative bookmark until the role
@@ -2351,11 +2410,18 @@ if (tabs.get(initialTab)?.rank) {
   refreshIdentity().then(() => {
     if (!activeView && location.hash === '#' + initialTab) activate(initialTab);
   });
-} else activate(tabs.has(initialTab) ? initialTab : 'dashboard');
+} else activate(initialTab);
 window.addEventListener('hashchange', () => {
-  const requested = location.hash.slice(1);
-  const name = tabs.has(requested) ? requested : 'dashboard';
-  if (name !== activeView) activate(name);
+  const name = requestedSection();
+  if (name !== activeView) return activate(name);
+  if (name === 'operations') {
+    const selector = document.getElementById('ops-select');
+    const key = location.hash.split('/')[1] || 'runtime';
+    if (selector && selector.value !== key) {
+      selector.value = key;
+      selector.dispatchEvent(new Event('change'));
+    }
+  }
 });
 // Header telemetry is useful on every tab, but polling a background browser
 // window and re-fetching the immutable identity on every tick only wastes

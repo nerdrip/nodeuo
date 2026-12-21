@@ -9,6 +9,7 @@
 import { createItem, destroyItem, containerChildren } from './world/items.js';
 import * as itemsMod from './world/items.js';
 import { dispatchItemEvent } from './world/item-scripts.js';
+import { removeCostume } from './world/costumes.js';
 import { removeEntity, graphicalEffect, EffectKind, deathStatus, deathAction, mobileUpdate, mobileIncoming, healthUpdate, manaUpdate, staminaUpdate, mobileMoving, playerAnimation, playSound, worldItemSA } from '@uo/protocol';
 import { canLootCorpse } from './world/loot-rights.js';
 import { canCarry, pileWeight, totalContainerWeight } from './world/weight.js';
@@ -230,6 +231,7 @@ export function killMobile(world, mob, killer = null) {
     // Effects own their stat deltas, transformations and buff-bar removal.
     // Resolve cleanup in reverse order before selecting the corpse body.
     mob.hp = 0;
+    removeCostume(world, mob, mob._costumeSerial, false);
     if (Array.isArray(mob.effects)) {
       for (const effect of mob.effects.slice().reverse()) removeEffect(mob, effect.name, world);
     }

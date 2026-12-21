@@ -306,7 +306,7 @@ export default function (api) {
       // Examples:
       //   [shoplog where gold > 100
       //   [shoplog where type = buy and gold >= 50
-      //   [shoplog where cust = marcin and ago < 3600
+      //   [shoplog where cust = aldric and ago < 3600
       // Wave 23: query presets. Three subcommands operating on
       // `mob._shoplogPresets` (Map<name, tokens>) and
       // `mob._lastShoplogQuery` (most-recent where-tokens):

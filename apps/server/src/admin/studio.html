@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Content Studio · UO Node Admin</title>
+<title>Catalogues · NodeUO Admin</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/admin-assets/admin.css">
 <script src="/admin-assets/admin-core.js"></script>
@@ -20,16 +20,20 @@
   html,body{height:100%;overflow:hidden}
   body{display:grid;margin:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
   .studio-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:9px 14px;border-bottom:1px solid var(--admin-border);background:rgba(12,16,21,.96)}
-  .studio-links{display:flex;align-items:center;gap:12px;max-width:100%;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
+
   .studio-top #status{min-width:0;overflow-wrap:anywhere;flex:1 1 90px}.studio-top .spacer{display:none}
   .studio-top a{color:var(--admin-accent);text-decoration:none;font-weight:700}.studio-top h1{font-size:14px;margin:0;color:var(--admin-accent-strong);letter-spacing:.08em}.spacer{flex:1}
   .profile-button{display:flex;align-items:center;gap:6px;max-width:210px}.profile-button:before{content:'◉';color:var(--admin-success)}.profile-button.factory:before{color:var(--admin-accent)}.profile-button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.profile-grid{display:grid;gap:8px;max-height:55vh;overflow:auto;margin:10px 0}.profile-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:11px;border:1px solid var(--admin-border);border-radius:9px;background:#090d12}.profile-card.active{border-color:var(--admin-success);box-shadow:inset 3px 0 var(--admin-success)}.profile-card h4{margin:0 0 3px;color:var(--admin-accent-strong)}.profile-card p{margin:0;color:var(--admin-muted);font:10px var(--admin-mono)}.profile-card .actions{display:flex;align-items:center;gap:5px}.profile-history{margin-top:7px;padding-top:7px;border-top:1px solid var(--admin-border);display:grid;gap:3px}.profile-history small{color:var(--admin-muted)}.profile-legend{padding:9px 11px;border-left:3px solid var(--admin-info);background:rgba(117,188,232,.07);color:var(--admin-muted)}
   .studio-shell{display:grid;grid-template-columns:248px minmax(260px,390px) minmax(0,1fr);min-height:0;min-width:0}
-  .studio-shell.external-workbench{grid-template-columns:248px minmax(0,1fr)}
-  .studio-shell.external-workbench .studio-list{display:none}
-  .studio-shell.external-workbench .studio-editor{padding:0;overflow:hidden}
-  .embedded-workbench{display:block;width:100%;height:100%;border:0;background:#080b0f}
+
+
+
+
   .studio-sidebar,.studio-list,.studio-editor{min-height:0;min-width:0;overflow:auto;border-right:1px solid var(--admin-border);background:rgba(12,16,21,.75)}
+  #source-files{color:var(--admin-muted);margin-top:10px;border-top:1px solid var(--admin-border);padding:10px 0}
+  #source-files summary{color:var(--admin-accent);padding:6px;cursor:pointer;white-space:nowrap}
+  #source-files p{font-size:12px;padding:0 6px;white-space:normal;max-width:210px}
+  @media(max-width:900px){#source-files{margin:0;padding:0;border:0}}
   .studio-sidebar{padding:10px}.studio-list{background:rgba(8,11,15,.6);overflow:hidden;display:flex;flex-direction:column}.studio-editor{border:0;padding:15px 18px}
   .domain{width:100%;display:flex;align-items:center;gap:9px;text-align:left;margin-bottom:4px;border-color:transparent!important;background:transparent!important}.domain.active{background:rgba(218,174,99,.1)!important;border-color:var(--admin-border)!important;color:var(--admin-accent-strong)!important}.domain small{margin-left:auto;color:var(--admin-muted)}
   .list-head{position:sticky;top:0;z-index:4;padding:11px;background:rgba(13,18,24,.98);border-bottom:1px solid var(--admin-border)}.list-head input,.list-head select{width:100%;margin-bottom:7px}.list-actions{display:flex;gap:6px}.list-actions button{flex:1;padding-inline:6px}
@@ -46,7 +50,7 @@
   .definition-hero{display:grid;grid-template-columns:132px minmax(0,1fr);gap:16px;align-items:center;padding:16px;border:1px solid var(--admin-border);border-radius:12px;background:radial-gradient(circle at 8% 10%,rgba(218,174,99,.14),transparent 34%),linear-gradient(135deg,rgba(29,36,44,.92),rgba(8,11,15,.82))}.definition-visual{width:128px;height:128px;display:grid;place-items:center;border:1px solid var(--admin-border);border-radius:11px;background:radial-gradient(circle,#25303b,#070a0d);overflow:hidden}.definition-visual img{max-width:100%;max-height:100%;object-fit:contain;image-rendering:pixelated}.definition-hero h3{margin:3px 0!important;color:var(--admin-accent-strong)!important;font-size:20px!important}.definition-hero p{margin:7px 0 0}.definition-hero code{font:11px var(--admin-mono);color:var(--admin-info)}.definition-kicker{color:var(--admin-muted);font-size:10px;text-transform:uppercase;letter-spacing:.12em}.housing-icon{font-size:64px;color:var(--admin-accent);text-shadow:0 8px 30px #000}.stat-ribbon{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}.stat-ribbon span{padding:3px 7px;border:1px solid rgba(117,188,232,.22);border-radius:999px;background:rgba(117,188,232,.08);font:10px var(--admin-mono)}
   .appearance-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}.appearance-summary small{display:block;color:var(--admin-muted);font:10px var(--admin-mono)}.appearance-ok,.appearance-warn{padding:3px 8px;border-radius:999px;font-size:10px;text-transform:uppercase}.appearance-ok{color:var(--admin-success);background:rgba(117,200,148,.1)}.appearance-warn{color:var(--admin-danger);background:rgba(227,125,114,.1)}.appearance-cards{display:grid;grid-template-columns:repeat(3,minmax(150px,1fr));gap:7px;margin-bottom:8px}.appearance-card{display:grid;grid-template-rows:auto 156px auto auto;place-items:center;gap:3px;padding:8px;border:1px solid var(--admin-border);border-radius:8px;background:#06090d}.appearance-card>span{justify-self:start;color:var(--admin-muted);font-size:10px;text-transform:uppercase}.appearance-card img{max-width:100%;max-height:156px;object-fit:contain;image-rendering:pixelated}.appearance-card b{font:10px var(--admin-mono)}.appearance-card small{color:var(--admin-muted);font-size:9px}.missing-art{display:grid;place-items:center;width:100%;height:156px;color:var(--admin-danger);background:repeating-linear-gradient(135deg,#30151533,#30151533 8px,#160b0b33 8px,#160b0b33 16px)}.auto-visual{font:8px var(--admin-mono);color:var(--admin-info)}
   .housing-style-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:8px}.housing-style-grid article{border:1px solid var(--admin-border);border-radius:8px;padding:8px;background:#070a0d}.housing-style-grid article header{display:flex;justify-content:space-between}.housing-style-grid article header small{color:var(--admin-muted)}.housing-style-grid article>div{display:flex;gap:3px;overflow:auto;padding-bottom:4px}.housing-style-grid figure{flex:0 0 64px;margin:0;text-align:center}.housing-style-grid img{width:60px;height:60px;object-fit:contain;image-rendering:pixelated}.housing-style-grid figcaption{font:9px var(--admin-mono);color:var(--admin-muted)}.vendor-columns{display:grid;grid-template-columns:repeat(2,minmax(280px,1fr));gap:8px}.vendor-table{max-height:52vh;overflow:auto}.vendor-table table{width:100%;border-collapse:collapse}.vendor-table img{width:32px;height:32px;object-fit:contain;image-rendering:pixelated}
-  .spawn-hero{display:grid;grid-template-columns:minmax(250px,1fr) minmax(300px,1.5fr);gap:12px}.spawn-map{position:relative;min-height:220px;overflow:hidden;border:1px solid var(--admin-border);border-radius:9px;background-color:#111a14;background-image:linear-gradient(30deg,#173220 12%,transparent 12.5%,transparent 87%,#173220 87.5%),linear-gradient(150deg,#173220 12%,transparent 12.5%,transparent 87%,#173220 87.5%),linear-gradient(30deg,#173220 12%,transparent 12.5%,transparent 87%,#173220 87.5%);background-size:42px 74px;background-position:0 0,0 0,21px 37px}.spawn-map:before{content:'';position:absolute;inset:14%;border:2px solid var(--admin-accent);background:rgba(218,174,99,.1);box-shadow:0 0 0 999px rgba(0,0,0,.15)}.spawn-map strong{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:1;padding:7px 10px;border-radius:6px;background:#070a0dcc;color:var(--admin-accent-strong);white-space:nowrap}.spawn-coords{position:absolute;inset:8px;display:flex;align-items:flex-end;justify-content:space-between;color:var(--admin-muted);font:10px var(--admin-mono)}.spawn-kinds{display:grid;gap:8px}.spawn-kind{display:grid;grid-template-columns:58px minmax(0,1fr) 72px auto;gap:7px;align-items:center;padding:7px;border:1px solid var(--admin-border);border-radius:8px;background:#070a0d}.spawn-kind img{width:56px;height:70px;object-fit:contain;image-rendering:pixelated}.spawn-kind label{display:grid;gap:3px;font-size:10px}.spawn-kind small{display:block;color:var(--admin-muted);overflow:hidden;text-overflow:ellipsis}.spawn-mobile-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:7px;max-height:62vh;overflow:auto;margin-top:10px}.spawn-mobile{display:grid;grid-template-rows:88px auto auto;place-items:center;gap:3px;min-height:132px}.spawn-mobile img{width:90px;height:86px;object-fit:contain;image-rendering:pixelated}.spawn-mobile small{color:var(--admin-muted);font:9px var(--admin-mono)}
+  .spawn-hero{display:grid;grid-template-columns:minmax(250px,1fr) minmax(300px,1.5fr);gap:12px}.spawn-map{position:relative;min-height:220px;overflow:hidden;border:1px solid var(--admin-border);border-radius:9px;background-color:#111a14;background-image:linear-gradient(30deg,#173220 12%,transparent 12.5%,transparent 87%,#173220 87.5%),linear-gradient(150deg,#173220 12%,transparent 12.5%,transparent 87%,#173220 87.5%),linear-gradient(30deg,#173220 12%,transparent 12.5%,transparent 87%,#173220 87.5%);background-size:42px 74px;background-position:0 0,0 0,21px 37px}.spawn-map:before{content:'';position:absolute;inset:14%;border:2px solid var(--admin-accent);background:rgba(218,174,99,.1);box-shadow:0 0 0 999px rgba(0,0,0,.15)}.spawn-map strong{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:1;padding:7px 10px;border-radius:6px;background:#070a0dcc;color:var(--admin-accent-strong);white-space:nowrap}.spawn-coords{position:absolute;inset:8px;display:flex;align-items:flex-end;justify-content:space-between;color:var(--admin-muted);font:10px var(--admin-mono)}.spawn-kinds{display:grid;gap:8px}.spawn-kind{display:grid;grid-template-columns:58px minmax(0,1fr) 72px auto;gap:7px;align-items:center;padding:7px;border:1px solid var(--admin-border);border-radius:8px;background:#070a0d}.spawn-kind a,.spawn-hero a,.definition-hero a{color:var(--admin-accent)}.spawn-kind img{width:56px;height:70px;object-fit:contain;image-rendering:pixelated}.spawn-kind label{display:grid;gap:3px;font-size:10px}.spawn-kind small{display:block;color:var(--admin-muted);overflow:hidden;text-overflow:ellipsis}.spawn-mobile-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:7px;max-height:62vh;overflow:auto;margin-top:10px}.spawn-mobile{display:grid;grid-template-rows:88px auto auto;place-items:center;gap:3px;min-height:132px}.spawn-mobile img{width:90px;height:86px;object-fit:contain;image-rendering:pixelated}.spawn-mobile small{color:var(--admin-muted);font:9px var(--admin-mono)}
   .visual-field{display:grid;grid-template-columns:minmax(0,1fr) 34px;gap:4px;align-items:end}.visual-field>label{min-width:0}.visual-pick{height:30px;padding:2px;display:grid;place-items:center;overflow:hidden}.visual-pick img{max-width:28px;max-height:26px;image-rendering:pixelated}.visual-pick .hue-dot{width:20px;height:20px;border-radius:50%;background:conic-gradient(#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
   .asset-picker-modal{width:min(980px,94vw)!important}.asset-picker-head{display:grid;grid-template-columns:minmax(180px,1fr) auto;gap:8px;align-items:end}.asset-picker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:7px;max-height:60vh;overflow:auto;margin-top:10px;padding:3px}.asset-choice{min-height:126px;display:grid;grid-template-rows:72px auto auto auto;place-items:center;gap:2px;padding:5px;overflow:hidden}.asset-choice img{max-width:94px;max-height:70px;object-fit:contain;image-rendering:pixelated}.asset-choice b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}.asset-choice small{font:9px var(--admin-mono);color:var(--admin-muted)}.asset-choice .hue-swatch{width:72px;height:56px;border:1px solid #fff4;border-radius:6px;box-shadow:inset 0 0 12px #0005}.asset-picker-foot{display:flex;align-items:center;justify-content:flex-end;gap:7px;margin-top:10px}.asset-picker-foot [data-picker-status]{margin-right:auto}.asset-origin{font:8px var(--admin-mono);font-style:normal;padding:2px 5px;border-radius:999px}.asset-origin.native{color:var(--admin-accent);background:rgba(218,174,99,.12)}.asset-origin.custom{color:var(--admin-success);background:rgba(117,200,148,.12)}
   .gump-designer{display:grid;grid-template-columns:minmax(480px,1fr) 340px;gap:12px;min-height:430px}.gump-canvas-wrap{min-width:0;overflow:auto;border:1px solid var(--admin-border);border-radius:8px;padding:24px;background-color:#070a0d;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:10px 10px}.gump-stage{position:relative;isolation:isolate;box-shadow:0 15px 40px #000b;background:#111;transform-origin:top left}.gump-node{position:absolute;min-width:6px;min-height:6px;overflow:hidden;cursor:move;outline:1px dashed transparent;color:#eee;font:12px/1.2 var(--admin-font);user-select:none}.gump-node.selected{outline:2px solid var(--admin-info);outline-offset:1px}.gump-node.overflow{box-shadow:inset 0 0 0 2px var(--admin-danger)}.gump-node img{display:block;width:100%;height:100%;object-fit:fill;image-rendering:pixelated;pointer-events:none}.gump-nine{position:absolute;inset:0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;pointer-events:none}.gump-nine img{width:auto;height:auto;max-width:none}.gump-nine img:nth-child(2),.gump-nine img:nth-child(8){width:100%;height:auto}.gump-nine img:nth-child(4),.gump-nine img:nth-child(6){width:auto;height:100%}.gump-nine img:nth-child(5){width:100%;height:100%}.gump-node .resize-handle{position:absolute;z-index:2;right:0;bottom:0;width:10px;height:10px;background:var(--admin-info);cursor:nwse-resize}.gump-node-label{white-space:nowrap;text-shadow:1px 1px #000}.gump-node-entry{border:1px inset #a88;background:#f2e4c5;color:#211;padding:2px}.gump-node-html{border:1px solid #816d4b;background:#19140dcc;padding:4px}.gump-node-page{border:1px dashed #877;padding:2px;color:#aaa}.gump-inspector{min-width:0;border:1px solid var(--admin-border);border-radius:8px;padding:11px;background:#0b0f14;overflow:auto}.gump-inspector .gump-control-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.gump-inspector details{margin-top:12px;border-top:1px solid var(--admin-border);padding-top:9px}.gump-inspector summary{cursor:pointer;color:var(--admin-accent);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}.gump-inspector summary small{color:var(--admin-muted);font-weight:400}.gump-layers{display:grid;gap:3px;max-height:250px;overflow:auto;margin-top:8px}.gump-layer{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:5px;text-align:left}.gump-layer.active{border-color:var(--admin-info);color:var(--admin-accent-strong)}.script-modal textarea{width:100%;min-height:55vh;tab-size:2;font:12px/1.5 var(--admin-mono);white-space:pre}.script-meta{display:flex;gap:9px;flex-wrap:wrap;color:var(--admin-muted);font:11px var(--admin-mono)}
@@ -55,7 +59,7 @@
   .field,.field :is(input,textarea,select){min-width:0;max-width:100%}
   @media(max-width:1150px){
     .studio-shell{grid-template-columns:210px 280px minmax(0,1fr)}
-    .studio-links{flex-basis:100%}
+
     .studio-top #status{flex:1}
     .studio-top .spacer{display:none}
     .form-grid{grid-template-columns:minmax(0,1fr)}
@@ -73,7 +77,7 @@
     .studio-list{height:clamp(280px,42vh,420px)}
     .studio-list .record-list{min-height:0}
     .studio-editor{padding:10px!important}
-    .studio-shell.external-workbench .studio-editor{height:80vh;padding:0!important}
+
     .definition-hero,.vendor-columns,.asset-picker-head{grid-template-columns:minmax(0,1fr)}
     .definition-visual{width:100%;height:150px}
     .studio-panel,.editor-title{overflow-wrap:anywhere}
@@ -140,11 +144,12 @@
   @media(max-width:650px){.profile-card{grid-template-columns:1fr}.profile-card .actions{flex-wrap:wrap}}
 </style>
 <link rel="stylesheet" href="/admin-assets/studio-gumps.css">
+<link rel="stylesheet" href="/admin-assets/content-nav.css">
+<script src="/admin-assets/content-nav.js"></script>
 </head>
 <body>
 <div class="studio-top">
-  <div class="studio-links"><a href="/">← Admin</a><a href="/docs">Docs</a><a href="/item-studio">Item Studio</a><a href="/npc-studio">NPC Studio</a><a href="/script-studio">Script Studio</a></div>
-  <h1>CONTENT STUDIO</h1><span id="dirty" class="dirty-dot" aria-label="unsaved changes"></span>
+  <span id="dirty" class="dirty-dot" aria-label="unsaved changes"></span>
   <span id="status" class="muted">Loading catalogue…</span><span class="spacer"></span>
   <button id="profiles" class="profile-button" title="Versioned content profiles"><span>Profiles…</span></button>
   <button id="undo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)" disabled>↷ Redo</button>
@@ -230,7 +235,7 @@ function updateChrome(){const dirty=isDirty(),canEdit=writable();
       if($('compare-layer'))$('compare-layer').hidden=type!=='override';
     }
   }
-  $('new-record').disabled=!canEdit;$('bulk').disabled=!canEdit;$('dirty').textContent=dirty?'●':'';$('save').disabled=!dirty||!canEdit;$('undo').disabled=!studio.undo.length||!canEdit;$('redo').disabled=!studio.redo.length||!canEdit;document.title=`${dirty?'• ':''}Content Studio · UO Node Admin`;if(studio.file)$('status').textContent=`${studio.domain.label} · ${studio.file} · ${studio.records.length} records${dirty?' · draft':''}${canEdit?'':` · read-only (${studio.me?.accessLevel||'viewer'})`}`;const active=studio.profiles?.profiles?.find(profile=>profile.id===studio.profiles.activeProfileId);$('profiles').classList.toggle('factory',!!active?.locked);$('profiles').querySelector('span').textContent=active?`${active.locked?'Defaults':'Profile'} · ${active.label}`:'Profiles…'}
+  $('new-record').disabled=!canEdit;$('bulk').disabled=!canEdit;$('dirty').textContent=dirty?'●':'';$('save').disabled=!dirty||!canEdit;$('undo').disabled=!studio.undo.length||!canEdit;$('redo').disabled=!studio.redo.length||!canEdit;document.title=`${dirty?'• ':''}Catalogues · NodeUO Admin`;if(studio.file)$('status').textContent=`${studio.domain.label} · ${studio.file} · ${studio.records.length} records${dirty?' · draft':''}${canEdit?'':` · read-only (${studio.me?.accessLevel||'viewer'})`}`;const active=studio.profiles?.profiles?.find(profile=>profile.id===studio.profiles.activeProfileId);$('profiles').classList.toggle('factory',!!active?.locked);$('profiles').querySelector('span').textContent=active?'Profiles · '+active.label:'Profiles…'}
 function recordLabel(record,index){const v=record.value||{};
   if(v.x!=null&&v.y!=null&&['links','world'].includes(studio.domain?.id))return `${v.name??v.type??'Teleporter'} · ${v.map} / ${v.x}, ${v.y}, ${v.z}`;
   return String(v.name??v.label??v.title??v.definitionId??v.kind??v.type??v.id??v.command??v.result??v.school??record.key??`Record ${index+1}`)}
@@ -254,8 +259,69 @@ function syncRecords(preferred){
 }
 function resetRecordList(){studio.recordList?.destroy();studio.recordList=null;clearTimeout(studio.searchTimer);$('records').onclick=null}
 
-async function boot(){AdminCore.beginView();await AdminCore.syncPreferences();studio.favorites=new Set(AdminCore.preference('studio.favorites',[]));const params=new URLSearchParams(location.search);[studio.catalog,studio.me,studio.profiles]=await Promise.all([request('GET','/api/studio/catalog'),request('GET','/api/auth/me'),request('GET','/api/studio/profiles')]);window.ModelLibrary?.init(studio.me);const canEdit=!!studio.me?.scopes?.edit;for(const id of ['new-record','bulk','save','undo','redo'])$(id).disabled=!canEdit;renderDomains();const domain=studio.catalog.domains.find(d=>d.id===params.get('domain'))||studio.catalog.domains[0];await openDomain(domain.id,params.get('file'),params.get('record'))}
-function renderDomains(){$('domains').innerHTML=studio.catalog.domains.map(domain=>`<button class="domain" data-domain="${AdminCore.escapeHtml(domain.id)}" title="${AdminCore.escapeHtml(domain.tags.join(', '))}"><span>${domain.icon}</span><span>${AdminCore.escapeHtml(domain.label)}</span><small>${domain.files.length}</small></button>`).join('');$('domains').querySelectorAll('[data-domain]').forEach(button=>button.onclick=()=>openDomain(button.dataset.domain));for(const domain of studio.catalog.domains)AdminCore.addCommand({id:`studio:${domain.id}`,label:`Studio: ${domain.label}`,keywords:domain.tags.join(' '),run:()=>openDomain(domain.id)})}
+async function boot(){
+  AdminCore.beginView();
+  await AdminCore.syncPreferences();
+  studio.favorites=new Set(AdminCore.preference('studio.favorites',[]));
+  const params=new URLSearchParams(location.search);
+  [studio.catalog,studio.me,studio.profiles]=await Promise.all([
+    request('GET','/api/studio/catalog'),request('GET','/api/auth/me'),request('GET','/api/studio/profiles')
+  ]);
+  const requested=params.get('domain')||location.hash.slice(1);
+  // A file or record identifies a specific draft. Never turn it into a different edit.
+  if (!params.has('file')&&!params.has('record')&&studio.me.scopes?.administer) {
+    if(requested==='items'||requested==='mobiles'){
+      const mobile=requested==='mobiles', target=new URLSearchParams();
+      for(const field of mobile?['kind','body','id','hue','mode','action','direction']:['id']){
+        if(params.has(field))target.set(field,params.get(field));
+      }
+      return location.replace((mobile?'/npc-studio':'/item-studio')+(target.size?'?'+target:''));
+    }
+  }
+  if(requested==='multis'){
+    const target=new URLSearchParams({kind:'multi'});
+    if(params.has('id'))target.set('id',params.get('id'));
+    return location.replace('/assets-workbench?'+target);
+  }
+  ContentNav.mount(studio.me);
+  window.ModelLibrary?.init(studio.me);
+  const canEdit=!!studio.me?.scopes?.edit;
+  for(const id of ['new-record','bulk','save','undo','redo'])$(id).disabled=!canEdit;
+  renderDomains();
+  const domains=studio.catalog.domains;
+  const domain=domains.find(d=>d.id===requested)||domains.find(d=>d.id==='world'&&d.files.length)
+    ||domains.find(d=>d.files.length)||domains[0];
+  await openDomain(domain.id,params.get('file'),params.get('record'));
+}
+
+function renderDomains(){
+  const sidebar=$('domains');
+  sidebar.replaceChildren();
+  const advanced=document.createElement('details');
+  advanced.id='source-files';
+  const heading=document.createElement('summary');
+  heading.textContent='Advanced sources';
+  const help=document.createElement('p');
+  help.textContent='Inspect raw definitions, type tables and script bindings. Use Items or NPCs & mobs for individual edits.';
+  advanced.append(heading,help);
+  const sourceNames={mobiles:'NPC & mob sources',items:'Item sources & types'};
+  for(const domain of [...studio.catalog.domains].sort((a,b)=>Number(b.id==='world')-Number(a.id==='world'))){
+    if(domain.workbench)continue;
+    const source=studio.me.scopes?.administer&&sourceNames[domain.id];
+    const label=source||domain.label;
+    const button=document.createElement('button');
+    button.className='domain';
+    button.dataset.domain=domain.id;
+    button.title=domain.tags.join(', ');
+    button.innerHTML='<span aria-hidden="true">'+AdminCore.escapeHtml(domain.icon)+'</span><span>'+
+      AdminCore.escapeHtml(label)+'</span><small>'+domain.files.length+'</small>';
+    button.onclick=()=>openDomain(domain.id);
+    (source?advanced:sidebar).append(button);
+    AdminCore.addCommand({id:'studio:'+domain.id,label:'Catalogue: '+label,
+      keywords:domain.tags.join(' '),run:()=>openDomain(domain.id)});
+  }
+  if(advanced.querySelector('button'))sidebar.append(advanced);
+}
 async function openDomain(id,file,record){
   if(studio.busy)return;
   if(isDirty()&&!confirm('Discard the current unpublished draft?'))return;
@@ -263,6 +329,8 @@ async function openDomain(id,file,record){
   if(!domain)return;
   if(isDirty())clearDraft();
   studio.domain=domain;
+  const advanced=$('source-files');
+  if(advanced?.querySelector('[data-domain="'+id+'"]'))advanced.open=true;
   $('filter').value='';
   $('layer-tools').hidden=true;
   $('layer-conflict').hidden=true;
@@ -280,17 +348,6 @@ async function openDomain(id,file,record){
     }));
   }
   document.querySelectorAll('.domain').forEach(button=>button.classList.toggle('active',button.dataset.domain===id));
-  const external=!!domain.workbench;
-  document.querySelector('.studio-shell').classList.toggle('external-workbench',external);
-  for(const control of ['undo','redo','diff','save'])$(control).classList.toggle('hidden',external);
-  if(external){
-    studio.loadRevision++;AdminCore.beginView();resetRecordList();
-    studio.file=null;studio.data=null;studio.pristine=null;studio.records=[];studio.filtered=[];studio.selected=null;
-    $('status').textContent=`${domain.label} · native catalogue + safe custom override layer`;
-    $('editor').innerHTML=`<iframe class="embedded-workbench" title="${AdminCore.escapeHtml(domain.label)} editor" src="${AdminCore.escapeHtml(domain.workbench)}"></iframe>`;
-    history.replaceState(null,'',`/studio?domain=${encodeURIComponent(domain.id)}`);
-    return;
-  }
   $('source').innerHTML=domain.files.map(path=>`<option value="${AdminCore.escapeHtml(path)}">${AdminCore.escapeHtml(path)}</option>`).join('');
   if(!domain.files.length){
     studio.loadRevision++;AdminCore.beginView();resetRecordList();
@@ -386,7 +443,7 @@ function renderRecords(){
 function toggleFavorite(record){const key=`${studio.file}:${pathKey(record.path)}`;studio.favorites.has(key)?studio.favorites.delete(key):studio.favorites.add(key);AdminCore.setPreference('studio.favorites',[...studio.favorites]);renderRecords()}
 
 function fieldInput(key,value){const type=typeof value;if(value!==null&&(type==='object'))return`<div class="field wide"><label for="field-${AdminCore.escapeHtml(key)}">${AdminCore.escapeHtml(key)}</label><textarea id="field-${AdminCore.escapeHtml(key)}" data-field="${AdminCore.escapeHtml(key)}" data-json="1">${AdminCore.escapeHtml(JSON.stringify(value,null,2))}</textarea><div class="hint">JSON ${Array.isArray(value)?`array · ${value.length} entries`:'object'}</div><div class="admin-inline-error" data-error="${AdminCore.escapeHtml(key)}"></div></div>`;if(type==='boolean')return`<div class="field"><label><input type="checkbox" data-field="${AdminCore.escapeHtml(key)}" ${value?'checked':''}> ${AdminCore.escapeHtml(key)}</label></div>`;const inputType=type==='number'?'number':'text';return`<div class="field"><label for="field-${AdminCore.escapeHtml(key)}">${AdminCore.escapeHtml(key)}</label><input id="field-${AdminCore.escapeHtml(key)}" type="${inputType}" data-field="${AdminCore.escapeHtml(key)}" value="${AdminCore.escapeHtml(value??'')}"><div class="admin-inline-error" data-error="${AdminCore.escapeHtml(key)}"></div></div>`}
-function artUrl(value){const artId=value?.artId??value?.itemId;if(Number.isFinite(Number(artId)))return`/api/studio/art/${Number(artId)}`;const bodyId=value?.bodyId??value?.body;if(Number.isFinite(Number(bodyId)))return`/api/studio/body-art/${Number(bodyId)}`;return''}
+function artUrl(value){const artId=value?.artId??value?.itemId;if(value?.visible===false)return'';if(Number.isFinite(Number(artId))&&Number(artId)>0)return`/api/studio/art/${Number(artId)}`;const bodyId=value?.bodyId??value?.body;if(Number.isFinite(Number(bodyId)))return`/api/studio/body-art/${Number(bodyId)}`;return''}
 function listLike(value,...keys){for(const key of keys){const found=value?.[key];if(Array.isArray(found))return found;if(found&&typeof found==='object')return Object.entries(found).map(([name,data])=>({name,...(typeof data==='object'?data:{value:data})}))}return[]}
 function miniBars(entries){const values=entries.map(entry=>[String(entry.name??entry.id??entry.kind??entry[0]??'?'),Math.max(0,Number(entry.weight??entry.chance??entry.max??entry.value??entry[1]??1)||0)]);const max=Math.max(1,...values.map(([,v])=>v));return`<div class="mini-bars">${values.slice(0,24).map(([name,v])=>`<div class="mini-bar"><span>${AdminCore.escapeHtml(name)}</span><i style="width:${Math.max(2,100*v/max)}%"></i><b>${Number(v.toFixed?.(2)??v)}</b></div>`).join('')||'<span class="muted">No entries</span>'}</div>`}
 function objectSummary(value){if(!value||typeof value!=='object')return'—';return Object.entries(value).slice(0,12).map(([k,v])=>`${k}: ${typeof v==='object'?JSON.stringify(v):v}`).join(' · ')}
@@ -394,12 +451,9 @@ function layoutPreview(value){const controls=listLike(value,'controls','layout',
 function footprintPreview(parts){if(!parts.length)return'<p class="muted">No footprint components.</p>';const points=parts.map(part=>({x:Number(part.x??part.dx??0)||0,y:Number(part.y??part.dy??0)||0,z:Number(part.z??part.dz??0)||0,id:part.itemId??part.id}));const minX=Math.min(...points.map(p=>p.x)),maxX=Math.max(...points.map(p=>p.x)),minY=Math.min(...points.map(p=>p.y)),maxY=Math.max(...points.map(p=>p.y));return`<div class="footprint-preview">${points.slice(0,500).map(p=>`<i title="${AdminCore.escapeHtml(`${p.x},${p.y},${p.z} · ${p.id??'?'}`)}" style="left:${5+90*(p.x-minX)/Math.max(1,maxX-minX)}%;top:${5+90*(p.y-minY)/Math.max(1,maxY-minY)}%;opacity:${Math.max(.35,1-Math.abs(p.z)/100)}"></i>`).join('')}</div>`}
 function scheduleCalendar(value){const schedule=value.schedule??value.calendar??value;const days=Array.isArray(schedule.days)?schedule.days.map(Number):[0,1,2,3,4,5,6];const start=Math.max(0,Math.min(23,Number(schedule.startHour??schedule.hourStart??0)||0)),end=Math.max(start+1,Math.min(24,Number(schedule.endHour??schedule.hourEnd??24)||24));const names=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];return`<div class="schedule-calendar">${names.map(name=>`<b>${name}</b>`).join('')}${names.map((_,day)=>`<i class="${days.includes(day)?'active':''}" title="${start}:00–${end}:00 UTC">${days.includes(day)?`${start}–${end}`:'off'}</i>`).join('')}</div>`}
 function domainWorkbenchHtml(value){const p=studio.domain.preview;let body='';
-  const specialized=window.ContentStudioWorkbench?.render?.(studio.domain.id,value,studio.file,studio.selected?.key);
+  const specialized=window.ContentStudioWorkbench?.render?.(studio.domain.id,value,studio.file,studio.selected?.key,!!studio.me?.scopes?.administer);
   if(specialized)return specialized;
-  if(p==='mobile'){const skills=listLike(value,'skills'),equipment=listLike(value,'equipment','outfit'),loot=listLike(value,'loot','lootTable'),resists=value.resists??value.resistances??{};body=`<div class="workbench-grid"><div><b>Equipment</b><p>${AdminCore.escapeHtml(objectSummary(equipment))}</p></div><div><b>Abilities / AI</b><p>${AdminCore.escapeHtml(objectSummary(value.abilities??value.specialAbilities??value.ai??'—'))}</p></div><div><b>Resistances</b><p>${AdminCore.escapeHtml(objectSummary(resists))}</p></div><div><b>Pet</b><p>tame ${AdminCore.escapeHtml(value.tameable??false)} · skill ${AdminCore.escapeHtml(value.tameMinSkill??'—')} · slots ${AdminCore.escapeHtml(value.controlSlots??'—')} · loyalty ${AdminCore.escapeHtml(value.loyalty??'—')}</p></div></div><h4>Skills</h4>${miniBars(skills)}<h4>Loot</h4>${miniBars(loot)}<div class="row"><button data-studio-tool="animations">Validate body animations</button><select data-animation-action aria-label="Animation action">${['idle','walk','run','attack','cast','death','mounted'].map((x,i)=>`<option value="${i}">${x}</option>`).join('')}</select><button data-studio-tool="animation-frame">Preview action</button></div><div data-tool-result></div>`}
-  else if(p==='item'){const variants=listLike(value,'variants','graphics');body=`<div class="workbench-grid"><div><b>Identity / ground art</b><p>${AdminCore.escapeHtml(objectSummary({definitionId:value.definitionId??value.id,artId:value.artId??value.itemId,name:value.name??value.label,hue:value.hue??0}))}</p></div><div><b>Paperdoll art</b><p>${AdminCore.escapeHtml(objectSummary({gump:value.paperdollGumpId,male:value.paperdollMaleGumpId,female:value.paperdollFemaleGumpId,layer:value.equipLayer??value.layer}))}</p></div><div><b>Container / script</b><p>${AdminCore.escapeHtml(objectSummary({container:value.container,containerGump:value.gumpId,script:value.script}))}</p></div></div>${variants.length?`<h4>Art variants</h4><div class="row">${variants.slice(0,16).map(v=>`<img src="/api/studio/art/${Number(v.artId??v.itemId??v.id??v)}" alt="variant" width="48" height="48" style="object-fit:contain;image-rendering:pixelated">`).join('')}</div>`:''}<button data-studio-tool="art">Check art integrity</button><div data-tool-result></div>`}
-  else if(p==='create'){const type=value.bodyId!=null||value.body!=null?'mobile':value.multiId!=null||value.components?'multi':'item';body=`<div class="workbench-grid"><div><b>Create type</b><p>${type}</p></div><div><b>Name / category</b><p>${AdminCore.escapeHtml(`${value.name??value.definitionId??value.kind??value.id??'unnamed'} · ${value.category??'uncategorized'}`)}</p></div><div><b>Tags</b><p>${AdminCore.escapeHtml(Array.isArray(value.tags)?value.tags.join(', '):(value.tags??'—'))}</p></div></div><div class="row">${type==='mobile'?'<button data-studio-tool="animations">Validate animations</button>':type==='item'?'<button data-studio-tool="art">Check art</button>':''}</div><div data-tool-result></div>`}
-  else if(p==='multi'){const parts=listLike(value,'components','footprint','tiles');body=`<div class="workbench-grid"><div><b>Kind / dimensions</b><p>${AdminCore.escapeHtml(objectSummary({kind:value.kind??value.type,width:value.width,height:value.height,boat:value.boat,house:value.house,addon:value.addon}))}</p></div><div><b>Footprint (${parts.length})</b><p>${AdminCore.escapeHtml(parts.slice(0,24).map(part=>`${part.x??part.dx??0},${part.y??part.dy??0}:${part.itemId??part.id??'?'}`).join(' · ')||'No components')}</p></div></div>${footprintPreview(parts)}`}
+  if(p==='item'){const variants=listLike(value,'variants','graphics');body=`<div class="workbench-grid"><div><b>Identity / ground art</b><p>${AdminCore.escapeHtml(objectSummary({definitionId:value.definitionId??value.id,artId:value.artId??value.itemId,name:value.name??value.label,hue:value.hue??0}))}</p></div><div><b>Paperdoll art</b><p>${AdminCore.escapeHtml(objectSummary({gump:value.paperdollGumpId,male:value.paperdollMaleGumpId,female:value.paperdollFemaleGumpId,layer:value.equipLayer??value.layer}))}</p></div><div><b>Container / script</b><p>${AdminCore.escapeHtml(objectSummary({container:value.container,containerGump:value.gumpId,script:value.script}))}</p></div></div>${variants.length?`<h4>Art variants</h4><div class="row">${variants.slice(0,16).map(v=>`<img src="/api/studio/art/${Number(v.artId??v.itemId??v.id??v)}" alt="variant" width="48" height="48" style="object-fit:contain;image-rendering:pixelated">`).join('')}</div>`:''}<button data-studio-tool="art">Check art integrity</button><div data-tool-result></div>`}
   else if(p==='link'){body=`<div class="node-graph"><span>${AdminCore.escapeHtml(value.from?.name??`${value.x??'?'}:${value.y??'?'}`)}</span><b>⇄</b><span>${AdminCore.escapeHtml(value.to?.name??`${value.targetX??value.destX??'?'},${value.targetY??value.destY??'?'}`)}</span></div><div class="workbench-grid"><div><b>Door / sign</b><p>${AdminCore.escapeHtml(objectSummary({itemId:value.itemId,closedId:value.closedId,openId:value.openId,text:value.text}))}</p></div><div><b>Destination / access</b><p>${AdminCore.escapeHtml(objectSummary(value.destination??value.target??value.conditions??{}))}</p></div></div>`}
   else if(p==='vendor'){const buy=listLike(value,'buy','inventory','stock'),sell=listLike(value,'sell','buyback');body=`<div class="workbench-grid"><div><h4>Client buy gump (${buy.length})</h4>${miniBars(buy.map(item=>({...item,weight:item.price??item.cost??1})))}</div><div><h4>Sell / buyback (${sell.length})</h4>${miniBars(sell.map(item=>({...item,weight:item.price??item.value??1})))}</div></div><p>Restock: ${AdminCore.escapeHtml(value.restockMs??value.restock??'default')} · Rental: ${AdminCore.escapeHtml(objectSummary(value.rental??value.contract??{}))}</p>`}
   else if(p==='craft'){const materials=listLike(value,'materials','resources','requirements'),result=value.result??value.output??{};body=`<div class="node-graph">${materials.slice(0,20).map((m,i)=>`${i?'<b>+</b>':''}<span>${AdminCore.escapeHtml(m.name??m.kind??m.item??m.itemId??'material')} × ${AdminCore.escapeHtml(m.amount??m.count??1)}</span>`).join('')||'<span>No materials</span>'}<b>→</b><span>${AdminCore.escapeHtml(result.name??result.kind??result.itemId??value.name??'result')}</span></div><div class="workbench-grid"><div><b>Profession / category</b><p>${AdminCore.escapeHtml(`${value.profession??'—'} · ${value.category??'—'}`)}</p></div><div><b>Skill / chance</b><p>${AdminCore.escapeHtml(objectSummary({skill:value.skill,min:value.minSkill,max:value.maxSkill,chance:value.chance}))}</p></div><div><b>Missing dependencies</b><p>${materials.some(m=>!(m.name??m.kind??m.item??m.itemId))?'⚠ unnamed material':'none detected'}</p></div></div>`}
@@ -414,6 +468,20 @@ function domainWorkbenchHtml(value){const p=studio.domain.preview;let body='';
   else if(p==='book')body=`<div class="workbench-grid"><div><b>Collection / BOD</b><p>${AdminCore.escapeHtml(objectSummary(value.collection??value.requirements??{}))}</p></div><div><b>Achievement / reward</b><p>${AdminCore.escapeHtml(objectSummary(value.achievement??value.reward??{}))}</p></div></div>`;
   if(!body)return'';return`<div class="domain-workbench"><h4>${AdminCore.escapeHtml(studio.domain.label)} workbench</h4>${body}</div>`}
 function previewHtml(value){
+  // The protected import is an inspection view. Its effective definition,
+  // appearance variants and overrides all live in the same item editor.
+  if(studio.file==='config/item-types.json' && studio.readOnly){
+    const art=value.servuoArt;
+    const hint=art?.note||'This is the shipped definition. Local changes are stored separately.';
+    const artId=Number(value.artId), multi=art?.kind==='multi';
+    const identifier=multi?'Multi · '+value.multiId:artId>0?'0x'+artId.toString(16).padStart(4,'0'):'No static ID';
+    return '<div class="domain-workbench"><h4>ServUO source</h4><p>'+AdminCore.escapeHtml(hint)+'</p>'+
+      '<div class="preview-kv">'+[['Class',value.servuoClass],['Base',value.base],['Graphic',identifier],['Variants',Object.keys(art?.variants??{}).length||null]]
+        .filter(([,v])=>v!=null).map(([k,v])=>'<div><b>'+k+'</b><span>'+AdminCore.escapeHtml(v)+'</span></div>').join('')+
+      '</div><details class="advanced-fields"><summary>Source record · read only</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+
+      AdminCore.escapeHtml(JSON.stringify(value,null,2))+'</pre></details></div>';
+  }
+  if(studio.file==='world/xmlspawners.json')return domainWorkbenchHtml(value);
   const p=studio.domain.preview,artId=value.artId??value.itemId,stats=value.stats??value;
   let entries;
   if(p==='item')entries=[['Definition ID',value.definitionId??value.id],['Ground art',artId!=null?`0x${Number(artId).toString(16)}`:null],['Hue',value.hue??0],['Layer',value.equipLayer??value.layer],['Paperdoll',value.paperdollGumpId??'automatic'],['Male gump',value.paperdollMaleGumpId],['Female gump',value.paperdollFemaleGumpId],['Script',value.script??'none']];
@@ -426,6 +494,7 @@ function previewHtml(value){
 }
 
 function advancedRecordFields(value){
+  if(studio.file==='config/item-types.json' && studio.readOnly)return [];
   const handled={
     spells:studio.file==='config/reagents.json'?new Set(['name','itemId']):new Set(['id','name','school','circle','skillId','mana','minSkill','maxSkill','delayMs','requiresTarget','targetKind','soundId','reagents','script']),
     items:new Set(['definitionId','id','name','label','artId','itemId','hue','amount','weight','equipLayer','layer','clothing','paperdollGumpId','paperdollMaleGumpId','paperdollFemaleGumpId','gumpId','movable','stackable','container','capacity','script','flags','durability','maxDurability','decayMs','properties']),
@@ -449,18 +518,6 @@ function advancedRecordFields(value){
 function weightedEntries(value){const entries=listLike(value,'entries','items','drops');return entries.map((entry,index)=>({name:String(entry.name??entry.template??entry.table??entry.itemId??entry.kind??`entry ${index+1}`),weight:Math.max(0,Number(entry.weight??entry.chance??entry.max??1)||0)})).filter(entry=>entry.weight>0)}
 async function runStudioTool(tool,host){const value=studio.selected?.value??{};host.innerHTML='<div class="admin-state">Running side-effect-free preview…</div>';try{
   if(tool==='art'){const artId=value.artId??value.itemId;if(!Number.isFinite(Number(artId)))throw new Error('Record has no numeric artId.');const response=await fetch(`/api/studio/art/${Number(artId)}`,{signal:AdminCore.viewSignal()});host.innerHTML=response.ok?`<p class="success">Art 0x${Number(artId).toString(16)} is present in the web atlas (${response.headers.get('content-length')??'?'} bytes).</p>`:`<p class="error">Missing art 0x${Number(artId).toString(16)}.</p>`}
-  else if(tool==='animations'){const bodyId=value.bodyId??value.body;if(!Number.isFinite(Number(bodyId)))throw new Error('Record has no numeric bodyId.');const result=await request('GET',`/api/animations/body/${Number(bodyId)}`);host.innerHTML=`<pre>${AdminCore.escapeHtml(JSON.stringify(result,null,2))}</pre>`}
-  else if(tool==='animation-frame'){
-    const bodyId=Number(value.bodyId??value.body);
-    const action=Number($('editor').querySelector('[data-animation-action]')?.value??0);
-    if(!Number.isSafeInteger(bodyId)||bodyId<0)throw new Error('Record has no numeric bodyId.');
-    if(!Number.isInteger(action)||action<0||action>255)throw new Error('Invalid animation action.');
-    const image=document.createElement('img');
-    image.alt='animation action preview';
-    image.style.cssText='max-width:180px;image-rendering:pixelated';
-    image.src=`/api/animations/frame/${bodyId}/${action}/0/0`;
-    host.replaceChildren(image);
-  }
   else if(tool==='spell'){const result=await request('POST','/api/studio/sandbox/spell',{spell:value});host.innerHTML=`<p class="${result.ok?'success':'error'}">${result.ok?'Safe lifecycle validation passed.':'Validation failed.'} No spell was executed and the world was not mutated.</p>${result.errors?.map(error=>`<p class="error">${AdminCore.escapeHtml(error.field)}: ${AdminCore.escapeHtml(error.message)}</p>`).join('')??''}${result.warnings?.map(warning=>`<p class="muted">⚠ ${AdminCore.escapeHtml(warning)}</p>`).join('')??''}<div class="node-graph">${result.lifecycle.map((stage,index)=>`${index?'<b>→</b>':''}<span>${AdminCore.escapeHtml(stage.stage)}<br>${AdminCore.escapeHtml(stage.detail??`${stage.durationMs??0} ms`)}</span>`).join('')}</div><pre>${AdminCore.escapeHtml(JSON.stringify(result.matchedRuntime,null,2))}</pre>`}
   else if(tool==='loot'){const entries=weightedEntries(value),total=entries.reduce((sum,e)=>sum+e.weight,0),counts=Object.fromEntries(entries.map(e=>[e.name,0]));let state=0x4e6f6465;for(let i=0;i<10000&&total;i++){state^=state<<13;state^=state>>>17;state^=state<<5;let roll=(state>>>0)/0x100000000*total;for(const e of entries){roll-=e.weight;if(roll<=0){counts[e.name]++;break}}}host.innerHTML=`<table><thead><tr><th>Drop</th><th>Observed</th></tr></thead><tbody>${entries.map(e=>`<tr><td>${AdminCore.escapeHtml(e.name)}</td><td>${((counts[e.name]??0)/100).toFixed(2)}%</td></tr>`).join('')}</tbody></table>`}
   else host.textContent='No tool for this domain.';
@@ -549,14 +606,15 @@ function renderEditor(){
 }
 function paintEditor(){const record=studio.selected;if(!record){AdminCore.renderState($('editor'),'empty',{message:'No record selected.'});return}const value=record.value;
   if(studio.domain.id==='gumps'&&value&&studio.pristine?.some?.(row=>(row.definitionId??row.id)===(value.definitionId??value.id)))return renderGumpEditor(record);
-  if(value==null||typeof value!=='object'){$('editor').innerHTML=`<div class="studio-panel"><h3>${AdminCore.escapeHtml(String(record.key))}</h3>${fieldInput('value',value)}</div>`;wireFields();return}const title=recordLabel(record,studio.records.indexOf(record)),art=artUrl(value),advanced=advancedRecordFields(value);$('editor').innerHTML=`<div class="editor-head"><div class="preview-art">${art?`<img src="${art}" alt="${AdminCore.escapeHtml(title)} preview" onerror="this.replaceWith(document.createTextNode('No art'))">`:'No art'}</div><div class="editor-title"><h2>${AdminCore.escapeHtml(title)}</h2><div class="path">${AdminCore.escapeHtml(studio.file)} #/${AdminCore.escapeHtml(pathKey(record.path))}</div><div class="editor-toolbar">${definitionLink(value)}<button id="favorite-record">${studio.favorites.has(`${studio.file}:${pathKey(record.path)}`)?'★ Favorite':'☆ Favorite'}</button><button id="clone-record">Duplicate</button><button id="delete-record" class="danger">Delete</button><button id="copy-link">Copy deep link</button></div></div></div><div class="studio-panel"><h3>Definition workbench · ${AdminCore.escapeHtml(studio.domain.label)}</h3>${previewHtml(value)}</div>${advanced.length?`<details class="studio-panel advanced-fields"><summary>Advanced definition fields · ${advanced.length}</summary><div class="form-grid">${advanced.map(([key,field])=>fieldInput(key,field)).join('')}</div></details>`:''}`;wireFields();$('favorite-record').onclick=()=>toggleFavorite(record);$('clone-record').onclick=duplicateRecord;$('clone-record').disabled=!writable();$('delete-record').disabled=!writable()||!!studio.origins&&layerStatus(record)!=='custom';$('delete-record').onclick=deleteRecord;$('copy-link').onclick=()=>navigator.clipboard.writeText(location.href).then(()=>AdminCore.toast('Deep link copied.','success'))}
+  if(value==null||typeof value!=='object'){$('editor').innerHTML=`<div class="studio-panel"><h3>${AdminCore.escapeHtml(String(record.key))}</h3>${fieldInput('value',value)}</div>`;wireFields();return}const title=recordLabel(record,studio.records.indexOf(record)),art=artUrl(value),advanced=advancedRecordFields(value);$('editor').innerHTML=`<div class="editor-head">${art?`<div class="preview-art"><img src="${art}" alt="${AdminCore.escapeHtml(title)} preview" onerror="this.replaceWith(document.createTextNode('No art'))"></div>`:''}<div class="editor-title"><h2>${AdminCore.escapeHtml(title)}</h2><div class="path">${AdminCore.escapeHtml(studio.file)} #/${AdminCore.escapeHtml(pathKey(record.path))}</div><div class="editor-toolbar">${definitionLink(value)}<button id="favorite-record">${studio.favorites.has(`${studio.file}:${pathKey(record.path)}`)?'★ Favorite':'☆ Favorite'}</button><button id="clone-record">Duplicate</button><button id="delete-record" class="danger">Delete</button><button id="copy-link">Copy deep link</button></div></div></div><div class="studio-panel">${previewHtml(value)}</div>${advanced.length?`<details class="studio-panel advanced-fields"><summary>Advanced definition fields · ${advanced.length}</summary><div class="form-grid">${advanced.map(([key,field])=>fieldInput(key,field)).join('')}</div></details>`:''}`;wireFields();$('favorite-record').onclick=()=>toggleFavorite(record);$('clone-record').onclick=duplicateRecord;$('clone-record').disabled=!writable();$('delete-record').disabled=!writable()||!!studio.origins&&layerStatus(record)!=='custom';$('delete-record').onclick=deleteRecord;$('copy-link').onclick=()=>navigator.clipboard.writeText(location.href).then(()=>AdminCore.toast('Deep link copied.','success'))}
 function definitionLink(value){
   if(!studio.origins&&!studio.readOnly)return '';
   const id=value.definitionId;
   if(!id)return '';
   const item=studio.domain.id==='items';
   const url=ContentLayers.definitionURL(studio.file,id);
-  return (studio.readOnly?'<span class="muted">Library</span>':'')+(studio.me?.scopes?.administer?'<a class="definition-link" href="'+url+'">Open in '+(item?'Item':'NPC')+' Studio ↗</a>':'');
+  if(!url)return '';
+  return (studio.readOnly?'<span class="muted">Library</span>':'')+(studio.me?.scopes?.administer?'<a class="definition-link" target="_blank" rel="noopener" href="'+AdminCore.escapeHtml(url)+'">Open in '+(item?'Item':'NPC')+' Studio ↗</a>':'');
 }
 function wireFields(){const canEdit=!!studio.me?.scopes?.edit&&!studio.readOnly;$('editor').querySelectorAll('[data-field]').forEach(input=>{input.disabled=!canEdit;if(!canEdit)return;input.addEventListener('change',()=>applyField(input));input.addEventListener('input',()=>{if(!input.dataset.json)applyField(input)})});if(!canEdit)$('editor').querySelectorAll('#clone-record,#delete-record').forEach(button=>button.disabled=true);wireWorkbench()}
 function historyEntry(single=false){
@@ -861,7 +919,7 @@ document.addEventListener('keydown',event=>{
   }
   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();publish()}if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'){event.preventDefault();event.shiftKey?redo():undo()}});
 window.addEventListener('beforeunload',event=>{if(isDirty()){event.preventDefault();event.returnValue=''}});
-boot().catch(error=>{console.error(error);AdminCore.renderState($('editor'),'error',{message:error.message,retry:boot})});
+boot().catch(error=>{ContentNav.mount(studio.me);console.error(error);AdminCore.renderState($('editor'),'error',{message:error.message,retry:boot})});
 </script>
 </body>
 </html>

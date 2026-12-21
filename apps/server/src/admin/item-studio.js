@@ -77,19 +77,39 @@
   const dirty=()=>!!draft && (copying || JSON.stringify(draft)!==initial);
   const abandon=()=>!busy && (!dirty() || choose('Discard unsaved changes?', 'Your changes to this item will be lost.', 'Discard changes'));
   const opt=(key,label,value)=>'<option value="'+esc(key)+'"'+(String(key)===String(value)?' selected':'')+'>'+esc(label)+'</option>';
-  const picture=id=>'<span class="icon">'+(id?'<img loading="lazy" src="/api/studio/art/'+Number(id)+'" alt="">':'◇')+'</span>';
+  const picture=(id,kind)=>'<span class="icon">'+(id?'<img loading="lazy" src="/api/studio/art/'+Number(id)+'" alt="">':({multi:'▧',marker:'↳',internal:'⚙',parameter:'ƒ'}[kind]??'◇'))+'</span>';
   const field=(key,label,extra='')=>'<label>'+label+'<input data-field="'+key+'" value="'+esc(draft[key])+'" '+extra+'></label>';
   const num=(key,label,extra='')=>field(key,label,'inputmode="decimal" data-number '+extra);
   const check=(key,label)=>'<label class="check"><input type="checkbox" data-field="'+key+'" '+((draft[key]??(key==='movable'))?'checked':'')+'>'+label+'</label>';
-  const visual=(key,label,kind)=>'<div class="field"><label for="field-'+key+'">'+label+'</label><div class="inline"><input id="field-'+key+'" inputmode="text" data-number data-field="'+key+'" placeholder="Auto" value="'+esc(draft[key])+'"><button data-pick="'+kind+'" data-key="'+key+'" title="Browse '+label+'">Browse</button></div></div>';
+  const visual=(key,label,kind)=>'<div class="field"><label for="field-'+key+'">'+label+'</label><div class="inline"><input id="field-'+key+'" inputmode="text" data-number data-field="'+key+'" placeholder="'+(key==='artId' && !draft.artId && draft.servuoArt?'No static ID':'Auto')+'" value="'+esc(key==='artId' && !draft.artId?'':draft[key])+'"><button data-pick="'+kind+'" data-key="'+key+'" title="Browse '+label+'">Browse</button></div></div>';
   const group=(title,body)=>'<div class="block"><h3>'+title+'</h3>'+body+'</div>';
   const grid=(...children)=>'<div class="grid">'+children.join('')+'</div>';
   const button=(action,label)=>'<button data-action="'+action+'">'+label+'</button>';
   const note=text=>'<p class="note">'+text+'</p>';
   const settings=()=>draft.itemStudio??{};
+  const artLabels={variant:'Variants',multi:'Multi blueprint',components:'Add-on',marker:'Hidden trigger',parameter:'Set at creation',internal:'Internal'};
+  const needsArt=data=>!data.artId && !['multi','components','parameter','internal'].includes(data.servuoArt?.kind);
+  const sourceArt=()=>draft.artId===selected?.data.artId?draft.servuoArt:null;
+  function previewChoice(art, variants) {
+    if(!variants.length) return '';
+    if(Object.hasOwn(art.variants,$('variant').value)) return $('variant').value;
+    // Open a large variant list at the graphic or state used to find it.
+    const query=$('search').value.toLowerCase().trim();
+    const ids=query.split(/\s+/).filter(term=>/^(?:0x[a-f\d]{1,4}|\d{1,5})$/.test(term)).map(Number);
+    const graphic=variants.find(([,id])=>ids.includes(id));
+    if(graphic) return graphic[0];
+    const label=variants.find(([name])=>query===name.toLowerCase() || query.endsWith(' '+name.toLowerCase()));
+    const defaultId=art.kind==='multi'?draft.multiId:draft.artId;
+    return label?.[0]??variants.find(([,id])=>id===defaultId)?.[0]??variants[0][0];
+  }
+  const copyableArt=art=>['variant','components','parameter'].includes(art?.kind);
+  const thumb=data=>data.servuoArt?.kind==='marker'?null:data.artId ||
+    (copyableArt(data.servuoArt) && Object.values(data.servuoArt.variants??{})[0]);
+  const artLabel=data=>artLabels[data.servuoArt?.kind] || (data.artId?hex(data.artId):'Needs graphic');
   function record(entry) {
     const {data}=entry;
-    const haystack=[data.name,data.definitionId,data.artId,hex(data.artId),data.script,data.slot].join(' ').toLowerCase();
+    const haystack=[data.name,data.definitionId,data.artId,hex(data.artId),data.script,data.slot,data.servuoClass,
+      ...Object.entries(data.servuoArt?.variants??{}).flatMap(([name,id])=>[name,id,hex(id)])].join(' ').toLowerCase();
     return {...entry,haystack};
   }
   function setOrigin(value) {
@@ -98,16 +118,21 @@
   }
   function filter(reset=true) {
     const scope=$('scope').value, slot=Number($('filter').value);
-    const q=$('search').value.toLowerCase().trim().split(/\s+/);
+    const query=$('search').value.toLowerCase().trim();
+    const q=query.split(/\s+/).map(term=>/^0x[0-9a-f]{1,4}$/.test(term)?hex(Number(term)):term);
     const matches=records.filter(r=>(originFilter==='all'||r.origin===originFilter) &&
-      (scope==='all' || scope===(r.defaultSource??r.source) || (scope==='missing' && !r.data.artId)) &&
+      ((scope==='all' && r.source!=='wardrobe') || scope===(r.defaultSource??r.source) || (scope==='missing' && needsArt(r.data)) || scope===r.data.servuoArt?.kind) &&
       (slot===-1 || (slot===-2 ? r.data.equipLayer : (r.data.equipLayer||0)===slot)) && q.every(word=>r.haystack.includes(word)));
+    if(query) {
+      const exact=matches.findIndex(r=>r.data.definitionId.toLowerCase()===query);
+      if(exact>0) matches.unshift(...matches.splice(exact,1));
+    }
     if(reset) { shown=60; $('results').scrollTop=0; }
-    $('count').textContent=matches.length.toLocaleString('en-US')+(matches.length===1?' item':' items');
+    $('count').textContent=matches.length.toLocaleString('en-US')+(scope==='wardrobe'?' templates':matches.length===1?' item':' items');
     $('results').innerHTML=matches.slice(0,shown).map(r=>'<button class="item" data-index="'+r.index+'" aria-current="'+
-      (r===selected && !copying)+'" title="'+esc(r.data.definitionId)+'">'+picture(r.data.artId)+'<span><b>'+esc(r.data.name||r.data.definitionId)+
+      (r===selected && !copying)+'" title="'+esc(r.data.definitionId)+'">'+picture(thumb(r.data),r.data.servuoArt?.kind)+'<span><b>'+esc(r.data.name||r.data.definitionId)+
       '</b><small><span class="origin" data-origin="'+esc(r.origin)+'">'+(origins[r.origin]||'Outfit')+'</span> · '+
-      (r.data.artId?hex(r.data.artId):'Needs graphic')+' · '+esc(layers[r.data.equipLayer||0])+'</small></span></button>').join('')+
+      (r.data.legacy?'Legacy · ':'')+esc(artLabel(r.data))+' · '+esc(layers[r.data.equipLayer||0])+'</small></span></button>').join('')+
       (!matches.length?note('No matching items. Try another name, slot or source.'):matches.length>shown?'<button id="more">Show more</button>':'');
   }
   async function load() {
@@ -120,7 +145,7 @@
         '<button data-mode="both" aria-pressed="true">Compare</button><button data-mode="originals" aria-pressed="false">Originals</button><button data-mode="classic" aria-pressed="false">Classic</button>':'';
       $('scope').querySelector('[value="wardrobe"]')?.remove();
       if(library.originals) {
-        $('scope').add(new window.Option('Outfits','wardrobe'));
+        $('scope').add(new window.Option('Outfit templates','wardrobe'));
         for(const row of library.wardrobe) {
           records.push(record({source:'wardrobe',data:{artId:row.artId,name:row.name,definitionId:'outfit-'+row.layer+'-'+row.artId,
             equipLayer:row.layer,slot:slots[row.layer],hue:0,script:null}}));
@@ -137,6 +162,7 @@
         // A live item can outlast its template. Never open a different
         // definition for editing just because it comes first in the list.
         selected=draft=null;
+        $('variantRow').hidden=true;
         pending?.abort();
         clearTimeout(previewClock);
         previewToken++;
@@ -162,6 +188,26 @@
     copying=copy && !creating;
     draft=r?structuredClone(source):{definitionId:'',name:'',artId:0,hue:0,movable:true,script:null};
     if (draft.defaultHue!=null) draft.hue=draft.defaultHue;
+    if (copy) {
+      if(draft.servuoArt?.kind==='multi') delete draft.multiId;
+      if(draft.servuoArt?.kind==='marker') {
+        delete draft.visible;
+        if(draft.artId===selected.data.artId) draft.artId=0;
+      }
+      const art=sourceArt(), label=$('variant').value, chosen=art?.variants?.[label];
+      if(chosen!=null && copyableArt(art)) {
+        if(chosen!==draft.artId) for(const key of displayFields.slice(2)) delete draft[key];
+        draft.artId=chosen;
+        if(art.hues?.[label]!=null && draft.hue===selected.data.hue) assign('hue',art.hues[label]);
+      }
+      delete draft.costumeBody;
+      delete draft.costumeHue;
+      delete draft.servuoArt;
+      delete draft.servuoArtId;
+      delete draft.legacy;
+    }
+    $('variant').replaceChildren();
+    $('copy').textContent='Duplicate';
     if (copy || r?.source==='wardrobe') {
       draft.definitionId=(copy?draft.definitionId+'-copy':draft.definitionId);
       if (copy) draft.name=(draft.name??'Item')+' copy';
@@ -173,7 +219,8 @@
     if(!creating && !copy) history.replaceState(null,'','?id='+encodeURIComponent(draft.definitionId));
     else history.replaceState(null,'',location.pathname);
     filter(false);
-    refresh(true);
+    refresh();
+    schedulePreview(true);
     document.querySelector('.editor').scrollTop=0;
     if(copy || !r) $('form').querySelector('input').select();
   }
@@ -191,7 +238,7 @@
         note('Range 1 is melee. Longer ranges consume ammunition. Higher speed shortens the swing delay.'):''));
   }
   function details() {
-    return (selected && !selected.data.artId?note('This source has no inventory graphic. Choose one before saving.'):'')+
+    return '<p id="artNote" class="note" hidden></p>'+
       grid(field('definitionId','Definition ID',creating||copying?'placeholder="e.g. midnight-robe"':'readonly'),
       field('name','Display name','maxlength="160" placeholder="Item name"'),
       visual('artId','Inventory graphic','item'),visual('hue','Colour · hue','hue'),
@@ -208,10 +255,11 @@
   function appearance() {
     return grid(visual('artId','Inventory graphic','item'),visual('hue','Colour · hue','hue'))+
       '<div class="row">'+button('match','Match graphic to slot')+button('automatic','Reset to automatic')+'</div>'+
-      (draft.equipLayer?group('Classic',grid(visual('classicAnimationId','World animation','body'),visual('paperdollGumpId','Default paperdoll','gump'),
+      (draft.costumeBody?note('Equipping changes the wearer to body '+hex(draft.costumeBody)+'. A duplicate copies the artwork only.'):'')+
+      (draft.equipLayer?group('Classic',grid(draft.costumeBody?'':visual('classicAnimationId','World animation','body'),visual('paperdollGumpId','Default paperdoll','gump'),
         visual('paperdollMaleGumpId','Male paperdoll','gump'),visual('paperdollFemaleGumpId','Female paperdoll','gump'))+
         note('Male and female art takes precedence over the default. Empty fields use the graphic’s natural appearance.'))+
-      (library.originals?group('Originals',grid(visual('originalsAnimationItemId','World pattern','wardrobe'),visual('originalsPaperdollItemId','Paperdoll pattern','wardrobe'))+
+      (library.originals?group('Originals',grid(draft.costumeBody?'':visual('originalsAnimationItemId','World pattern','wardrobe'),visual('originalsPaperdollItemId','Paperdoll pattern','wardrobe'))+
         note('Pick any item from the same slot. Its fitted art follows the character’s body and keeps your colour.')):'') :
       note('Choose an equipment slot in Details to edit the worn appearance.'));
   }
@@ -248,17 +296,33 @@
     $('status').textContent=busy?'Saving…':changed?'Unsaved changes':creating?'New draft':'Saved';
     $('status').dataset.dirty=changed;
     $('save').textContent=origin==='custom'?'Save item':'Save override';
-    $('save').disabled=!(changed || creating) || busy;
+    const art=sourceArt(), marker=art?.kind==='marker';
+    const slot=$('form').querySelector('[data-field="equipLayer"]');
+    if(slot) slot.disabled=marker && !draft.equipLayer;
+    const match=$('form').querySelector('[data-action="match"]');
+    if(match) match.disabled=!draft.artId || marker;
+    if($('artNote')) {
+      const hint=art?'<b>'+esc(artLabels[art.kind])+'</b> · '+esc(art.note)
+        :!draft.artId?'Choose an inventory graphic before saving.'
+        :draft.servuoArt?'Saving this graphic replaces the imported appearance rules for this definition.':'';
+      $('artNote').innerHTML=hint;
+      $('artNote').hidden=!hint;
+    }
+    const missing=!draft.definitionId || !draft.name || !draft.artId;
+    $('save').disabled=!(changed || creating) || busy || missing;
+    $('save').title=missing?'Enter an ID, display name and inventory graphic.':'';
     $('discard').disabled=!changed || busy;
     $('new').disabled=busy;
     $('copy').disabled=!selected || busy;
     $('form').inert=busy;
-    $('title').innerHTML=picture(draft.artId)+'<div><div class="eyebrow origin" data-origin="'+esc(origin)+'">'+esc(label)+'</div><div class="name">'+esc(draft.name||'Untitled item')+
-      '</div><small>'+esc(draft.definitionId||'Choose an ID')+' · '+hex(draft.artId)+'</small></div>'+
+    $('title').innerHTML=picture(art?thumb(draft):draft.artId,art?.kind)+'<div><div class="eyebrow origin" data-origin="'+esc(origin)+'">'+esc(label)+'</div><div class="name">'+esc(draft.name||'Untitled item')+
+      '</div><small>'+esc(draft.definitionId||'Choose an ID')+' · '+(draft.artId?hex(draft.artId):esc(artLabel(draft)))+'</small></div>'+
       (origin==='override'&&selected.defaultData?'<button id="compare" '+(busy?'disabled':'')+'>Compare &amp; restore</button>':'');
     const s=settings(), total=Object.values(s.effects??{}).flat().length;
     $('summary').innerHTML=esc(layers[draft.equipLayer||0])+' · '+(Object.keys(s.statBonuses??{}).length+(s.skillBonuses?.length??0))+' bonuses · '+total+' effects'+
-      (origin==='default'?note('Saving creates an override. You can restore the supplied definition at any time.'):'')+
+      (!draft.artId && art?note('This definition has no inventory graphic. Assign a graphic to save a standalone override.'):
+        marker?note('The marker stays hidden. Changing its graphic converts it to a visible item.'):
+        origin==='default'?note('Saving creates an override. You can restore the supplied definition at any time.'):'')+
       (origin==='override'&&!selected.defaultData?note('The supplied definition is no longer installed. Reinstall it to restore this item.'):'')+
       (!changed && !creating && (origin!=='default'||selected.source==='server')?'<div class="row"><code id="give">[give '+esc(draft.definitionId)+'</code><button id="copyGive">Copy command</button></div>':'')+
       '<details><summary>Definition data</summary><pre>'+esc(JSON.stringify(draft,(k,v)=>visibleField(k)?v:undefined,2))+'</pre></details>';
@@ -391,6 +455,9 @@
     if(btn.id==='more') { shown+=60; filter(false); return; }
     if (await abandon()) openItem(records[Number(btn.dataset.index)]);
   };
+  $('search').onkeydown=e=>{
+    if(e.key==='Enter' && !e.isComposing) $('results').querySelector('[data-index]')?.click();
+  };
   for (const id of ['search','scope','filter']) $(id).oninput=()=>{
     if($('scope').value==='wardrobe') setOrigin('all');
     filter();
@@ -436,7 +503,7 @@
     // them. Compare equivalent values so they do not obscure intentional edits.
     const base={hue:defaultData.defaultHue??0, script:null, ...(defaultData.equipLayer?{clothing:true}:{}), ...defaultData};
     const fields=[...new Set([...Object.keys(base),...Object.keys(data)])]
-      .filter(k=>visibleField(k) && k!=='studioDefinition' && JSON.stringify(base[k])!==JSON.stringify(data[k]));
+      .filter(k=>visibleField(k) && k!=='servuoArt' && k!=='studioDefinition' && JSON.stringify(base[k])!==JSON.stringify(data[k]));
     const labels={ ar:'Armour rating', strReq:'Strength required', artId:'Inventory graphic', equipLayer:'Equipment slot',
       hue:'Colour · hue', itemStudio:'Bonuses and effects', classicAnimationId:'Classic animation',
       originalsAnimationItemId:'Originals world pattern', originalsPaperdollItemId:'Originals paperdoll pattern' };
@@ -470,6 +537,7 @@
   },true);
   for(const btn of document.querySelectorAll('[data-close]')) btn.onclick=()=>btn.closest('dialog').close();
   function openPicker(key,kind) {
+    clearTimeout(pickerDelay);
     picker={key,kind};
     $('showAll').hidden=kind!=='gump'||key==='gumpId';
     $('allArt').checked=!library.equipment.length;
@@ -478,6 +546,7 @@
   }
   $('allArt').onchange=()=>{page=0;showAssets();};
   function matchingArt(kind,key,q) {
+    if (/^0x[0-9a-f]{1,4}$/.test(q)) q=hex(Number(q));
     const catalogue=kind==='wardrobe'?library.wardrobe:library.equipment;
     const seen=new Set(), out=[];
     for (const t of catalogue) {
@@ -518,7 +587,7 @@
         const icon=kind==='hue'?'<div class="asset-icon" style="background:'+esc(a.color)+'"></div>':
           '<div class="asset-icon"><img loading="lazy" src="'+assetUrl(kind,key,a)+'" alt=""></div>';
         return '<button class="asset" data-id="'+a.id+'" title="'+esc(a.name)+'">'+icon+'<b>'+esc(a.name)+'</b><small>'+a.id+' · '+hex(a.id)+'</small></button>';
-      }).join('') || note('No matching assets.');
+      }).join('') || note(kind==='body' && !q?'No installed Classic animation for this slot. Its paperdoll art is selected separately.':'No matching assets.');
       $('assets').scrollTop=0; $('prev').disabled=!page;$('next').disabled=offset+limit>=total;
       $('page').textContent=(total?offset+1:0)+'–'+Math.min(offset+limit,total)+' of '+total;
     } catch(e) { if(token===pickVersion) $('assets').textContent=e.message; }
@@ -530,38 +599,133 @@
     const btn=e.target.closest('[data-id]'); if(!btn)return;
     assign(picker.key,Number(btn.dataset.id));$('picker').close();refresh(true);
   };
-  function schedulePreview() {
+  function schedulePreview(immediate=false) {
     if(!draft)return;
+    ++previewToken;
     pending?.abort();
     clearTimeout(previewClock);
-    previewClock=setTimeout(preview,140);
+    // Never leave the previous item's canvas or variant controls on screen
+    // while showing a different definition. Debounce edits within a draft.
+    if(immediate===true) void preview();
+    else previewClock=setTimeout(preview,140);
+  }
+  $('variant').onchange=schedulePreview;
+  async function showBlueprint(id,token) {
+    $('display').innerHTML='<div class="scene single"><h3>Multi blueprint · '+hex(id)+'</h3>'+
+      '<figure><div id="hull">Loading…</div><figcaption><a href="/assets-workbench?kind=multi&amp;id='+Number(id)+
+      '" target="_blank" rel="noopener">Open in Assets ↗</a></figcaption></figure></div>';
+    const host=$('hull'),current=()=>token===previewToken && host.isConnected;
+    try {
+      const [{renderBlueprint},entry,overrides]=await Promise.all([
+        import('/admin-assets/multi-preview.js'), request('/api/assets/editor/entry/multi/'+Number(id)),
+        request('/api/assets/editor/overrides'),
+      ]);
+      await renderBlueprint({host,entry,current,request,source:entry.value.components??entry.value,
+        overrides:overrides.value?.static,compact:true});
+    } catch (error) {
+      if(current()) host.textContent='Blueprint '+hex(id)+' is unavailable in this installation. '+error.message;
+    }
   }
   async function preview() {
     const token=++previewToken;
     pending=new AbortController();
-    const wearable=!!draft.equipLayer;
-    const views=wearable?['paperdoll','map','inventory']:['inventory'];
+    const backpack=draft.equipLayer===21;
+    const wearable=wearableSlot();
+    // The fitted character panel docks the pack in a separate inventory slot.
+    // Classic also has a native pack plate. Neither mode has a pack walk cycle.
+    const views=m=>wearable?['paperdoll','map','inventory']:
+      backpack && m==='classic'?['paperdoll','inventory']:['inventory'];
     const modes=mode==='both'?['originals','classic']:[mode];
     $('controls').hidden=!wearable;
     $('body').disabled=!wearable;
-    $('previewNote').textContent=wearable?'Drag the timeline to inspect a pose.':'The inventory graphic is also used on the ground.';
+    $('previewNote').textContent=wearable?'Drag the timeline to inspect a pose.':
+      backpack?'Backpacks use the inventory slot. Classic also shows the paperdoll plate.':
+        'The inventory graphic is also used on the ground.';
     for(const strip of strips)strip.img.close();
     strips=[];
-    const caption={paperdoll:'Paperdoll',map:'World',inventory:'Inventory'};
-    $('display').innerHTML=modes.map(m=>'<div class="scene '+(wearable?'':'single')+'"><h3>'+
-      (m==='classic'?'Classic':'Originals')+'</h3>'+views.map(v=>'<figure class="'+(v==='inventory'&&wearable?'thumb':'')+'" title="'+caption[v]+'"><div id="'+m+v+'"><small>Loading…</small></div><figcaption>'+
+    const art=sourceArt();
+    const variants=Object.entries(art?.variants??{});
+    const choice=previewChoice(art,variants);
+    $('variant').innerHTML=variants.map(([name,id])=>opt(name,name+' · '+hex(id),choice)).join('');
+    $('variantRow').hidden=variants.length<2;
+    const label=$('variant').value;
+    const chosen=art?.variants?.[label];
+    const standalone=chosen!=null && copyableArt(art);
+    $('copy').textContent=standalone?(art.kind==='components'?'Copy component':'Duplicate variant'):'Duplicate';
+    const sprite=art?.kind==='marker'?null:chosen??draft.artId;
+    const hull=art?.kind==='multi';
+    $('modes').hidden=!library.originals || hull || !sprite;
+    $('body').hidden=!wearable;
+    if(art) $('previewNote').textContent=variants.length>1
+      ? standalone?'Preview only. Duplicate to create a standalone item with the selected graphic.':'Preview only. Changing the selection leaves the definition unchanged.'
+      : art.note;
+    if(wearable && draft.costumeBody) $('previewNote').textContent='World form '+hex(draft.costumeBody)+
+      (draft.base==='BaseCostume'?' · ends when removed or hit.':' · lasts until the item is removed.');
+    if(art?.nonVisualParts?.length) $('previewNote').textContent+=' Hidden Classic tiles '+art.nonVisualParts.map(hex).join(', ')+'.';
+    if(hull && Number.isInteger(chosen??draft.multiId)) return showBlueprint(chosen??draft.multiId,token);
+    if(!sprite) {
+      $('display').innerHTML='<div class="scene single"><h3>'+esc(artLabel(draft))+'</h3><figure><small>'+
+        esc(art?.note??'Choose a graphic to see the preview.')+'</small></figure></div>';
+      $('previewNote').textContent='';
+      return;
+    }
+    const caption={paperdoll:'Paperdoll',map:'World',inventory:art?.kind==='components'?'Component':art?.kind==='parameter'?'Example':'Inventory'};
+    $('display').innerHTML=modes.map(m=>'<div class="scene '+(views(m).length>1?'':'single')+'"><h3>'+
+      (m==='classic'?'Classic':'Originals')+'</h3>'+views(m).map(v=>'<figure class="'+(v==='inventory'&&views(m).length>1?'thumb':'')+'" title="'+caption[v]+'"><div id="'+m+v+'"><small>Loading…</small></div><figcaption>'+
         caption[v]+'</figcaption></figure>').join('')+'</div>').join('');
-    for(const m of modes)for(const view of views) {
+    for(const m of modes)for(const view of views(m)) {
       const holder=$(m+view);
       const q=new URLSearchParams({mode:m,view,body:$('body').value,group:$('motion').value,direction:$('direction').value});
-      if(wearable) q.set('layer',draft.equipLayer);
+      if(wearable || view==='paperdoll') q.set('layer',draft.equipLayer);
       for(const field of displayFields.filter(visibleField)) if(draft[field]!=null) q.set(field,draft[field]);
+      if(chosen!=null) {
+        q.set('artId',chosen);
+        if(art.hues?.[label]!=null && draft.hue===selected.data.hue) q.set('hue',art.hues[label]);
+        // Alternate wand designs have their own natural paperdoll bindings.
+        if(chosen!==draft.artId) for(const key of displayFields.slice(2)) q.delete(key);
+      }
+      if(view==='map' && draft.costumeBody!=null) {
+        q.set('costumeBody',draft.costumeBody);
+        q.set('costumeHue',draft.costumeHue);
+      }
       drawPreview(holder,q,token);
     }
   }
   async function drawPreview(holder,q,token) {
     try {
       const res=await fetch('/api/item-studio/preview?'+q,{signal:pending.signal});
+      if (res.status===204) {
+        if (token!==previewToken) return;
+        const reason=res.headers.get('x-world-omission');
+        const message=document.createElement('small');
+        message.textContent=({
+          'no-bank':'No separate world animation in the installed Classic files. The paperdoll still shows this item.',
+          suppressed:'Classic hides this layer on the selected body.',
+          facing:'Classic has no separate layer from this angle. Try another direction.',
+          'costume-base':'This is a costume template. Choose a specific costume to preview its form.',
+          gargoyle:'This Classic animation needs a gargoyle.',
+        })[reason] ?? 'No separate world layer.';
+        holder.replaceChildren(message);
+        if (reason==='gargoyle') {
+          const change=document.createElement('button');
+          change.type='button';
+          change.textContent='Show on gargoyle';
+          change.onclick=()=>{
+            $('body').value=String(666+(Number($('body').value)===401 || Number($('body').value)===606 ? 1 : 0));
+            schedulePreview();
+          };
+          holder.append(change);
+        }
+        return;
+      }
+      if (res.status===404 && q.has('costumeBody')) {
+        if (token===previewToken) holder.innerHTML='<small>This creature has no matching pose in this pack. Try Idle or another direction.</small>';
+        return;
+      }
+      if (res.status===404 && q.get('mode')==='classic' && q.get('view')==='map') {
+        if (token===previewToken) holder.innerHTML='<small>No Classic world layer for this pose. Try another action or choose an animation in Appearance.</small>';
+        return;
+      }
       if (!res.ok) throw new Error('No matching art');
       const img=await window.createImageBitmap(await res.blob());
       if(token!==previewToken){img.close();return;}

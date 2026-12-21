@@ -140,7 +140,7 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
     { id:'environment', label:'Weather, seasons & events', icon:'🌦️', files:['world/seasonal-events.json','world/camps.json','world/revamped-dungeons.json'], preview:'environment', tags:['weather','season','day','night','calendar','scheduler'] },
     { id:'world', label:'Regions, spawners & world', icon:'🗺️', files:['world/xmlspawners.json','world/decorations.json','world/regional-npcs.json','world/decoratives.json','world/addons.json','world/spawns/champions.json','world/peerless-arenas.json'], preview:'world', tags:['region','geometry','guards','music','spawner','spawn area','mobile'] },
     { id:'multis', label:'Multis & buildings', icon:'🏛️', files:[], preview:'multi',
-      workbench:'/assets-workbench?kind=multi&embedded=1',
+      workbench:'/assets-workbench?kind=multi',
       tags:['multi','house','boat','building','isometric','doors','windows','override','blueprint'] },
     { id:'gumps', label:'Gumps & layouts', icon:'🪟', files:['config/gumps.json','config/server-gump-catalog.json','@client/client-gumps.json'], preview:'gump', tags:['layout','drag','resize','overflow','dialog','client-preview','server-source','json'] },
     { id:'game-systems', label:'Game systems', icon:'🎲', files:['config/game-systems.json'], preview:'game-system', tags:['activity','stages','events','rewards','client','compatibility'] },
@@ -295,9 +295,9 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
 
   routes.push({
     method: 'GET', path: '/api/studio/art/:itemId',
-    run: async ({ params, res }) => {
+    run: async ({ params, query, res }) => {
       const itemId = parseSerial(params.itemId);
-      const png = await staticArtPng(itemId);
+      const png = await staticArtPng(itemId, { original: query?.get('size') === 'original' });
       if (!png) {
         res.writeHead(404, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: 'static art not found', ...staticArtStatus(itemId) }));

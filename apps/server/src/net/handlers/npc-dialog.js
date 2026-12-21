@@ -6,6 +6,7 @@ import { NodeUOFeature, NodeUONpcDialogMessage } from '@uo/nodeuo-protocol';
 import { recordNpcInteraction } from './nodeuo-wave3.js';
 import { isPaperdollBody } from '../../systems/race.js';
 import { equipmentFor } from './equipment-visibility.js';
+import { canQueryMobile } from './query-visibility.js';
 import { sendNodeUOEvent } from './nodeuo-modern.js';
 
 const NPC_DIALOG_TTL_MS = 60_000;
@@ -53,8 +54,13 @@ export function createNpcDialogController({ vendors, hasVendor }) {
       && Math.max(Math.abs(actor.x - mob.x), Math.abs(actor.y - mob.y)) <= NPC_DIALOG_RANGE);
   };
 
+  // A costume swaps only the world body. The wearer must still be able
+  // to lift it, while a genuine monster has no humanoid paperdoll.
+  const canOpenPaperdoll = (state, mob) => isPaperdollBody(mob.body) ||
+    (mob._costumeSerial && isPaperdollBody(mob._origBody) && canQueryMobile(state, mob));
+
   const sendPaperdoll = (state, mob) => {
-    if (!isPaperdollBody(mob.body)) return false;
+    if (!canOpenPaperdoll(state, mob)) return false;
     state.send(mobileIncoming({
       serial: mob.serial,
       body: mob.body,
@@ -204,7 +210,7 @@ export function createNpcDialogController({ vendors, hasVendor }) {
       console.warn(`[npc-dialog] context provider failed: ${error?.message ?? error}`);
     }
 
-    if (isPaperdollBody(mob.body)) {
+    if (canOpenPaperdoll(state, mob)) {
       addAction({ label: 'Open paperdoll', kind: 'character', onPick: () => sendPaperdoll(state, mob) });
     }
 

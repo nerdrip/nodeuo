@@ -29,18 +29,23 @@ const number = value => Number(value).toLocaleString('en-US');
 // World commands run synchronously, then wait for a disk commit. Tab changes
 // may discard the view but must never trigger a retry or lose the receipt.
 let pending, last;
-export async function mountWorldSetup({ root, signal, api, esc, confirmAccess, core, doSave, doReload, doBroadcast, refreshDashboard }) {
+export async function mountWorldSetup({ root, signal, api, esc, confirmAccess, core, doReload, refreshDashboard }) {
   root.innerHTML = '<div class="ws"><p role="status">Reading the active world catalogue…</p></div>';
   const host = root.firstElementChild;
   const $ = sel => host.querySelector(sel);
   const inputs = name => [...host.querySelectorAll('input[name="'+name+'"]')];
-  let data, currentSelection;
+  let data, currentSelection, refreshing = false, pollTimer;
+  signal.addEventListener('abort', () => clearTimeout(pollTimer), { once: true });
   const load = async () => {
+    clearTimeout(pollTimer);
     if (pending) await pending.catch(()=>{});
     if (signal.aborted) return;
     core.requestBroker.invalidate('/api/world/setup');
     data = await api('GET','/api/world/setup');
-    if (!signal.aborted) draw();
+    if (signal.aborted) return;
+    draw();
+    // Another administrator may have started a command before we opened this page.
+    if (data.running) pollTimer = setTimeout(refresh, 3000);
   };
 
   function draw() {
@@ -51,7 +56,7 @@ export async function mountWorldSetup({ root, signal, api, esc, confirmAccess, c
     host.innerHTML = `
       <div class="ws-bar">
         <div><h2>World setup</h2><p>Populate existing terrain with objects, travel routes and inhabitants.</p></div>
-        <div class="ws-tools"><a href="/editor">Edit terrain ↗</a><a href="/studio">Content Studio ↗</a><button data-refresh>Refresh</button></div>
+        <div class="ws-tools"><a href="/editor" target="_blank" rel="noopener">Edit terrain ↗</a><a href="/studio" target="_blank" rel="noopener">Catalogues ↗</a><button data-refresh>Refresh</button></div>
       </div>
       <div class="ws-strip">
         <strong class="${data.populated?'ws-ok':'ws-hint'}">${esc(status)}</strong>
@@ -95,16 +100,12 @@ export async function mountWorldSetup({ root, signal, api, esc, confirmAccess, c
           return '<a target="_blank" rel="noopener" href="/studio?domain='+domain+'&amp;file='+encodeURIComponent(file)+'">'+
             label+' ↗<small class="'+(parts?'ws-hint':'')+'">'+(parts||(data.localError?'Check source':'Default'))+'</small></a>';
         }).join('')}</div>
-        <p>Publish in Content Studio, then refresh this plan. If you saved without activating changes, reload scripts first.</p>
+        <p>After publishing, refresh this plan. If you saved without activating changes, reload scripts first.</p>
+        <button data-reload>Reload scripts and refresh plan</button>
       </section>
       <section data-result tabindex="-1" aria-live="polite"></section>
-      <div class="card ws-bar">
-        <h3>Maintenance</h3><div class="ws-tools">
-          <button data-save>Save world now</button><button data-reload>Reload all scripts</button><button data-broadcast>Broadcast message</button>
-        </div>
-      </div>
       <details class="card ws-destructive"><summary>Destructive actions on all facets</summary>
-        <p>These actions ignore the selection above. <a href="/#operations">Review backups in Operations</a> before proceeding.</p>
+        <p>These actions ignore the selection above. <a href="/#operations/storage" target="_blank" rel="noopener">Review backups in Operations ↗</a> before proceeding.</p>
         <div class="ws-bar"><span>Remove generated content, despawn groups and run all stages again.</span><button class="danger" data-recreate>Recreate world</button></div>
         <div class="ws-bar"><span>Delete all NPCs, houses and world items. Accounts, characters and carried or equipped items survive.</span><button class="danger" data-wipe>Wipe world</button></div>
       </details>
@@ -200,10 +201,8 @@ export async function mountWorldSetup({ root, signal, api, esc, confirmAccess, c
         dialog.showModal();
       };
     }
-    $('[data-refresh]').onclick=refresh;
-    $('[data-save]').onclick=doSave;
-    $('[data-reload]').onclick=async()=>{ await doReload(); if (!signal.aborted) await refresh(); };
-    $('[data-broadcast]').onclick=doBroadcast;
+    $('[data-refresh]').onclick=()=>refresh();
+    $('[data-reload]').onclick=()=>refresh(true);
     $('[data-recreate]').onclick=()=>{
       if (window.confirm('Remove generated content, despawn groups and repopulate ALL facets? Players and accounts survive.')) {
         run({command:'recreateworld',confirm:'recreateworld-yes'});
@@ -224,9 +223,22 @@ export async function mountWorldSetup({ root, signal, api, esc, confirmAccess, c
     for (const input of host.querySelectorAll('button:not([data-refresh]),input')) input.disabled=true;
     $('[data-result]').innerHTML = '<p class="ws-hint">World command in progress. Wait for save confirmation before running another command.</p>';
   }
-  async function refresh() {
-    try { await load(); }
-    catch (e) { if (!signal.aborted) core.toast(e.message,'error'); }
+  async function refresh(reloadScripts = false) {
+    if (refreshing || pending || signal.aborted) return;
+    refreshing = true;
+    const controls = [...host.querySelectorAll('button:enabled,input:enabled')];
+    for (const control of controls) control.disabled = true;
+    host.setAttribute('aria-busy','true');
+    try {
+      if (reloadScripts) await doReload();
+      await load();
+    } catch (e) {
+      if (!signal.aborted) core.toast(e.message,'error');
+    } finally {
+      refreshing = false;
+      host.removeAttribute('aria-busy');
+      for (const control of controls) if (control.isConnected) control.disabled = false;
+    }
   }
   async function send(body) {
     const request = () => core.requestBroker.request('POST','/api/world/cmd',body,{
@@ -241,8 +253,9 @@ export async function mountWorldSetup({ root, signal, api, esc, confirmAccess, c
     }
   }
   async function run(body) {
-    if (pending) return;
+    if (refreshing || pending || data.running) return;
     busy();
+    $('[data-refresh]').disabled=true;
     $('[data-result]').focus();
     pending = send(body);
     try { last = await pending; }

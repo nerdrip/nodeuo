@@ -60,10 +60,10 @@ const SERVICES = {
   // WS-only by default. Raw-TCP listener (port 2594) for legacy UO
   // clients (Razor/CUO desktop) is opt-in via the toolbar "TCP 2594"
   // checkbox — when checked, the renderer injects UO_TCP_PORT into the
-  // env override on click. Marcin reported surprise port-2594 traffic
-  // when he only wanted browser play; the checkbox keeps the default
-  // narrow ("no surprise listeners") while still letting native clients
-  // connect with one extra click.
+  // env override on click. Without this guard, starting a browser-only
+  // session also opened port 2594. Keep that listener disabled by
+  // default so native clients can still be enabled with a single
+  // click on the TCP checkbox.
   //
   // The optional raw TCP port is added only when the checkbox enables it.
   'server': {
@@ -81,10 +81,10 @@ const SERVICES = {
   // Same pnpm filter as 'server' but adds the admin-panel env so the
   // panel listens on UO_ADMIN_PORT alongside game traffic. Originally
   // surfaced as its own "Server + Admin" toolbar button alongside the
-  // plain server, but Marcin: "teraz już nie odpalamy w jednym batem
-  // server i admin więc to jest niepotrzebne" — admin is now co-started
-  // by the CLIENT group (via `coStart: ['admin']` below + the renderer's
-  // "+ Admin" checkbox), so the standalone button is redundant.
+  // plain server. The client group now starts the admin service
+  // when its "+ Admin" checkbox is enabled. The co-start list
+  // below controls this dependency, so the toolbar no longer needs
+  // a separate button to launch the server with the admin panel.
   // We keep the SERVICE entry (with `hidden: true` so the renderer
   // skips drawing a button) so:
   //   • the co-start path can still spawn it
@@ -112,7 +112,7 @@ const SERVICES = {
   // tab without us asking them to also start a separate button. The
   // game client surfaces an "Open Admin Panel" link on login (gated by
   // `accessLevel === Admin`) that points at the co-started admin port.
-  // Marcin: "odpalenie klienta automatem ma odpalać admina".
+  // The renderer can opt out of this dependency with the "+ Admin" toggle.
   'client': {
     group: 'client',
     label: 'Start Web Client',
@@ -550,9 +550,9 @@ async function performStartService(id, envOverride, options = {}) {
   }
 
   // Co-start dependencies: services that declare `coStart: ['admin', …]`
-  // pull their friends up first. Marcin: "odpalenie klienta ma odpalać
-  // admina" — Browser Client lists `admin` here so the panel is live on
-  // :2596 by the time the player logs in and the in-game UI surfaces
+  // start the listed services first. The browser client lists `admin`
+  // so the panel is already listening on the configured admin port
+  // by the time the player logs in and the in-game UI surfaces
   // the "Open Admin Panel" link. Each co-start runs through this same
   // entrypoint so mutual exclusion and port checks apply normally.
   //
@@ -564,9 +564,9 @@ async function performStartService(id, envOverride, options = {}) {
   const skipSet = new Set(Array.isArray(options.skipCoStart) ? options.skipCoStart : []);
   if (Array.isArray(s.coStart)) {
     // Diagnostic — log what we got from the IPC + what we'll do.
-    // Marcin: "tick nie odpala admina" — without these two lines we
-    // couldn't tell whether the renderer was forgetting to send the
-    // toggle state or whether main.cjs was misreading it.
+    // These two lines distinguish a toggle state that never reached
+    // the main process from a state that the launcher received
+    // but interpreted incorrectly.
     emitLog(id, `[launcher] co-start list for "${id}" = [${s.coStart.join(', ')}]; skipCoStart from renderer = [${[...skipSet].join(', ') || '(none)'}]`);
     for (const otherId of s.coStart) {
       if (skipSet.has(otherId)) {

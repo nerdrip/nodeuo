@@ -10,6 +10,8 @@
 
 
 
+import { GEM_ART } from '../../_gem-art.js';
+
 // --- script loader pattern: queue at module-load, flush in default register() ---
 const __PENDING__ = [];
 
@@ -118,12 +120,7 @@ resource({ id: 0x4077, name: 'Dragon Blood',   tagId: 'reagent-dragonblood' });
 // ============================================================
 // GEMS
 // ============================================================
-const GEMS = [
-  ['Citrine',    0x0F15], ['Amber',     0x0F25], ['Tourmaline', 0x0F2D],
-  ['Amethyst',   0x0F16], ['Sapphire',  0x0F19], ['Emerald',    0x0F10],
-  ['Ruby',       0x0F13], ['Diamond',   0x0F26], ['Star Sapphire', 0x0F21],
-];
-for (const [name, id] of GEMS) {
+for (const [name, id] of Object.entries(GEM_ART)) {
   resource({ id, name, tagId: `gem-${name.toLowerCase().replace(/\s+/g, '-')}` });
 }
 

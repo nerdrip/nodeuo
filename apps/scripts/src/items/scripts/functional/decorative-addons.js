@@ -1,3 +1,6 @@
+import {
+  isBandageItem, isEnhancedBandage, BANDAGE_ITEM_ID, ENHANCED_BANDAGE_HUE, ENHANCED_BANDAGE_BONUS,
+} from '../../../_bandages.js';
 import { broadcastItemUpdate } from '../_shared/broadcast.js';
 import { createItem, destroyItemBySerial } from '../../../_items.js';
 import { createMobile } from '../../../_mobiles.js';
@@ -1126,31 +1129,7 @@ function backpackOf(world, user) {
   return null;
 }
 
-const BANDAGE_ITEM_ID = 0x0E21;
-const ENHANCED_BANDAGE_HUE = 0x08A5;
-const ENHANCED_BANDAGE_BONUS = 10;
 const FOUNTAIN_RECHARGE_MS = 24 * 60 * 60 * 1000;
-
-function classesOf(item) {
-  return [item?.servuoClass, ...(item?.servuoClasses ?? [])].filter(Boolean);
-}
-
-function isBandageItem(item) {
-  if (!item) return false;
-  if ((item.itemId | 0) === BANDAGE_ITEM_ID) return true;
-  if (item.tagId === 'bandage' || item.tagId === 'enhanced-bandage') return true;
-  const classes = classesOf(item);
-  return classes.includes('Bandage') || classes.includes('EnhancedBandage');
-}
-
-function isEnhancedBandage(item) {
-  if (!isBandageItem(item)) return false;
-  if ((item.bandageHealingBonus | 0) > 0) return true;
-  if (item.tagId === 'enhanced-bandage') return true;
-  if (classesOf(item).includes('EnhancedBandage')) return true;
-  if ((item.itemId | 0) === BANDAGE_ITEM_ID && (item.hue | 0) === ENHANCED_BANDAGE_HUE) return true;
-  return /enhanced bandage/i.test(item.name ?? '');
-}
 
 function notifyContainer(api, world, container, item, removed = false) {
   if (!container || !item) return;

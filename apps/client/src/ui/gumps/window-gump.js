@@ -9,7 +9,7 @@
 // Closing: RMB anywhere on the gump (handled by UIManager). The
 // dedicated close-X button used to live on the title bar but read as
 // a "blue diamond" shimmer when the 0x0837 atlas slice was missing —
-// Marcin asked us to drop it once RMB-close was wired.
+// right-click closing made that button redundant.
 //
 // Mirrors ClassicUO's pattern of subclassing `Gump` with a fixed layout.
 

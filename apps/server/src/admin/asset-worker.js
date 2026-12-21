@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { parentPort, workerData } from 'node:worker_threads';
+import { staticArtEntry } from '../../../client/src/shared/tiledata.js';
 
 function collectionAt(document, collectionPath = []) {
   let value = document;
@@ -142,6 +143,11 @@ function validateMobileAtlas(task, report = () => {}) {
 
 function perform(task, report = () => {}) {
   if (task.action === 'mobile-integrity') return validateMobileAtlas(task, report);
+  if (task.action === 'static-art') {
+    const value = staticArtEntry(readDocument(task.file), task.id);
+    if (!value) throw new Error('static art not found');
+    return { value };
+  }
   if (task.action === 'entries') {
     const document = readDocument(task.file);
     const collection = collectionAt(document, task.collectionPath);

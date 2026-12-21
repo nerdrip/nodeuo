@@ -1,6 +1,6 @@
 # World setup
 
-Open **World setup** (`/#world`) as an Admin to populate existing terrain. For terrain, statics and tile changes use the [ISO world editor](iso-world-editor.md) at `/editor`. For content definitions open **Content Studio** at `/studio`.
+Open **World → World setup** (`/#world`) as an Admin to populate existing terrain. For terrain, statics and tile changes use the [ISO world editor](iso-world-editor.md) at `/editor`. For placement records and rules open **Content → Catalogues** at `/studio`. The terrain, catalogue and backup links open in a separate tab so the current plan stays available.
 
 ## Check placement sources
 
@@ -30,7 +30,7 @@ On an already populated shard, **Review repair** uses the command’s existing p
 
 Each run requests a save. A failed stage can leave partial changes. If saving fails, check the server log and disk space, then use **Save world now** after resolving the cause. The browser waits up to three minutes for a response. After a lost connection or timeout, refresh and check server activity and the log before retrying. The server may still be saving.
 
-**Destructive actions on all facets** ignore the current selection. Review backups in Operations first. **Recreate world** removes generated content, despawns groups and repopulates every facet. **Wipe world** removes all NPCs, houses, spawners and world items. Accounts, player characters and carried or equipped items survive.
+**Destructive actions on all facets** ignore the current selection. Review backups under **Server → Operations → Storage** (`/#operations/storage`) first. **Recreate world** removes generated content, despawns groups and repopulates every facet. **Wipe world** removes all NPCs, houses, spawners and world items. Accounts, player characters and carried or equipped items survive.
 
 ## Verification
 

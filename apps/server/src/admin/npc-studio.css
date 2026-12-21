@@ -1,6 +1,6 @@
 /* Shared shell, dialogs, records and controls live with Item Studio. */
 #kinds{display:flex;padding:4px;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:8px}
-#kinds button{flex:1;background:none;color:var(--muted);border:0}
+#kinds button{flex:auto;background:none;color:var(--muted);border:0;padding:7px 4px;font-size:13px}
 #kinds [aria-pressed=true]{color:var(--gold);background:var(--soft)}
 .icon,.asset-icon{grid-template:100% / 100%}
 #results .note{padding:10px}
@@ -27,7 +27,30 @@
 #portrait{position:relative;display:grid;grid-template-rows:1fr auto;flex:1 0 auto;min-height:290px;border:1px solid #394552;border-radius:10px;background:radial-gradient(ellipse at 50% 40%,#415569,#1c2633 68%,#131c27);overflow:hidden}
 #illustration{position:relative;min-height:205px}
 #illustration img{position:absolute;inset:5%;width:90%;height:90%;object-fit:contain;filter:drop-shadow(0 6px 6px #0005)}
-#illustration img.sprite{image-rendering:pixelated;inset:15%;width:70%;height:70%}
+#illustration{container-type:size}
+#illustration .clip{position:absolute;overflow:hidden;top:50%;left:50%;transform:translate(-50%,-50%);filter:drop-shadow(0 6px 6px #0005)}
+#illustration .clip.mirror{transform:translate(-50%,-50%) scaleX(-1)}
+#illustration .clip img{inset:0 auto auto 0;height:100%;max-width:none;filter:none}
+#illustration img.sprite{image-rendering:pixelated}
+#motion{display:grid;gap:10px}
+#motion .grid{grid-template-columns:1.2fr 1fr}
+#motion label,#motion select{min-width:0;width:100%}
+#phase{accent-color:var(--gold);flex:1}
+#play{min-width:42px}
+#frame{font-variant-numeric:tabular-nums;min-width:48px;text-align:right}
+#clipSource{color:var(--teal)}
+#clipSource.warning{color:var(--warn)}
+.animations .editor{grid-column:3;grid-row:1}
+.animations .stage{grid-column:2;grid-row:1}
+.animations #form .item span{min-width:0;flex:1}
+.animations #form .item small{font-size:12px}
+.animations #form .item{border-bottom-color:var(--line)}
+.animations #form .item:hover{background:var(--soft)}
+.animations #title{overflow-wrap:anywhere}
+#results .body-id{font-size:12px;color:var(--teal);font-variant-numeric:tabular-nums}
+#results .body-id small{font-size:10px}
+@media(max-width:1050px){.animations .editor{grid-row:2;grid-column:2}}
+@media(max-width:690px){main.animations .stage{order:1}main.animations .editor{order:2}main.animations aside.card{height:320px}}
 #illustration .note{position:absolute;inset:0;display:grid;place-items:center;padding:20px;text-align:center;color:#e0e5eb}
 #caption{padding:9px 14px 15px;text-align:center;overflow-wrap:anywhere;background:linear-gradient(0deg,#101620aa,transparent)}
 #caption .name{margin:0 auto 5px}

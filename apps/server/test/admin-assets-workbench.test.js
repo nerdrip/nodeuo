@@ -14,7 +14,6 @@ it('ignores asset catalogue and detail responses from an earlier selection', asy
   window.document.body.replaceChildren(template.content);
   let finishCatalogue;
   let finishDetail;
-  let finishAnimation;
   let finishPatches;
   const requests = [];
   const response = (data) => ({ status: 200, ok: true, json: async () => data });
@@ -22,12 +21,11 @@ it('ignores asset catalogue and detail responses from an earlier selection', asy
     requests.push(url);
     if (url.includes('/entries/multi')) return new Promise((resolve) => { finishCatalogue = resolve; });
     if (url.includes('/entry/multi/1')) return new Promise((resolve) => { finishDetail = resolve; });
-    if (url.includes('/entry/multi/2')) return response({ id: '2', value: [] });
-    if (url.includes('/animations/body/')) return new Promise((resolve) => { finishAnimation = resolve; });
+    if (url.includes('/entry/multi/2')) return response({ id: '2', value: [], mtime: 7 });
     if (url.endsWith('/patches')) return new Promise((resolve) => { finishPatches = resolve; });
     return response({ entries: [], total: 0, filtered: 0, mtime: 0 });
   };
-  window.eval(`${script}\nwindow.__workbenchTest = { state, selectKind, selectEntry, openExactId, loadAnimationPreview, renderPatches };`);
+  window.eval(`${script}\nwindow.__workbenchTest = { state, selectKind, selectEntry, openExactId, previewHtml, renderPatches, loadEntries };`);
   const workbench = window.__workbenchTest;
   workbench.state.catalog = { modules: [{ kind: 'multi' }, { kind: 'animation' }, { kind: 'static' }] };
   try {
@@ -62,21 +60,45 @@ it('ignores asset catalogue and detail responses from an earlier selection', asy
     expect(workbench.state.entries.map((entry) => entry.id)).toEqual(['1', '2']);
     expect(workbench.state.selected.id).toBe('2');
 
-    // Neither a late animation nor a late document may supersede the
-    // operator's newer selection or restart background frame downloads.
+    // Raw and visual edits share one draft. Filtering should not replace
+    // either that draft or the version used when saving against it.
     const main = window.document.getElementById('main');
-    main.innerHTML = '<div id="animation-controls"></div><img id="animation-frame">';
+    main.querySelector('[data-multi-add]').click();
+    expect(workbench.state.dirty).toBe(true);
+    const raw = main.querySelector('#json');
+    raw.value = '[{"id": 13, "x": 1}]';
+    raw.dispatchEvent(new window.Event('input', { bubbles: true }));
+    expect(main.querySelector('.visual-editor').inert).toBe(true);
+    main.querySelector('#apply-blueprint').click();
+    expect(main.querySelector('[data-multi-field="id"]').value).toBe('13');
+    const filtering = workbench.loadEntries();
+    finishCatalogue(response({ entries: [{ id: '3' }], total: 1, filtered: 1, mtime: 8 }));
+    await filtering;
+    expect(workbench.state.mtime).toBe(7);
+    expect(workbench.state.selected.id).toBe('2');
+    window.confirm = () => false;
+    await workbench.selectKind('animation');
+    expect(workbench.state.kind).toBe('multi');
+    expect(workbench.state.selected.value).toEqual([{ id: 13, x: 1 }]);
+    window.confirm = () => true;
+    await workbench.selectKind('animation');
+    expect(workbench.state.dirty).toBe(false);
+
+    // Playback belongs to the NPC editor. Working with files never starts a second player.
     workbench.state.kind = 'animation';
-    const preview = workbench.loadAnimationPreview(workbench.state.selected);
-    workbench.state.animationTimer = window.setInterval(() => {}, 5000);
+    const entry = { id: 59, source: 'custom-override' };
+    main.innerHTML = workbench.previewHtml(entry);
+    expect(main.querySelector('.animation-link')).toBeNull();
+    workbench.state.canOpenStudio = true;
+    main.innerHTML = workbench.previewHtml(entry);
+    expect(main.querySelector('.animation-link').getAttribute('href')).toBe('/npc-studio?body=59');
+    expect(main.querySelectorAll('img')).toHaveLength(2);
+    expect(main.querySelector('img[src*="layer=ultima"]')).toBeTruthy();
+    expect(requests.some(url => url.includes('/api/animations/'))).toBe(false);
     const patches = workbench.renderPatches();
-    expect(workbench.state.animationTimer).toBeNull();
     await workbench.selectKind('static');
     finishPatches(response({ value: {}, mtime: 1 }));
-    finishAnimation(response({ actions: [{ action: 1, directions: [{ direction: 0, frames: 1 }] }] }));
-    await Promise.all([preview, patches]);
-    expect(workbench.state.animationSnapshot).toBeNull();
-    expect(workbench.state.animationTimer).toBeNull();
+    await patches;
     expect(main.querySelector('#patch-json')).toBeNull();
   } finally { await window.happyDOM.close(); }
 });

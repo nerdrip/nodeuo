@@ -14,6 +14,7 @@ import {
 import { bus } from '../core/event-bus.js';
 import { acceptCombatCues } from '../world/combat-cues.js';
 import { world } from '../world/world.js';
+import { acceptCostume } from '../world/costumes.js';
 import { acceptRegionalAudio, acceptRegionalScene } from '../world/regional-scene.js';
 import { acceptLivingScene } from '../world/living-scene.js';
 import { playerGhostState } from './packet-state.js';
@@ -138,6 +139,9 @@ function dispatchChannel(message) {
     }
     case 'nodeuo.animation': {
       const p = message.payload ?? {};
+      if (p.costume && acceptCostume(world.mobiles.get(p.serial), p.costume)) {
+        bus.emit('paperdoll:wearer', p.serial);
+      }
       if(Array.isArray(p.appearances)&&p.appearances.length<=96){
         for(const row of p.appearances){
           if(!Array.isArray(row)||row.length!==3)continue;

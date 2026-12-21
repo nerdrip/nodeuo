@@ -5,6 +5,7 @@
 // handle ground items.
 
 import { dispatchItemEvent } from './item-scripts.js';
+import { removeCostume } from './costumes.js';
 import { staticWeightFor } from './movement.js';
 import {
   getItemByDefinition as contentItemByDefinition,
@@ -23,7 +24,7 @@ import { EntityDirty } from './interest-management.js';
 // new content attributes (for example `farm`, `shipKind`, `powerHour` and
 // quiver bonuses) on day one.
 const CONTENT_DEFINITION_SKIP = new Set([
-  'itemStudio', 'studioDefinition', // Rules and provenance stay in the template.
+  'itemStudio', 'studioDefinition', 'servuoArt', // Rules and provenance stay in the template.
   'serial', 'id', 'definitionId', 'artId', 'itemId', 'effect', 'onCreate', 'contentDef',
 ]);
 const PERSISTENCE_MARK_SKIP = new Set([
@@ -582,6 +583,9 @@ export function updateItemParentIndex(world, item, oldParent) {
 export function setItemParent(world, item, newParent) {
   if (!item) return;
   const oldParent = item.parent;
+  // Direct server transfers (e.g. moving an equipped item via ops) can
+  // bypass the player's lift/unequip event.
+  if (item.layer && oldParent !== newParent) removeCostume(world, world.mobiles?.get(oldParent), item.serial);
   item.parent = newParent;
   runtimeGovernor.transactions.auditParent(item, oldParent, newParent);
   if (oldParent == null && newParent != null) world._groundItemCount = Math.max(0, (world._groundItemCount | 0) - 1);
@@ -934,6 +938,8 @@ export function findMergeableStack(world, containerSerial, incoming) {
     if (it.serial === incoming.serial) continue;
     if ((it.layer ?? 0) > 0) continue;        // worn — never merge
     if (stackKeyItemId(it.itemId) !== incomingKey) continue;
+    // Legacy scrolls and new ones can share a graphic but cast different spells.
+    if ((it.spellId ?? null) !== (incoming.spellId ?? null)) continue;
     if (!isStackableItem(it)) continue;
     const existingDefinitionId = String(it.definitionId ?? it.tagId ?? '').trim();
     // Configured items are the same stack only when their stable identities

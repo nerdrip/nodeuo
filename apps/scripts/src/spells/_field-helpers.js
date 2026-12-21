@@ -6,6 +6,7 @@
 //
 // Opts:
 //   itemId       - art id for each tile
+//   northSouthId - optional graphic for a north–south line
 //   length       - tile count (5 default — ServUO standard for stone wall)
 //   durationMs   - how long the field lives before auto-despawn
 //   onWalkOn(world, item, mob) - optional per-step trigger (damage,
@@ -52,9 +53,9 @@ export function spawnField(api, ctx, picked, opts = {}) {
   const target = picked.entity ?? picked;
   const length = opts.length ?? 5;
   const dur    = opts.durationMs ?? 30_000;
-  const itemId = opts.itemId | 0;
-  if (!itemId) return [];
   const { startX, startY, stepX, stepY } = fieldGeometry(caster, target, length);
+  const itemId = (stepY ? opts.northSouthId ?? opts.itemId : opts.itemId) | 0;
+  if (!itemId) return [];
   /** @type {any[]} */
   const created = [];
   for (let i = 0; i < length; i++) {

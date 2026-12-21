@@ -7,6 +7,8 @@
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/admin-assets/model-studio.css" />
     <script type="module" src="/admin-assets/model-studio.js"></script>
+  <link rel="stylesheet" href="/admin-assets/content-nav.css">
+  <script src="/admin-assets/content-nav.js"></script>
   </head>
   <body>
     <header>
@@ -74,8 +76,8 @@
       <section class="gallery">
         <div class="topbar row">
           <div class="tabs">
-            <button id="stock" aria-pressed="false">Default</button>
-            <button id="custom" aria-pressed="true">Override</button>
+            <button id="stock" aria-pressed="true">Default</button>
+            <button id="custom" aria-pressed="false" hidden>Draft</button>
           </div>
           <select id="light" aria-label="Stage lighting">
             <option value="0">Daylight</option>

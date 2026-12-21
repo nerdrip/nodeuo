@@ -50,6 +50,33 @@ let browser;
 try {
   await once(server, 'listening');
   await mkdir(out, { recursive: true });
+  if (process.argv.includes('--library')) {
+    // Asset routes read from the isolated client directory. Bring only
+    // the extracted manifests and atlas pages visited by this audit.
+    const source = path.join(repo, 'apps/client/public/assets');
+    const destination = path.join(temp, 'client/public/assets');
+    await mkdir(destination, { recursive: true });
+    const copy = (name) => copyFile(path.join(source, path.basename(name)), path.join(destination, path.basename(name)));
+    const manifest = async (name) => {
+      await copy(name);
+      return JSON.parse(await readFile(path.join(destination, name), 'utf8'));
+    };
+    for (const name of ['multi.json', 'mobiles-atlas.json']) await copy(name);
+    const tiles = await manifest('tiledata.json');
+    const lamps = Object.entries(tiles.statics).filter(([, row]) => /lamp post/i.test(row?.name)).map(([id]) => Number(id));
+    const mobile = await manifest('mobiles-atlas-index.json');
+    const shard = await manifest(path.basename(mobile.shards[Math.floor(12 / mobile.shardSize)].file));
+    for (const body of [12, Object.keys(shard.bodies)[0]]) {
+      const action = Object.values(shard.bodies[body].actions)[0];
+      const frame = Object.values(action.dirs)[0].find((f) => f?.w > 0 && f?.h > 0);
+      await copy(mobile.pages[frame.page].file);
+    }
+    for (const [kind, ids] of [['gump', [100]], ['static', [0xb20, 0xf6c, 0x1415, 11119, 3821, ...lamps]]]) {
+      const atlas = await manifest(kind + '-atlas.json');
+      const pages = new Set(ids.map((id) => atlas.tiles[id + (kind === 'static' ? 0x4000 : 0)]?.page));
+      for (const page of pages) if (page != null) await copy(kind + '-atlas-' + String(page).padStart(3, '0') + '.png');
+    }
+  }
   if (rigs) {
     const source = path.join(repo, 'apps/client/public/client-rigs');
     const destination = path.join(temp, 'client/public/client-rigs');
@@ -144,7 +171,8 @@ try {
   if ((!rigs && !portraits) || process.argv.includes('--library')) {
     await page.click('#stock');
     await ready();
-    await page.click('#custom');
+    assert.equal(await page.isHidden('#custom'), true);
+    assert.equal(await page.inputValue('#shape'), '');
     await page.selectOption('#shape', 'shrine');
     await page.click('[data-material="iron"]');
     await page.locator('#palette button').nth(3).click();
@@ -543,7 +571,7 @@ async function rigJourney(page, base, current) {
 }
 async function libraryJourney(page, base, current) {
   const screenshot = (name) => page.screenshot({ path: path.join(out, 'admin-library-' + name + '.png') });
-  const view = page.frameLocator('.model-overlay iframe');
+  const view = page.frameLocator('iframe.model-inline');
   const waitForModel = async () => {
     await view.locator('#triangles').filter({ hasText: 'triangles' }).waitFor();
     await view
@@ -557,8 +585,8 @@ async function libraryJourney(page, base, current) {
     await waitForModel();
   };
   const close = async () => {
-    await page.click('.model-overlay [data-dimension="2d"]');
-    await page.locator('.model-overlay').waitFor({ state: 'detached' });
+    await page.click('[data-dimension="2d"]');
+    await page.locator('iframe.model-inline').waitFor({ state: 'detached' });
   };
   const publish = async (restore = false) => {
     await view.locator(restore ? '#restore' : '#publish').click();
@@ -679,12 +707,47 @@ async function libraryJourney(page, base, current) {
   await screenshot('mobile');
   await view.locator('#shape').selectOption('orc');
   page.once('dialog', (d) => d.dismiss());
-  await page.click('.model-back');
-  assert.equal(await page.locator('.model-overlay').isVisible(), true);
+  await page.click('[data-dimension="2d"]');
+  assert.equal(await page.locator('iframe.model-inline').isVisible(), true);
   page.once('dialog', (d) => d.accept());
   await close();
   await screenshot('mobile-2d');
   await page.setViewportSize({ width: 1440, height: 940 });
+  await direct('multi', 8002);
+  await page.locator('#multi-preview .badge').filter({ hasText: 'Footprint only' }).waitFor();
+  await direct('multi', 203);
+  await page.locator('#multi-preview .badge').filter({ hasText: 'Hidden fixtures' }).waitFor();
+  await direct('multi', 26);
+  const canvas = page.locator('#multi-preview canvas.multi-world');
+  await canvas.waitFor();
+  assert.ok(Number(await canvas.getAttribute('data-count')) > 150);
+  assert.ok(Number(await canvas.getAttribute('height')) > 500, 'Full mast and 44px diamond');
+  await screenshot('galleon');
+  await open();
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  assert.ok(await page.locator('.side').isVisible());
+  assert.ok(await page.locator('#rows').isVisible());
+  assert.ok(await view.locator('#custom').isHidden());
+  assert.equal(await view.locator('#shape').inputValue(), '');
+  await page.locator('[data-id="27"]').click();
+  await view.locator('#reference').filter({ hasText: ' / 27' }).waitFor();
+  await waitForModel();
+  await close();
+  await direct('multi', 10);
+  await open();
+  assert.equal(await view.locator('#stock').getAttribute('aria-pressed'), 'true');
+  assert.equal(await view.locator('#shape').inputValue(), '');
+  assert.equal(await view.locator('#publish').isDisabled(), true);
+  assert.equal(await view.locator('#category').textContent(), 'Multi / ship');
+  assert.equal(await view.locator('#title').textContent(), 'Ship');
+  await screenshot('ship');
+  await view.locator('#shape').selectOption('tower');
+  await waitForModel();
+  assert.equal(await view.locator('#custom').textContent(), 'Draft');
+  await view.locator('#revert').click();
+  await waitForModel();
+  assert.equal(await view.locator('#shape').inputValue(), '');
+  await close();
   await direct('multi', 100);
   await open();
   assert.equal(await view.locator('#kind').inputValue(), 'multi');
@@ -692,32 +755,32 @@ async function libraryJourney(page, base, current) {
   await screenshot('house');
   await view.locator('canvas').focus();
   await page.keyboard.press('Escape');
-  await page.locator('.model-overlay').waitFor({ state: 'detached' });
+  await page.locator('iframe.model-inline').waitFor({ state: 'detached' });
   await direct('gump', 0x64);
-  await page.locator('.detail-head').waitFor();
+  await page.locator('#main > .detail-head').filter({ hasText: '100' }).waitFor();
   assert.equal(await page.locator('.model-toolbar').count(), 0);
   await page.goto(base + '/model-studio?kind=art&id=65536');
   await page.locator('#preview-error').filter({ hasText: 'Invalid' }).waitFor();
   assert.equal(await page.isDisabled('#publish'), true);
-  await page.goto(base + '/studio?domain=items');
+  await page.goto(base + '/studio?domain=items&file=config/items.json');
   const field = page
     .locator('.visual-field')
     .filter({ has: page.locator('[data-visual-picker="item"]') })
     .first();
   const original = await field.locator('input').inputValue();
-  await field.locator('.model-quick').click();
-  await view
-    .locator('#reference')
-    .filter({ hasText: ' / ' + original })
-    .waitFor();
-  assert.equal(Number(await view.locator('#id').inputValue()), Number(original));
-  await close();
+  async function checkNewTab(trigger, id) {
+    const [opened] = await Promise.all([page.context().waitForEvent('page'), trigger.click()]);
+    const preview = opened.frameLocator('iframe.model-inline');
+    await preview.locator('#reference').filter({ hasText: ' / ' + id }).waitFor();
+    assert.equal(Number(await preview.locator('#id').inputValue()), Number(id));
+    assert.equal(await opened.evaluate(() => window.opener), null);
+    await opened.close();
+  }
+  await checkNewTab(field.locator('.model-quick'), original);
   await page.locator('[data-visual-picker="item"]').first().click();
   await page.locator('[data-dimension="3d"]').click();
   await page.locator('[data-picker-search]').fill('lamp post');
-  await page.locator('[data-asset-id="2848"]').click();
-  await waitForModel();
-  await close();
+  await checkNewTab(page.locator('[data-asset-id="2848"]'), 2848);
   assert.equal(await page.inputValue('[data-picker-search]'), 'lamp post');
   assert.equal(await field.locator('input').inputValue(), original);
   await screenshot('picker');
@@ -729,7 +792,8 @@ async function libraryJourney(page, base, current) {
   await page.locator('#undo').click();
   assert.equal(await field.locator('input').inputValue(), original);
   await page.goto(base + '/#assets');
-  const shell = page.frameLocator('iframe[title="Assets"]');
+  await page.waitForURL(/\/assets-workbench/);
+  const shell = page;
   await shell.locator('[data-kind="animation"]').click();
   await shell.locator('#query').fill('0x0C');
   await shell.locator('#open-id').click();
@@ -738,10 +802,10 @@ async function libraryJourney(page, base, current) {
     .filter({ hasText: '0x000C' })
     .locator('[data-dimension="3d"]')
     .click();
-  const nested = shell.frameLocator('.model-overlay iframe');
+  const nested = shell.frameLocator('iframe.model-inline');
   await nested.locator('#triangles').filter({ hasText: 'triangles' }).waitFor();
   await screenshot('panel');
-  await shell.locator('.model-back').click();
+  await shell.locator('[data-dimension="2d"]').click();
   assert.equal(await shell.locator('#query').inputValue(), '0x0C');
   assert.deepEqual((await current()).entries, []);
   console.log('Library passed · item, body, multi, GLB, equipment, 2D restore, Content Studio and mobile');

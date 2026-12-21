@@ -22,7 +22,7 @@ const ASSET_KINDS = Object.freeze({
   static:     { label: 'Static Art / Items', file: 'tiledata.json', path: ['statics'], editable: true, preview: 'static', atlas: 'static-atlas.json' },
   gump:       { label: 'Gump graphics', file: 'gump-atlas.json', path: ['tiles'], editable: false, preview: 'gump', atlas: 'gump-atlas.json' },
   texture:    { label: 'Terrain textures', file: 'texmap-atlas.json', path: ['tiles'], editable: false, preview: 'texmap', atlas: 'texmap-atlas.json' },
-  animation:  { label: 'Mobile animations', file: 'mobiles-atlas.json', path: ['bodies'], editable: false, preview: 'animation' },
+  animation:  { label: 'Animation files', file: 'mobiles-atlas.json', path: ['bodies'], editable: false, preview: 'animation' },
   animdata:   { label: 'AnimData', file: 'animdata.json', path: ['entries'], editable: true },
   hue:        { label: 'Hues', file: 'hues.json', path: ['hues'], editable: true, preview: 'hue' },
   multi:      { label: 'Multis — houses, boats & add-ons', file: 'multi.json', path: ['multis'], editable: false, preview: 'multi' },
@@ -202,7 +202,7 @@ function catalog(assetsDir) {
     }),
     mobileAtlas: mobileAtlasShardStatus(assetsDir),
     editors: [
-      { id: 'content-studio', label: 'Content Studio', href: '/studio', purpose: 'scripted gumps, NPCs, quests and server content' },
+      { id: 'content-studio', label: 'Content Studio', href: '/studio', purpose: 'catalogues, gumps, quests and server content' },
       { id: 'script-studio', label: 'Script Studio', href: '/script-studio', purpose: 'commands, AI, item hooks, mobile events and region automation' },
       { id: 'iso-editor', label: 'Iso World Editor', href: '/editor', purpose: 'terrain and placed world statics' },
     ],
@@ -307,15 +307,9 @@ export function registerAssetRoutes(routes, {
     const manifestName = kind === 'texmap' ? 'texmap-atlas.json' : `${kind}-atlas.json`;
     const file = safeFile(root, manifestName);
     try {
-      await workerTask({ action: 'entry', file, collectionPath: ['tiles'], id });
+      await workerTask({ action: kind === 'static' ? 'static-art' : 'entry', file, collectionPath: ['tiles'], id });
       return true;
     } catch {
-      if (kind === 'static') {
-        try {
-          await workerTask({ action: 'entry', file, collectionPath: ['tiles'], id: id + 0x4000 });
-          return true;
-        } catch { /* fall through to native tile metadata */ }
-      }
       // A decoded tiledata row is also authoritative native ownership. This
       // matters while atlases are being regenerated (and in lightweight
       // editor fixtures): importing that ID is still an override, never a new
@@ -840,16 +834,10 @@ export function registerAssetRoutes(routes, {
         }
         const manifestName = kind === 'texmap' ? 'texmap-atlas.json' : `${kind}-atlas.json`;
         const manifestFile = safeFile(root, manifestName);
-        let tileRecord;
-        try {
-          tileRecord = await workerTask({ action: 'entry', file: manifestFile, collectionPath: ['tiles'], id });
-        } catch (error) {
-          if (kind !== 'static') throw error;
-          tileRecord = await workerTask({
-            action: 'entry', file: manifestFile, collectionPath: ['tiles'], id: id + 0x4000,
-          });
-        }
-        const tile = tileRecord.value;
+        const { value: tile } = await workerTask({
+          action: kind === 'static' ? 'static-art' : 'entry',
+          file: manifestFile, collectionPath: ['tiles'], id,
+        });
         const width = kind === 'land' ? 44 : tile.w;
         const height = kind === 'land' ? 44 : tile.h;
         const padding = { land: 2, static: 3, gump: 3, texmap: 2 }[kind];

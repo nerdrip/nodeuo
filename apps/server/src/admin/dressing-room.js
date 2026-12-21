@@ -56,7 +56,11 @@
     const text=[name,data.definitionId,data.part,slots[layer],data.artId,hex(data.artId)].join(' ').toLowerCase();
     const piece=appearance({...data,layer,hue:data.defaultHue??data.hue});
     const definition=source==='definition'?data.definitionId:undefined;
-    catalogue.push({name,text,source,piece,definition,index:catalogue.length});
+    // The form belongs to the definition. A raw art tile with the same
+    // graphic, or an NPC's appearance-only outfit, has no equip trigger.
+    const form=!npcTarget && definition && data.costumeBody
+      ? {costumeBody:data.costumeBody,costumeHue:data.costumeHue} : null;
+    catalogue.push({name,text,source,piece,definition,form,index:catalogue.length});
   }
   const sources={definition:'Definition',equipment:'Classic art',wardrobe:'Originals'};
   // Legacy hair and beard inventory tiles are green debug labels.
@@ -98,7 +102,10 @@
     if (!button) return;
     if (button.matches('.more')) {shown+=60;results(false);return;}
     if (button.hasAttribute('data-reset')) return selectSlot(0);
-    const {piece,index,name}=catalogue[button.dataset.index];
+    const {piece,index,name,form}=catalogue[button.dataset.index];
+    if (form && [...equipment.values()].some(p=>p.layer!==piece.layer && rowFor(p).form)) {
+      return toast('Remove the current transformation before choosing another.');
+    }
     equipment.set(piece.layer,{...piece,index});
     changed();
     if (window.matchMedia('(max-width:930px)').matches) toast(name+' equipped');
@@ -227,7 +234,7 @@
     for (const p of set.equipment) {
       if (!p || !valid(p.artId) || !valid(p.layer) || !slots[p.layer]) continue;
       const rows=catalogue.filter(r=>r.piece.layer===p.layer && r.piece.artId===p.artId);
-      const row=rows.find(r=>r.source===p.source && r.definition===p.definition) ?? rows[0];
+      const row=rows.find(r=>r.source===p.source && r.definition===p.definition) ?? rows.find(r=>!r.form);
       if (row) equipment.set(p.layer,{...appearance(p),index:row.index});
     }
     if (equipment.size!==set.equipment.length) toast('Some pieces are unavailable in the current catalogue.');
@@ -459,6 +466,7 @@
     const canvas=$(view), surface=canvas.parentElement;
     const gear=[...equipment.values()].map(item=>{
       const piece=appearance(item);
+      if (view==='map') Object.assign(piece,rowFor(item).form);
       for (const key of bindings) if(key.startsWith('originals')!==(mode==='originals')) delete piece[key];
       return piece;
     });
@@ -497,7 +505,9 @@
         if (signal.aborted) {image.close();return;}
         const frames=Number(response.headers.get('x-frame-count'))||1;
         const missing=(response.headers.get('x-missing-layers')||'').split(',').map(Number).filter(n=>equipment.has(n));
-        $(view+'Note').textContent=missing.length?'Missing equipped art · '+missing.map(n=>slots[n]).join(', '):'';
+        const form=gear.find(piece=>piece.costumeBody);
+        $(view+'Note').textContent=form?'World form '+hex(form.costumeBody)+' · remove the item to see the outfit':
+          missing.length?'Missing equipped art · '+missing.map(n=>slots[n]).join(', '):'';
         canvas.hidden=false;
         canvas.width=image.width/frames;canvas.height=image.height;
         if(view==='map') {

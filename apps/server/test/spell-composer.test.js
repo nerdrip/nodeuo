@@ -413,7 +413,7 @@ describe('visual spell graph composer', () => {
     expect(result.ok).toBe(true);
     expect(result.draft.graph.edges[0]).toMatchObject({ fromPort: 'flow', toPort: 'flow' });
     expect(schemaScribingRequirements(result.draft)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ definitionId: 'ruby', amount: 9999 }),
+      expect.objectContaining({ definitionId: 'ruby', artId: 0x0F13, amount: 9999 }),
       expect.objectContaining({ definitionId: 'reagent-spider-silk', amount: 9999 }),
     ]));
   });
@@ -540,6 +540,38 @@ describe('visual spell graph composer', () => {
     expect(created[0]).not.toHaveProperty('boundAccount');
     expect(blank.amount).toBe(1);
     expect(world.items.get(19)).toBe(letter);
+  });
+
+  it.each([
+    [{ itemId: 0x0F13 }, { itemId: 0x0EF3, name: 'Blank Scroll' }],
+    [{ definitionId: 'ruby', itemId: 0x1079 }, { definitionId: 'blank-scroll', itemId: 0x0E34 }],
+    [{ definitionId: 'Ruby', artId: 0x0F13 }, { definitionId: 'BlankScroll', artId: 0x0EF3 }],
+    [{ tagId: 'gem-ruby' }, { tagId: 'scroll-blank' }],
+  ])('scribes with %j and %j while preserving hides and written letters', (gem, paper) => {
+    const { service } = serviceFixture();
+    const raw = noviceDraft({ mana: 100 });
+    raw.graph.nodes[2].config.amount = 150;
+    const published = service.publishDraft({ ...adminState(), account: { username: 'Player One', accessLevel: 'Admin' } }, 1, raw).draft;
+    const { state, mobile, codex } = playerState();
+    mobile.skills[24] = 120;
+    mobile.spellcraft.xp = 2500;
+    const add = (serial, data) => {
+      const item = { serial, parent: 10, amount: 2, ...data };
+      state.ctx.world.items.set(serial, item);
+      return item;
+    };
+    const hides = add(21, { itemId: 0x1079 });
+    const letter = add(22, { itemId: 0x0EF3, name: 'Letter of introduction' });
+    const blank = add(23, paper);
+    state.ctx.game.mobile = { giveItem: vi.fn(() => ({ serial: 25 })) };
+    state.ctx.protocol = { containerContentUpdate: () => new Uint8Array([1]) };
+    const scribe = () => service.scribeDraft(state, 2, { id: published.id, sourceSerial: codex.serial });
+    expect(scribe()).toMatchObject({ ok: false, errors: ['Scribing requires 1 ruby.'] });
+    expect(blank.amount).toBe(2);
+    expect(state.ctx.game.mobile.giveItem).not.toHaveBeenCalled();
+    const ruby = add(24, gem);
+    expect(scribe()).toMatchObject({ ok: true, scribed: true });
+    expect([hides.amount, letter.amount, blank.amount, ruby.amount]).toEqual([2, 2, 1, 1]);
   });
 
   it('lets an administrator scribe immediately without progression or supplies', () => {

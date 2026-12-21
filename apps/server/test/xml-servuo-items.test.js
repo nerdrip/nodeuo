@@ -133,6 +133,16 @@ describe('ServUO items in XML population', () => {
     expect([...api.world.items.keys()]).toEqual(ids);
   });
 
+  it('places XML add-ons from visible components even when the controller has no inventory art', () => {
+    const api = setup();
+    api.itemTypes.resolve = name => ({ definitionId:name, itemId:0, artId:0 });
+    expect(applyXmlSpawners(api, { facets:[5], fileFilter:'vof1_nest' }).items).toBe(7);
+    const pieces = [...api.world.items.values()];
+    expect(pieces).toHaveLength(28);
+    expect(pieces.filter(item=>item.itemId===3518)).toHaveLength(7);
+    expect(pieces.every(item=>item.itemId>1)).toBe(true);
+  });
+
   it('repairs missing components and cleans up orphaned pieces on tick, restore and wipe', () => {
     const opts = { facets: [5], fileFilter: 'vof1_nest' };
     const first = setup();

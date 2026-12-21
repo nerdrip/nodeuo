@@ -90,6 +90,15 @@ afterEach(async () => {
 });
 
 describe('Item Studio over HTTP', () => {
+  it('keeps the original costume on edits and drops the transformation on duplicates',()=>{
+    const source={...imported,definitionId:'WolfCostume',servuoClass:'WolfCostume',costumeBody:225,costumeHue:-1};
+    expect(studioDefinition({artId:111},source,false,[])).toMatchObject({costumeBody:225,costumeHue:-1});
+    const copy=studioDefinition({definitionId:'new-wolf'},source,true,[]);
+    expect(copy).not.toHaveProperty('costumeBody');
+    expect(copy).not.toHaveProperty('costumeHue');
+    expect(()=>studioDefinition({costumeBody:400},source,false,[])).toThrow();
+  });
+
   it('normalizes the quest greatsword with a legacy weapon marker',()=>{
     const base=scriptItemRecord({definitionId:'ancient-greatsword',name:'Greatsword',artId:5119,layer:1,
       weapon:true,damageMin:18,damageMax:24,weaponSpeed:30});

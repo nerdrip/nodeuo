@@ -30,6 +30,7 @@
 // loop polls only items with that flag, so most items pay zero cost.
 
 import { runStudioEvent } from './item-studio.js';
+import { removeCostume } from './costumes.js';
 
 /** @typedef {Object} ItemScript
  *  @property {string} name
@@ -79,6 +80,9 @@ export function allItemScripts() { return [...REGISTRY.values()]; }
  * @param {...any} args        forwarded to the handler after `world`+`item`
  */
 export function dispatchItemEvent(world, item, eventName, ...args) {
+  // Release first. An authored onUnequip action may itself deal damage.
+  if (eventName === 'onUnequip') removeCostume(world, args[0], item?.serial);
+  if (eventName === 'onDestroy' && item?.layer) removeCostume(world, world.mobiles?.get(item.parent), item.serial);
   if (eventName === 'onUse') {
     const { handled, studio } = dispatchItemUse(world, item, ...args);
     return studio || handled;

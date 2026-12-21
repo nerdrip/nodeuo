@@ -5,10 +5,10 @@ a web client, a Node.js shard and an admin panel for building quests, placing
 NPCs and running events. You can also connect a compatible desktop client
 or press **F8** in the browser to try the optional 3D view.
 
-**New in [1.5.0](CHANGELOG.md)** · [World setup](docs/admin/world-setup.md) ·
-[Local overrides](docs/admin/content-layers.md) · [Item Studio](docs/admin/item-studio.md) ·
-[NPC Studio](docs/admin/npc-studio.md) · [Fitting room](docs/admin/dressing-room.md) ·
-[Upgrading an existing world](#upgrading-an-existing-world)
+**[New in 1.6.0](CHANGELOG.md)** · Browse [items and their variants](docs/admin/item-studio.md),
+compare [creature animations](docs/admin/npc-studio.md#compare-animations)
+and try transforming items in the [Fitting room](docs/admin/dressing-room.md).
+[Upgrading an existing world?](#upgrading-an-existing-world) Refresh the house and boat blueprints once.
 
 [Run locally](#run-locally) · [Screenshots](#screenshots) · [Game files](#artwork-and-extraction) · [Connect](#connections-and-compatibility) · [GM Land](#try-gm-land) · [Script API](docs/server-scripting.md) · [All guides](docs/README.md)
 
@@ -84,14 +84,16 @@ again to return to the isometric view. [Controls](#play-in-first-person) ·
   quests and compare performance captures. The [world editor](docs/admin/iso-world-editor.md)
   includes a terrain generator, map layers, prefabs and undo. Use
   [World setup](docs/admin/world-setup.md) to review and run content stages
-  for selected facets. [Content Studio](docs/admin/content-layers.md) keeps
-  imported ServUO catalogues intact. Compare or restore individual entries,
+  for selected facets. **Content** groups the editors in one menu.
+  In [Catalogues](docs/admin/content-layers.md), compare or restore individual entries,
   review a profile's local changes and manage new records separately.
   [Item Studio](docs/admin/item-studio.md)
   edits equipment and ordinary items with stat and skill bonuses, commands and
   triggered effects. [NPC Studio](docs/admin/npc-studio.md) manages townsfolk,
-  creatures, outfits and loot. Both studios separate shipped definitions,
-  reversible overrides and new records. Originals previews appear automatically
+  creatures, outfits and loot. **NPCs & mobs → Animations** lets you compare
+  Classic and installed Originals by body, action and facing. Both studios
+  separate shipped definitions, reversible overrides and new records.
+  Originals previews appear automatically
   when a character pack is available. The [Fitting room](docs/admin/dressing-room.md)
   shows the same outfit on a paperdoll and a moving character, with separate
   colours for each slot and local presets. Open it from **NPC Studio → Outfit**
@@ -155,11 +157,24 @@ panel manages the running shard.
 
 ### Upgrading an existing world
 
-Before updating to 1.5.0, back up the full save directory together with
+Before updating to 1.6.0, back up the full save directory together with
 `apps/scripts/src/data/local/` if present. Preserve any direct edits to the
 installed `data/config/` and `data/world/` files before updating the code.
-The panel now saves [local changes](docs/admin/content-layers.md) separately.
+The panel saves [local changes](docs/admin/content-layers.md) separately.
 Restoring a catalogue leaves previously placed objects and terrain in place.
+
+**Upgrading from 1.5.0 or earlier?** Refresh `multi.json` once to recover
+the last component of affected houses and ships. From the repository root,
+replace the path below with your Classic installation directory.
+
+```sh
+pnpm extract --src "/path/to/Ultima Online Classic" --only multi
+```
+
+A fresh full extraction already includes this fix. The [multi refresh](docs/architecture/multis-housing-boats.md#refreshing-an-extracted-catalogue)
+leaves saves and local overrides intact. If you use Originals, install the
+updated private pack for the revised hats, sleeves and shoes. Rebuild the
+client if you serve a production build.
 
 Restart the server and reload the client. On a populated shard the server
 restores registered XML groups, repairs missing NPC clothes and reconnects
@@ -365,7 +380,8 @@ frames when legacy `assets/nodeuo-originals-support/` metadata is absent.
 Compatible packs can supply [layered character sets](docs/architecture/originals-characters.md)
 for human, elf and gargoyle players and NPCs. Clothing follows movement
 and falls. If a pose is missing, the client uses the standard renderer for
-that pose. The character artwork and source sheets stay in the private pack.
+that pose. Players need the finished private pack. Source sheets stay with
+the pack author.
 
 The extractor reads MUL/UOP files and writes PNG, JSON and binary data.
 For selective updates, use `tools\bats\extract-assets.bat "multi,music"` or
@@ -486,7 +502,7 @@ the entire figure fall back to the compatible Classic layout.
 | [packages/nodeuo-protocol](packages/nodeuo-protocol) | Independently versioned NodeUO JSON schemas |
 | [packages/extractor](packages/extractor/README.md) | Offline conversion and atlas generation using Node.js and sharp |
 
-Application version `1.5.0` follows [package.json](package.json). The private
+Application version `1.6.0` follows [package.json](package.json). The private
 [JSON protocol package](packages/nodeuo-protocol/package.json) is at `2.1.0`.
 See the [changelog](CHANGELOG.md) for release history.
 
@@ -562,6 +578,7 @@ Browser audits need local game data and the browser specified by the audit.
 | [The Northern Lights over native TCP](docs/game-systems/northern-lights.md) | `node tools/audit/gm-land.mjs --aurora` |
 | [First arrival and movement](docs/architecture/arrival-streaming.md) | `pnpm --dir apps/client exec vitest run arrival-streaming` |
 | [Catalogue changes and restoration](docs/admin/content-layers.md) | `pnpm audit:content-layers`, `pnpm audit:gm-land-catalogues` |
+| [Item graphics, Classic equipment and transformations](docs/admin/item-studio.md#verify-a-servuo-refresh) | `pnpm audit:servuo-item-art`, `pnpm audit:classic-equipment` |
 | [Item Studio](docs/admin/item-studio.md) and [NPC outfits](docs/admin/npc-studio.md) | `pnpm audit:item-studio`, `pnpm audit:npc-wardrobe` |
 | [Local release checks and recovery](docs/operations/field-release.md) | `pnpm release:check` |
 | [XML spawns, NPC outfits and item sources](apps/scripts/src/data/README.md) | `pnpm audit:xml-live` with all six maps extracted |

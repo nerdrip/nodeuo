@@ -4,12 +4,14 @@ import { CLOTHING_PRESETS } from '../../../scripts/src/items/behaviors/clothing-
 import { checkOutfitPieces, checkOutfitVariants, pickStudioOutfit } from '../../../scripts/src/_studio-outfits.js';
 import { registerMobileTypes } from '../../../scripts/src/_mobile-types.js';
 import { WORN_LAYERS } from '../../../client/src/shared/layers.js';
+import { HUMANOID_BODIES } from '../../../client/src/shared/bodies.js';
 import { NpcRegistry } from '../world/npcs.js';
 import { MonsterRegistry } from '../world/monsters.js';
 import { definitionBook, readLibrary } from './definition-store.js';
 import { hasOriginals } from './originals-availability.js';
 import { itemBook } from './item-studio-routes.js';
 import { npcStudioPreview } from './item-studio-preview.js';
+import { animationBodies, animationOptions, animationClip } from './npc-studio-animation.js';
 
 const kinds = ['npcs','monsters'];
 const numeric = {
@@ -200,13 +202,27 @@ export function registerNpcStudio(routes,{store,clientAssetsDir,sharedCtx,script
   }
   routes.push({method:'PUT',path:'/api/npc-studio/definition',run:req=>save(req,false)});
   routes.push({method:'PUT',path:'/api/npc-studio/restore',run:req=>save(req,true)});
+  routes.push({method:'GET',path:'/api/npc-studio/animations',async run({query}) {
+    if (!query.has('body')) return {bodies:await animationBodies(publicDir)};
+    return animationOptions(publicDir,Number(query.get('body')),query.get('definition'));
+  }});
+  routes.push({method:'GET',path:'/api/npc-studio/clip',async run({query,res}) {
+    const image=await animationClip({publicDir,body:Number(query.get('body')),definition:query.get('definition'),
+      mode:query.get('mode'),group:Number(query.get('action')),direction:Number(query.get('direction')),hue:Number(query.get('hue'))});
+    if (!image) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200,{'content-type':'image/png','cache-control':'private, no-store','x-frame-count':image.frames});
+    res.end(image.png);
+  }});
   routes.push({method:'GET',path:'/api/npc-studio/preview',async run({query,res}) {
     let equipment;
     try { equipment=JSON.parse(query.get('equipment') ?? '[]'); }
     catch { return {error:'Invalid equipment.'}; }
     const mode=query.get('mode');
     if (!Array.isArray(equipment) || equipment.length>WORN_LAYERS.length || !['classic','originals'].includes(mode)) return {error:'Invalid preview.'};
-    const image=mode==='originals' && !hasOriginals(publicDir) ? null : await npcStudioPreview({publicDir,mode,body:Number(query.get('body')),skin:Number(query.get('skin')),equipment});
+    const body=Number(query.get('body'));
+    const image=mode==='originals' && HUMANOID_BODIES.has(body) && !hasOriginals(publicDir) ? null :
+      await npcStudioPreview({publicDir,mode,body,skin:Number(query.get('skin')),
+      definition:query.get('definition'),equipment});
     if (!image) { res.writeHead(404); res.end(); return; }
     res.writeHead(200,{'content-type':'image/png','cache-control':'private, no-store'});
     res.end(image.png);

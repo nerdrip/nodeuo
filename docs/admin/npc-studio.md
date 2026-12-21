@@ -1,6 +1,12 @@
 # NPC Studio
 
-Open **NPC Studio** from the admin panel or [open the local editor](http://127.0.0.1:2596/npc-studio). Sign in as an Admin. Select **NPCs** for townspeople and services or **Mobs** for creatures. Search by name, ID, role or body number.
+Open **Content → NPCs & mobs** from the admin panel or [open the local editor](http://127.0.0.1:2596/npc-studio). Sign in as an Admin. Select **NPCs** for townspeople and services or **Mobs** for creatures. Search by name, ID, role or body number.
+
+## Compare animations
+
+Select **Mobs** and pick a creature to see its animation in the editor. Select **Animations** for a read-only list of available bodies. Open [body 59](http://127.0.0.1:2596/npc-studio?body=59) to try the dragon. Change the action and facing, pause playback and drag the frame slider. A body can have several definitions, each with its own gameplay behaviour. Editing one requires selecting its definition.
+
+**Classic**, **Originals** and custom frames depend on the files installed for that body. Unavailable sources are omitted. Use [Assets → Animation files](../assets-workbench.md) to import or restore frame files. The file editor links back to the same body in the player.
 
 ## Edit, duplicate or restore
 
@@ -16,10 +22,10 @@ Open **NPC Studio** from the admin panel or [open the local editor](http://127.0
 
 ## Make a village banker
 
-1. Open [banker](http://127.0.0.1:2596/npc-studio?kind=npcs&id=banker) and choose **Duplicate**. Set the ID to `village-banker`. Enter a name, title, body, hue and notoriety. Retain the banker behaviour and service.
+1. Open [banker](http://127.0.0.1:2596/npc-studio?kind=npcs&id=banker) and choose **Duplicate**. You can also search by definition ID and press Enter to open the first result. If you have unsaved edits, confirm **Duplicate** to keep them in the copy and leave the original intact. Set the ID to `village-banker`. Enter a name, title, body, hue and notoriety. Retain the banker behaviour and service.
 2. In **Stats**, set the starting and maximum hit points. Ranges are rolled for each new spawn. **Skills** takes displayed game values such as 82.1.
 3. In **Outfit**, choose a preset or customise the pieces. Add an item by its definition to follow future item edits. Use a graphic and explicit slot for a fixed appearance. Two pieces cannot occupy the same slot. **Automatic** uses the role's outfit where available. **No outfit** explicitly disables clothing.
-4. Check the paperdoll. Humanoids have Classic and, when the local pack is available, Originals previews. Other bodies show a coloured animation frame. A missing preview indicates incomplete graphics, an unavailable frame or an unsupported combination.
+4. Check the paperdoll. Humanoids have Classic and, when the local pack is available, Originals previews. Other bodies use the animation player with the selected hue. A missing preview indicates incomplete graphics, an unavailable frame or an unsupported combination.
 5. Save and copy the command. In game, use `[spawnnpc village-banker` and try saying `bank` nearby. Published NPC changes apply to future spawns. Existing characters keep their own saved state.
 
 For a creature, start with [dragon](http://127.0.0.1:2596/npc-studio?kind=monsters&id=dragon). Review the AI, aggression range, attack interval in milliseconds, damage, resistances and taming settings. **Loot** supports named tables or item drops with an amount range and percentage chance. Test with `[spawnmob dragon` or the command for your new ID.
@@ -52,7 +58,7 @@ The local directories are created on demand and ignored by Git. Include them in 
 
 The two studios save with version checks and request a script reload. A failed activation rolls back the file and retries the previous content. Each local file keeps five adjacent backups. If no runtime is attached, reload scripts before testing. Content Studio, Director and the JSON editors read the merged arrays. Publishing through them also routes changes to local files. The import catalogues are read-only.
 
-**Content Studio → Profiles** checkpoints a whole configuration. Restoring **Factory defaults** also clears local additions from the active view. Switch back to the working profile to recover them. For one definition, use **Compare & restore** in its studio.
+**Content → Catalogues → Profiles** checkpoints a whole configuration. Restoring **Factory defaults** also clears local additions from the active view. Switch back to the working profile to recover them. For one definition, use **Compare & restore** in its studio.
 
 Profiles from older installations are compared with their historical factory snapshot. Changes become overrides and additions become custom definitions. Removed factory entries return. If the active files differ from the recovered profile, the server keeps the installed state in a separate profile. You can switch to the recovered profile or export it. Ambiguous duplicate IDs require manual review before activation.
 

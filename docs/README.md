@@ -30,6 +30,7 @@
 | Try a change in isolation | [First GM Land session](admin/gm-land.md) · [Playground](nodeuo-playground.md) · [Ember Vault](admin/green-acres-vault.md) · [Compare images](admin/gm-land-images.md) |
 | Populate a shard | [World setup](admin/world-setup.md) · [Installed content and local changes](admin/content-layers.md) · [Admin checks](admin/admin-audit.md) |
 | Design items and characters | [Item Studio](admin/item-studio.md) · [NPC Studio](admin/npc-studio.md) · [Fitting room](admin/dressing-room.md) |
+| Check imported artwork | [Equipment and forms](admin/item-studio.md#reading-the-classic-world-preview) · [Creature animations](admin/npc-studio.md#compare-animations) · [House and boat blueprints](architecture/multis-housing-boats.md#refreshing-an-extracted-catalogue) |
 | Inspect and recover | [World inspector and time machine](admin/inspector.md) · [Load, interoperability and save rehearsal](operations/shard-readiness.md) |
 | Build and rehearse | [Atelier](atelier.md) · [Isometric world editor](admin/iso-world-editor.md) · [Director](admin/director.md) · [Moderation and approvals](architecture/platform-operations.md) |
 | Manage assets | [Artwork and extraction](../README.md#artwork-and-extraction) · [Originals character sets](architecture/originals-characters.md) · [Assets workbench](assets-workbench.md) · [KTX2 conversion](../packages/extractor/ktx2-readme.md) |

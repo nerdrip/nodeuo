@@ -43,10 +43,8 @@ import { consumeScroll, describeScrollEffect } from '../systems/power-scrolls.js
 
 /** @type {Map<string, ItemTemplate>} */
 const registry = new Map();
-/** @type {Map<string, ItemTemplate>} */
+/** @type {Map<string, Set<ItemTemplate>>} */
 const aliases = new Map();
-/** @type {Map<string, Set<string>>} */
-const aliasesByName = new Map();
 const local = new Map();
 const localAliases = new Map();
 
@@ -97,11 +95,37 @@ function normalizeTemplate(tmpl) {
   };
 }
 
-function templateAliasesFor(normalized) {
-  return new Set([
-    normalized.servuoClass,
-    ...(Array.isArray(normalized.servuoClasses) ? normalized.servuoClasses : []),
-  ].filter(Boolean));
+// servuoClasses also records base classes, related items, interfaces and
+// nested types. Only a declared servuoClass identifies this template.
+// Legacy registrations without that field used the array for aliases.
+function indexAliases(index, row, remove = false) {
+  if (!row) return;
+  const names = Object.hasOwn(row, 'servuoClass') ? [row.servuoClass]
+    : Array.isArray(row.servuoClasses) ? row.servuoClasses : [];
+  for (const name of names) {
+    if (!name) continue;
+    const key = String(name).toLowerCase();
+    if (key === row.name) continue;
+    const owners = index.get(key);
+    if (remove) {
+      if (owners?.delete(row) && !owners.size) index.delete(key);
+    } else if (owners) owners.add(row);
+    else index.set(key, new Set([row]));
+  }
+}
+
+function lookupAlias(index, key) {
+  const owners = index.get(key);
+  if (!owners) return;
+  if (owners.size === 1) return owners.values().next().value;
+  // Prefer a primary class over legacy aliases, then its matching slug
+  // (dungeon-hitching-post and hitching-post share DungeonHitchingPost).
+  let selected, priority = -1;
+  for (const row of owners) {
+    const rank = (row.servuoClass ? 2 : 0) + Number(row.name.replace(/[-_]/g, '') === key);
+    if (rank >= priority) { selected = row; priority = rank; }
+  }
+  return selected;
 }
 
 function refreshTemplate(key) {
@@ -117,26 +141,14 @@ export function registerTemplate(tmpl) {
   unregisterTemplate(key);
   registry.set(key, normalized);
   refreshTemplate(key);
-  const templateAliases = templateAliasesFor(normalized);
-  for (const alias of templateAliases) {
-    aliases.set(String(alias), normalized);
-    aliases.set(String(alias).toLowerCase(), normalized);
-  }
-  aliasesByName.set(key, templateAliases);
+  indexAliases(aliases, normalized);
   return normalized;
 }
 
 /** Remove a template by name (used by script disposers). */
 export function unregisterTemplate(name) {
   const key = String(name ?? '').toLowerCase();
-  const templateAliases = aliasesByName.get(key);
-  if (templateAliases) {
-    for (const alias of templateAliases) {
-      aliases.delete(String(alias));
-      aliases.delete(String(alias).toLowerCase());
-    }
-    aliasesByName.delete(key);
-  }
+  indexAliases(aliases, registry.get(key), true);
   registry.delete(key);
   refreshTemplate(key);
 }
@@ -146,18 +158,16 @@ export function unregisterTemplate(name) {
 export function installLocal(rows) {
   const templates = rows.map(normalizeTemplate);
   for (const row of templates) {
+    indexAliases(localAliases, local.get(row.name), true);
     local.set(row.name, row);
-    for (const alias of templateAliasesFor(row)) localAliases.set(String(alias).toLowerCase(), row);
+    indexAliases(localAliases, row);
     refreshTemplate(row.name);
   }
   return () => {
     for (const row of templates) {
       if (local.get(row.name) !== row) continue;
       local.delete(row.name);
-      for (const alias of templateAliasesFor(row)) {
-        const key = String(alias).toLowerCase();
-        if (localAliases.get(key) === row) localAliases.delete(key);
-      }
+      indexAliases(localAliases, row, true);
       refreshTemplate(row.name);
     }
   };
@@ -168,8 +178,8 @@ export function defaultItemTemplates() {
 }
 
 export function getDefaultTemplate(name) {
-  const key = String(name ?? '');
-  return registry.get(key.toLowerCase()) ?? aliases.get(key) ?? aliases.get(key.toLowerCase());
+  const key = String(name ?? '').toLowerCase();
+  return registry.get(key) ?? lookupAlias(aliases, key);
 }
 
 /** Get a template by name or `undefined`. */
@@ -177,7 +187,7 @@ export function getTemplate(name) {
   const base = getDefaultTemplate(name);
   if (!local.size) return base;
   const key = String(name ?? '').toLowerCase();
-  const row = local.get(key) ?? (base ? local.get(base.name) : localAliases.get(key));
+  const row = local.get(key) ?? (base ? local.get(base.name) : lookupAlias(localAliases, key));
   if (!row) return base;
   const native = registry.get(row.name);
   if (!native?.onCreate && !native?.onUse) return row;
@@ -435,7 +445,6 @@ export function _resetTemplatesForTest() {
   clearAuthoredTypes();
   registry.clear();
   aliases.clear();
-  aliasesByName.clear();
   local.clear();
   localAliases.clear();
 }

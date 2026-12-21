@@ -78,7 +78,7 @@ reports. Do not perform full-world scans in AI ticks.
 
 ## Admin panel workflow
 
-1. Open **Content Studio** and select a domain such as Items, Mobiles, or Spells.
+1. Open **Content → Catalogues** and select **Spells**. For item or mobile script bindings, expand **Advanced sources**.
 2. Edit the record and, when linked, open its script with **Edit bound script**.
 3. Run validation and inspect the diff.
 4. Publishing creates a backup and hot-reloads scripts.

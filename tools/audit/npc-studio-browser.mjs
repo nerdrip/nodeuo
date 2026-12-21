@@ -95,6 +95,41 @@ try {
     await page.locator('#confirm').click();
     await page.waitForFunction(()=>document.querySelector('#status').textContent==='Restored');
   };
+  // Only an installed animation bank can enable a graphics source.
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const options=await (await context.request.get(base+'/api/npc-studio/animations?body=59')).json();
+  const preferred=options.originals?'originals':'classic';
+  const clipParameters=async()=>new URL(await page.locator('#illustration img').getAttribute('src'),base).searchParams;
+  await page.goto(base+'/npc-studio?body=0x003b&action=0&direction=7&mode='+preferred);
+  await loaded();
+  assert.equal(await page.locator('#bodyNumber').inputValue(),'59');
+  assert.equal(await page.locator('#save').isVisible(),false);
+  assert.equal((await clipParameters()).get('mode'),preferred);
+  assert.equal((await clipParameters()).get('direction'),'1');
+  assert.equal(await page.locator('.clip.mirror').count(),1);
+  assert.equal(await page.locator('#play').getAttribute('aria-label'),'Play');
+  await page.locator('#play').click();
+  await page.waitForFunction(()=>Number(document.querySelector('#phase').value)>1);
+  await page.locator('#play').click();
+  const transform=()=>page.locator('.clip img').evaluate(img=>img.style.transform);
+  const paused=await transform();
+  await page.waitForTimeout(260);
+  assert.equal(await transform(),paused);
+  await page.locator('#phase').fill('0');
+  assert.notEqual(await transform(),paused);
+  await page.locator('#action').selectOption('4'); await loaded();
+  assert.equal((await clipParameters()).get('action'),'4');
+  await shot('animation');
+  await page.locator('#search').fill('65535');
+  await page.locator('#search').press('Enter');
+  await page.locator('#illustration').getByText(/No animation is installed/).waitFor();
+  assert.equal(await page.locator('#motion').isVisible(),false);
+  await page.locator('#search').fill('dragon');
+  await page.locator('#results [data-body="59"]').click(); await loaded();
+  await page.locator('#form [data-definition="dragon"]').click();
+  await selected('dragon'); await loaded();
+  assert.equal(await page.locator('#save').isDisabled(),true);
+  await page.emulateMedia({reducedMotion:'no-preference'});
   await page.goto(base+'/npc-studio?kind=npcs&id=blacksmith');
   await selected('blacksmith'); await press('Outfit'); await loaded();
   assert.ok((await page.locator('#form').textContent()).includes('full-apron'));
@@ -134,7 +169,11 @@ try {
   assert.equal(edited.data.skills[2],821);
   assert.equal(edited.data.stats.str[1],130);
   await page.reload(); await selected('banker');
+  await field('name').fill('Ronan');
   await press('Duplicate');
+  await page.locator('#confirm').click();
+  await page.waitForFunction(()=>document.querySelector('[data-field="definitionId"]').value==='banker-copy');
+  assert.equal(await field('name').inputValue(),'Ronan copy');
   await field('definitionId').fill('qa-cashier');
   await field('name').fill('Ronan');
   await field('vendorKind').selectOption('banker');
@@ -164,11 +203,20 @@ try {
   await page.goto(base+'/npc-studio?kind=monsters&id=dragon');
   await selected('dragon'); await loaded(); await shot('mob');
   assert.equal(await page.locator('#people').inputValue(),'');
+  if(options.originals) {
+    assert.equal((await clipParameters()).get('mode'),'originals');
+    await press('Classic'); await loaded(); await shot('classic-mob');
+    assert.equal((await clipParameters()).get('mode'),'classic');
+    await press('Originals'); await loaded();
+  }
   const idle=await page.locator('#illustration img').getAttribute('src');
   await field('hue').fill('87'); await loaded();
   const tinted=await page.locator('#illustration img').getAttribute('src');
   assert.notDeepEqual(await (await context.request.get(base+idle)).body(),await (await context.request.get(base+tinted)).body());
   await field('aggroRange').fill('17');
+  await press('Animations');
+  await page.locator('#decision [value="cancel"]').click();
+  assert.equal(await field('aggroRange').inputValue(),'17');
   await press('Stats');
   await field('hp').fill('575');
   await field('resists.fire').fill('89');
@@ -229,12 +277,19 @@ try {
   await selected('qa-cashier'); await loaded();
   await shot('classic-only');
   assert.equal(await page.locator('#modes button').count(),0);
+  await press('Mobs'); await selected('dragon'); await loaded();
+  assert.equal((await clipParameters()).get('mode'),'classic');
+  assert.equal(await page.locator('#modes button').count(),0);
+  await page.setViewportSize({width:390,height:850});
+  await press('Animations'); await page.locator('#bodyNumber').waitFor(); await loaded();
+  await shot('animation-phone');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.doesNotMatch(await page.locator('main').textContent(),/originals/i);
   assert.doesNotMatch(requests.join('\n'),/originals/i);
   for(const name of files) assert.deepEqual(await readFile(join(root,'apps/scripts/src/data/config',name+'.json')),await readFile(join(cfg,name+'.json')));
   assert.equal(reloaded,9);
   assert.deepEqual(errors,[]);
-  console.log('Three overrides restored including scripted NPC, three custom definitions, Classic-only, loot, equipment, skills, stats, reauth, dirty edits and phone view passed.');
+  console.log('Three overrides restored including scripted NPC, three custom definitions, Classic-only, loot, equipment, skills, stats, reauth, dirty edits, animation sources, playback, mirroring, scrubbing, deep links, missing artwork and phone view passed.');
 } catch(e) {
   if(page) {
     await page.screenshot({path:join(out,'failure.png')});

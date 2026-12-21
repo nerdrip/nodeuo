@@ -1,3 +1,4 @@
+import { animationAction } from '@uo/protocol/animation';
 import { BODY_ELF_FEMALE, BODY_GARGOYLE_FEMALE, BODY_GARGOYLE_MALE, BODY_HUMAN_FEMALE,
   livingPaperdollBody, paperdollBodyGump } from '../shared/bodies.js';
 import { LAYER_BACKPACK } from '../shared/layers.js';
@@ -103,6 +104,65 @@ export function resolveEquipmentConversion(atlas, tiledata, graphicsVersion, bod
     }
   }
   return undefined;
+}
+
+// ClassicUO MobileView resolves on-foot Gargoyle equipment separately from
+// the wearer. A native UOP stand is often 37 even when the body uses 4.
+// Resolve per direction. Some books only have four of the five facings.
+export function classicEquipmentAction(bank, info, wearer, group, direction) {
+  const primary = animationAction(bank, group);
+  if ((wearer !== BODY_GARGOYLE_MALE && wearer !== BODY_GARGOYLE_FEMALE)
+      || info?.type !== 'EQUIPMENT' || !(info.flags & 0x10000)) return primary;
+  const has = action => {
+    const dirs = bank?.actions?.[action]?.dirs;
+    return direction == null ? !!dirs : !!dirs?.[direction]?.length;
+  };
+  if (group === 4 || group === 2) {
+    const preferred = animationAction(bank, group === 4 ? 37 : 24);
+    if (has(preferred) || (group === 4 && !bank?.actions?.[primary] && bank?.actions?.[preferred])) return preferred;
+  }
+  if ((group === 0 || group === 2 || group === 7) && !has(primary)) {
+    const alternate = animationAction(bank, group + 1);
+    if (has(alternate)) return alternate;
+  }
+  return primary;
+}
+
+// Sparse UOP strips retain their timing. Hold the preceding key or, for
+// leading blanks, the first authored pose. Never borrow another facing.
+export function equipmentFrameAt(rows, index) {
+  for (let i = index; i >= 0; i--) if (rows[i]) return rows[i];
+  return rows.find(Boolean);
+}
+
+// Pairs verified against TileData, mobtypes, Bodyconv, Equipconv and the
+// native archives. This is diagnostic only, never a filter on an entire
+// layer. An installed animation or a manual binding always gets first try.
+const unanimatedClassicArt = new Map([
+  [0x19bc, 433], [0x4211, 436], [0x4213, 437], [0x4212, 438], [0x4210, 439],
+  [0x1085, 493], [0x1f05, 493], [0x1089, 494], [0x1086, 495], [0x1087, 496],
+  [0x1f07, 496], [0x1088, 497], [0x108a, 498], [0x1f06, 508], [0x1f08, 510],
+  [0x1f09, 511], [0x1413, 531], [0x3bb5, 865], [0x2b6e, 962], [0x2b6f, 963],
+  [0x2b70, 964], [0x4d0a, 1072], [0x4d0b, 1073], [0x1096, 1234], [0x2f58, 1235],
+  [0x2f59, 1236], [0x2f5a, 1237], [0x2f5b, 1238], [0x9986, 1257], [0x9985, 1259],
+  [0x9e28, 1313], [0xa1c9, 1482], [0xa294, 1502], [0xa295, 1504], [0xa2ca, 1506],
+  [0xa429, 9972], [0xa349, 9978],
+]);
+
+export function classicWorldOmission(itemId, track, bank, info, wearer, group = 4, direction = 0) {
+  if (track === 0xffff) return 'suppressed';
+  if (!bank && unanimatedClassicArt.get(itemId) === track && track) return 'no-bank';
+  // No authored reverse-facing keys for some books, facial hair and
+  // armour. A different direction or a moving pose would draw through the body.
+  const action = classicEquipmentAction(bank, info, wearer, group, direction);
+  const dirs = bank?.actions?.[action]?.dirs;
+  if (dirs && !dirs[direction]?.length && Object.values(dirs).some(frames => frames?.length)) return 'facing';
+  if (wearer !== BODY_GARGOYLE_MALE && wearer !== BODY_GARGOYLE_FEMALE
+      && info?.type === 'EQUIPMENT' && (info.flags & 0x10000)
+      && !bank?.actions?.[animationAction(bank, 4)] && bank?.actions?.[animationAction(bank, 37)]) {
+    return 'gargoyle';
+  }
+  return null;
 }
 
 export function equipmentAnimationBody(assets, itemId, conversion, wearer) {

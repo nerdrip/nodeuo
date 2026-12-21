@@ -6,10 +6,10 @@
 // Ninjitsu and Spellweaving deliberately do not.
 
 import { ALL as SPELLS } from '../spells/index.js';
+import { mageryScrollArt } from '../_scrolls.js';
 
 const SKILL_INSCRIPTION = 24;
 const BLANK_SCROLL = 0x0E34;
-const MAGERY_SCROLL_BASE = 0x1F2D;
 const NECRO_SCROLL_BASE = 0x2260;
 const MYSTIC_SCROLL_BASE = 0x2D9E;
 
@@ -75,7 +75,7 @@ function recipe(spell, index, school) {
     return {
       id: 22_000 + spell.id, name: `${spell.name} Scroll`, category: `Circle ${circle}`,
       skillId: SKILL_INSCRIPTION, minSkill: MAGERY_MIN[circle - 1], maxSkill: MAGERY_MIN[circle - 1] + 500,
-      outputItemId: MAGERY_SCROLL_BASE + spell.id - 1, outputCount: 1,
+      outputItemId: mageryScrollArt(spell.id), outputCount: 1,
       inputs: ingredients(MAGERY_REGS[spell.id - 1]), manaCost: MAGERY_MANA[circle - 1],
       toolKind: 'inscribe', requiresSpell: spell.id, exceptionalChance: 0,
     };

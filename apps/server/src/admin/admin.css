@@ -213,6 +213,68 @@ nav button.active {
   background: linear-gradient(180deg, rgba(218,174,99,.12), rgba(218,174,99,.04)) !important;
 }
 
+/* One set of permitted destinations drives the desktop groups and the compact picker. */
+#tabs { overflow: visible; }
+#tabs [hidden], #admin-sections { display: none !important; }
+#tabs details { position: relative; }
+#tabs summary {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font: 600 12px/1 var(--admin-font);
+  color: var(--admin-muted);
+  cursor: pointer;
+  list-style: none;
+}
+#tabs summary::-webkit-details-marker { display: none; }
+#tabs summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+#tabs [open] summary::after { transform: translateY(2px) rotate(225deg); }
+#tabs summary:hover, #tabs [open] summary { background: var(--admin-surface-2); color: var(--admin-text); }
+#tabs details:has(.active) summary {
+  background: rgba(218,174,99,.09);
+  color: var(--admin-accent-strong);
+  border-color: var(--admin-border);
+}
+#tabs details > div {
+  position: absolute;
+  top: calc(100% + 5px);
+  width: 285px;
+  padding: 6px;
+  max-height: calc(100dvh - var(--admin-header-height, 58px) - 60px);
+  overflow: auto;
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border-strong);
+  border-radius: 10px;
+  box-shadow: var(--admin-shadow);
+}
+#tabs details:nth-last-of-type(-n+2) > div { right: 0; }
+#tabs details button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 19px 1fr;
+  text-align: left;
+  gap: 5px 10px;
+  padding: 10px !important;
+  color: var(--admin-text) !important;
+}
+#tabs details button svg { grid-row: span 2; color: var(--admin-accent); }
+#tabs details button::after { content: attr(data-hint); font: 400 12px/1.3 var(--admin-font); color: var(--admin-muted); }
+@media (max-width: 900px) {
+  #tabs > :not(select) { display: none !important; }
+  #tabs #admin-sections { display: block !important; width: 100%; }
+}
+
 main { padding: 18px clamp(12px, 2vw, 28px) !important; max-width: 1800px; margin-inline: auto; width: 100%; }
 .card {
   background: linear-gradient(180deg, rgba(23,29,36,.97), rgba(15,20,26,.97)) !important;

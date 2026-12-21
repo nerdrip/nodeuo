@@ -2,6 +2,8 @@ import { createItem, destroyItemBySerial } from '../../../_items.js';
 import { itemBySerial } from '../../../_entities.js';
 import { childrenOf } from '../../../_inventory.js';
 import { nearbyMobiles } from '../../../_spatial.js';
+import { mageryScrollArt } from '../../../_scrolls.js';
+import { beverageArtId } from '../../../_beverage-art.js';
 
 const CHECK_INTERVAL_MS = 15_000;
 const MIN_RESPAWN_MS = 5 * 60_000;
@@ -70,7 +72,7 @@ const REGULAR_SCROLL_TYPES = [
   'ManaVampireScroll', 'MassDispelScroll', 'MeteorSwarmScroll', 'PolymorphScroll',
   'EarthquakeScroll', 'EnergyVortexScroll', 'ResurrectionScroll', 'AirElementalScroll',
   'SummonDaemonScroll', 'EarthElementalScroll', 'FireElementalScroll', 'WaterElementalScroll',
-].map((name, i) => ({ type: name, itemId: 0x1F2D + i, spellId: i + 1 }));
+].map((name, i) => ({ type: name, itemId: mageryScrollArt(i + 1), spellId: i + 1 }));
 
 const POOLS = {
   WeaponTypes: WEAPON_TYPES,
@@ -416,9 +418,12 @@ function resolveSpec(api, entry) {
   const type = entry?.type;
   if (!type) return null;
   const fallback = FALLBACK_ITEMS[type];
-  const resolved = api.itemTypes?.resolve?.(type);
-  const itemId = entry.itemId
-    ?? (fallback?.force ? fallback.itemId : ((resolved?.itemId | 0) > 0 ? resolved.itemId : fallback?.itemId));
+  const resolved = api.itemTypes?.resolve?.(type, entry.beverage ? { content: entry.beverage } : undefined);
+  // A local Studio override wins. Embedders without a catalogue still need
+  // to distinguish e.g. a milk pitcher from the empty pitcher graphic.
+  const artId = resolved?.artId ?? resolved?.itemId;
+  const selected = artId > 0 ? artId : entry.beverage ? beverageArtId(type, entry.beverage) : undefined;
+  const itemId = entry.itemId ?? (fallback?.force ? fallback.itemId : selected ?? fallback?.itemId);
   if (!Number.isFinite(itemId) || itemId <= 0) return null;
   return {
     itemId: itemId | 0,

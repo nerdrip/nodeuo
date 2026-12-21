@@ -203,9 +203,13 @@
     return `${key} · ${name}${coords}`;
   }
   function definitionURL(file,id) {
-    const path = file === 'config/items.json' ? '/item-studio?' : '/npc-studio?kind=' +
-      (file === 'config/npcs.json' ? 'npcs' : 'monsters') + '&';
-    return path + 'id=' + encodeURIComponent(id);
+    const path = {
+      'config/items.json':'/item-studio?',
+      'config/item-types.json':'/item-studio?',
+      'config/npcs.json':'/npc-studio?kind=npcs&',
+      'config/monsters.json':'/npc-studio?kind=monsters&',
+    }[file];
+    return path && id ? path + 'id=' + encodeURIComponent(id) : '';
   }
 
   // This dialog only changes the draft. The editor owns publishing,
@@ -270,9 +274,10 @@
       }
       foot.replaceChildren(button('All changes',list));
       if (layers.origins) {
-        if (canOpenStudio) {
+        const url = canOpenStudio && definitionURL(file,row.definitionId);
+        if (url) {
           const link = element('a','Open definition ↗');
-          link.href = definitionURL(file,row.definitionId);
+          link.href = url;
           link.target = '_blank';
           link.rel = 'noopener';
           foot.append(link);

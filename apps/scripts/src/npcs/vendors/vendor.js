@@ -5,6 +5,8 @@
 // AI/buy/sell wiring is shared. Commands registered: [vendor (provisioner),
 // [blacksmith, [mage, [armorer, [innkeeper.
 
+import { beverageArtId } from '../../_beverage-art.js';
+import { GEM_ART } from '../../_gem-art.js';
 import { effectiveSkill } from '../../_rules.js';
 import { hasStudioProfile, vendorOutfit, vendorSlot } from '../../_studio-outfits.js';
 import { packItems } from '../../_inventory.js';
@@ -353,7 +355,7 @@ export const VENDOR_KINDS = {
       { itemId: 0x1766, name: 'bolt of cloth',     price: 18 },
       { itemId: 0x1766, hue: 0x21, name: 'red cloth', price: 22 },
       { itemId: 0x097D, name: 'loaf of bread',     price: 3 },
-      { itemId: 0x099F, name: 'jug of ale',        price: 8 },
+      { itemId: beverageArtId('Jug','Ale'), name: 'jug of ale',        price: 8 },
       { itemId: 0x0E21, definitionId: 'bandage', script: 'bandage', stackable: true, name: 'bandage',           price: 2 },
     ],
   },
@@ -417,11 +419,11 @@ export const VENDOR_KINDS = {
     body: 0x0191, hue: 0x0353,
     stock: [
       { itemId: 0x097D, name: 'loaf of bread',  price: 3 },
-      { itemId: 0x099F, name: 'jug of ale',     price: 8 },
-      { itemId: 0x09EA, name: 'bottle of wine', price: 12 },
+      { itemId: beverageArtId('Jug','Ale'), name: 'jug of ale',     price: 8 },
+      { itemId: beverageArtId('BottleOfWine'), name: 'bottle of wine', price: 12 },
       { itemId: 0x09B7, name: 'cooked bird',    price: 7 },
       { itemId: 0x09B5, name: 'wedge of cheese', price: 5 },
-      { itemId: 0x09EB, name: 'pitcher of milk', price: 4 },
+      { itemId: beverageArtId('Pitcher','Milk'), name: 'pitcher of milk', price: 4 },
       { itemId: 0x097E, name: 'loaf of bread',  price: 3 },
     ],
   },
@@ -557,13 +559,13 @@ export const VENDOR_KINDS = {
     name: 'Cassia the Jeweler',
     body: 0x0191, hue: 0x05F2,
     stock: [
-      { itemId: 0x1EA3, name: 'gold ring',           price: 95 },
-      { itemId: 0x1F09, name: 'sapphire',            price: 220 },
-      { itemId: 0x1F0F, name: 'ruby',                price: 240 },
-      { itemId: 0x1F13, name: 'emerald',             price: 220 },
-      { itemId: 0x1F1A, name: 'diamond',             price: 380 },
-      { itemId: 0x1086, name: 'gold ring',           price: 75 },
-      { itemId: 0x1F06, name: 'tourmaline',          price: 85 },
+      { itemId: 0x108A, definitionId: 'GoldRing', name: 'gold ring', stackable: false, price: 95 },
+      { itemId: GEM_ART.Sapphire, definitionId: 'sapphire', name: 'sapphire', stackable: true, price: 220 },
+      { itemId: GEM_ART.Ruby, definitionId: 'ruby', name: 'ruby', stackable: true, price: 240 },
+      { itemId: GEM_ART.Emerald, definitionId: 'emerald', name: 'emerald', stackable: true, price: 220 },
+      { itemId: GEM_ART.Diamond, definitionId: 'diamond', name: 'diamond', stackable: true, price: 380 },
+      { itemId: 0x1F09, definitionId: 'SilverRing', name: 'silver ring', stackable: false, price: 75 },
+      { itemId: GEM_ART.Tourmaline, definitionId: 'tourmaline', name: 'tourmaline', stackable: true, price: 85 },
     ],
   },
 

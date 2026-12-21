@@ -40,6 +40,28 @@ function setup(options = {}) {
 afterEach(() => vi.useRealTimers());
 
 describe('Arcane Schema Pedestal', () => {
+  it.each([
+    { itemId: 0x0F13 }, { definitionId: 'Ruby', artId: 0x0F13 },
+    { definitionId: 'ruby', itemId: 0x1079 }, { tagId: 'gem-ruby', itemId: 0x0F13 },
+  ])('charges from ruby stacks including old saved items %j', data => {
+    const { world, user, item, script } = setup();
+    const gem = createItem(world, { ...data, amount: 2 });
+    expect(script.onDrop(world, item, gem, user)).toBe(true);
+    expect(item.schemaCharge).toBe(300);
+    expect(world.items.has(gem.serial)).toBe(false);
+  });
+
+  it.each([
+    { itemId: 0x1079 }, { itemId: 0x1079, definitionId: 'hide' },
+    { itemId: 0x0F13, definitionId: 'quest-gem' }, { itemId: 0x0F13, script: 'quest-marker' },
+  ])('refuses hides and ruby lookalikes %j', data => {
+    const { world, user, item, script } = setup();
+    const other = createItem(world, data);
+    expect(script.onDrop(world, item, other, user)).toEqual({ handled: true, consumeHeld: false });
+    expect(item.schemaCharge).toBe(100);
+    expect(world.items.get(other.serial)).toBe(other);
+  });
+
   it('returns a rejected scroll to the backpack without replacing the current program', () => {
     const { world, user, item, script, profile, api } = setup();
     profile.level = 2;

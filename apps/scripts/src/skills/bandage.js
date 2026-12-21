@@ -9,6 +9,7 @@
 // double-use while the timer is ticking. A per-mobile "busy" flag blocks
 // starting a second bandage mid-apply.
 
+import { isBandageItem, isFirstAidBelt, bandageHealingBonus } from '../_bandages.js';
 import { effectiveSkill as skillOf, equippedStat } from '../_rules.js';
 import { childrenOf, equipped, packItems } from '../_inventory.js';
 import { mobileBySerial } from '../_entities.js';
@@ -16,10 +17,7 @@ import { destroyItemBySerial } from '../_items.js';
 
 const SKILL_HEALING = 18;
 const SKILL_ANATOMY = 2;
-const BANDAGE_ITEM_ID = 0x0E21;
 const BANDAGE_RANGE = 2; // ServUO Bandage.Range for AOS and later
-const ENHANCED_BANDAGE_HUE = 0x08A5;
-const ENHANCED_BANDAGE_BONUS = 10;
 
 // Audit #43 P2-7 — ServUO `Bandage.cs:718-746 GetDelay` scales by Dex:
 //   self:  min(8, ceil(11 - dex/20))   capped ≥4 (so 4..8 seconds)
@@ -42,40 +40,7 @@ export default function register(api) {
   }
 
   function isBandage(item) {
-    if (!item || (item.amount | 0) <= 0) return false;
-    const tpl = api.templates.get?.('bandage');
-    const classes = [item.servuoClass, ...(item.servuoClasses ?? [])].filter(Boolean);
-    return item.itemId === (tpl?.itemId ?? BANDAGE_ITEM_ID)
-      || item.itemId === BANDAGE_ITEM_ID
-      || item.tagId === 'bandage'
-      || item.tagId === 'enhanced-bandage'
-      || classes.includes('Bandage')
-      || classes.includes('EnhancedBandage');
-  }
-
-  function bandageHealingBonus(item) {
-    if (!item) return 0;
-    const explicit = Number(item.bandageHealingBonus ?? 0);
-    if (explicit > 0) return explicit;
-    const classes = [item.servuoClass, ...(item.servuoClasses ?? [])].filter(Boolean);
-    if (classes.includes('EnhancedBandage')) return ENHANCED_BANDAGE_BONUS;
-    if (item.tagId === 'enhanced-bandage') return ENHANCED_BANDAGE_BONUS;
-    if ((item.itemId | 0) === BANDAGE_ITEM_ID && (item.hue | 0) === ENHANCED_BANDAGE_HUE) {
-      return ENHANCED_BANDAGE_BONUS;
-    }
-    if (/enhanced bandage/i.test(item.name ?? '')) return ENHANCED_BANDAGE_BONUS;
-    return 0;
-  }
-
-  function isFirstAidBelt(item) {
-    if (!item) return false;
-    const classes = [item.servuoClass, ...(item.servuoClasses ?? [])].filter(Boolean);
-    return item.firstAidBelt === true
-      || item.script === 'first-aid-belt'
-      || item.tagId === 'first-aid-belt'
-      || item.tagId === 'khaldun-first-aid-belt'
-      || classes.includes('FirstAidBelt')
-      || classes.includes('KhaldunFirstAidBelt');
+    return (item?.amount | 0) > 0 && isBandageItem(item, api.templates.get?.('bandage')?.itemId);
   }
 
   function equippedBeltHealingBonus(caster) {

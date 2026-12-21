@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import { forge } from '../../../tools/content/originals-wardrobe-forge.mjs';
 import { canvas, clip, resize, sheet, stamp } from '../../../tools/content/originals-wardrobe-sheets.mjs';
+import { reframe } from '../../../tools/content/originals-wardrobe-stance.mjs';
 
 const source = new URL('../../../apps/client/public/custom/nodeuo-originals/.sources/characters/wardrobe-v2/source/',
   import.meta.url);
@@ -30,6 +31,35 @@ async function body(female) {
   stamp(dst, figure, Math.round(365 - figure.width / 2), 168);
   return dst;
 }
+
+test('portrait shoes follow each ankle and high boots cover the trouser cuffs', local, async () => {
+  for (const female of [false,true]) {
+    const figure = await body(female);
+    const render = async (layer,anim) => {
+      const plate = canvas(1040,948);
+      await forge(layer,anim).paint(plate,female,figure);
+      return reframe(plate,female,'legs');
+    };
+    const pants = await render(4,431);
+    const shoes = await render(3,480);
+    const alpha = ({data,width},x,y) => data[(y*width+x)*4+3];
+    for (const [x,y] of [[241,880],[405,870]]) {
+      assert.ok(alpha(shoes,x-24,y)>150 && alpha(shoes,x+24,y)>150,'toe crosses the foot');
+      assert.ok(alpha(shoes,x-36,y)<64 && alpha(shoes,x+36,y)<64,'overwide toe');
+    }
+    for (const [x,y] of [[262,840],[397,830]]) {
+      assert.ok(alpha(pants,x,y)>160 && alpha(shoes,x,y)<64,'hem sits in the shoe opening');
+    }
+    for (const anim of [476,477,762,941]) {
+      const boots=await render(3,anim);
+      let exposed=0;
+      for (let y=765;y<=850;y++) for (let x=200;x<=450;x++) {
+        if (alpha(pants,x,y)>170 && alpha(boots,x,y)<100) exposed++;
+      }
+      assert.ok(exposed<15,'trousers outside boots '+[anim,female,exposed]);
+    }
+  }
+});
 
 test('each map cut is distinct and fits both portrait silhouettes at the joints', local, async () => {
   const images = new Set();

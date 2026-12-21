@@ -16,8 +16,13 @@
   let library, templates, selected, draft, initial, copying, busy=false;
   let kind='npcs', tab='profile', scope='all', mode='classic', shown=60;
   let toastTimer, previewTimer, assetTimer, picker, assetPage, queryToken=0;
-  let catalogue=[], previewURL, variantIndex=0;
+  let catalogue=[], previewURL, variantIndex=0, motionPreference;
   const npc=()=>kind==='npcs';
+  const exploring=()=>kind==='animations';
+  const motion=window.createNpcMotion({request,baseUrl,onMode:value=>{
+    motionPreference=value;
+    if(library.originals) mode=value;
+  }});
   const origin=()=>copying || !selected ? 'custom' : selected.origin;
   const dirty=()=>!!draft && (copying || JSON.stringify(draft)!==initial);
   const different=(a,b)=>JSON.stringify(a)!==JSON.stringify(b);
@@ -94,12 +99,14 @@
   const name=d=>d.name || label(d.definitionId) || 'New '+kinds[kind];
   const includes=(terms,text)=>terms.every(term=>text.toLowerCase().includes(term));
   function filter(reset=true) {
-    const terms=$('search').value.toLowerCase().trim().split(/\s+/);
+    const query=$('search').value.toLowerCase().trim();
+    const terms=query.split(/\s+/).map(term=>/^0x[0-9a-f]{1,4}$/.test(term)?hex(Number(term)).toLowerCase():term);
+    if(exploring()) return filterBodies(terms,reset);
     const matches=catalogue.filter(({origin,data:d})=>(scope==='all' || scope===origin)
       && includes(terms,[d.name,d.definitionId,d.title,d.bodyId,hex(d.bodyId),d.vendorKind,d.ai,d.behavior,d.role,d.servuoClass].join(' ')));
     if(reset) { shown=60; $('results').scrollTop=0; }
-    const index=matches.indexOf(selected);
-    if(index>=shown && !copying) matches.unshift(...matches.splice(index,1));
+    const index=query ? matches.findIndex(r=>r.data.definitionId.toLowerCase()===query) : matches.indexOf(selected);
+    if(query?index>0:index>=shown && !copying) matches.unshift(...matches.splice(index,1));
     $('count').textContent=matches.length.toLocaleString('en-US')+' '+kinds[kind]+(matches.length===1?'':'s');
     $('results').innerHTML=matches.slice(0,shown).map(r=>'<button class="item" data-index="'+catalogue.indexOf(r)+'" aria-current="'+
       (r===selected && !copying)+'" title="'+esc(r.data.definitionId)+'">'+icon(r.data.bodyId)+'<span><b>'+esc(name(r.data))+
@@ -111,7 +118,94 @@
     shown=60; $('results').scrollTop=0;
     pressed(document.querySelector('.origin-filters'),'origin',scope);
   }
+  function showExplorer(value) {
+    main.classList.toggle('animations',value);
+    for (const section of document.querySelectorAll('header .actions,#new,.origin-filters,#tabs,#spawn,#facts,#summary')) section.hidden=value;
+    $('search').placeholder=value?'Name, type or body ID…':'Name, ID, role or body…';
+    $('search').ariaLabel=value?'Search animations':'Search definitions';
+    for(const section of document.querySelectorAll('.editor,.stage')) section.inert=false;
+    clearTimeout(previewTimer);
+    previewURL=undefined;
+    motion.reset();
+  }
+  function filterBodies(terms,reset) {
+    if(reset) { shown=60; $('results').scrollTop=0; }
+    const matches=catalogue.filter(row=>includes(terms,row.search));
+    const exact=matches.findIndex(row=>row.body===Number(terms[0]));
+    if(exact>0) matches.unshift(...matches.splice(exact,1));
+    const current=matches.indexOf(selected);
+    if(current>=shown && exact<0) matches.unshift(...matches.splice(current,1));
+    $('count').textContent=matches.length.toLocaleString('en-US')+(matches.length===1?' body':' bodies');
+    $('results').innerHTML=matches.slice(0,shown).map(row=>
+      '<button class="item" data-body="'+row.body+'" aria-current="'+(row===selected)+'">'+
+      '<span class="icon body-id">'+row.body+'</span><span><b>'+esc(row.title)+'</b><small>'+hex(row.body)+' · '+
+      esc([row.classic?'Classic':'',row.originals?'Originals':'',row.custom?'Custom':''].filter(Boolean).join(' / '))+
+      '</small></span></button>').join('')+
+      (!matches.length?note('No matching bodies. Enter a body number and press Enter to inspect an alias.'):matches.length>shown?'<button id="more">Show more</button>':'');
+  }
+  function openBody(body,params=new URLSearchParams()) {
+    const chosen=catalogue.find(row=>row.body===body);
+    selected=chosen;
+    const title=chosen?.title??'Body '+body;
+    const matches=library.records.filter(row=>row.data.bodyId===body);
+    $('title').innerHTML='<div><div class="eyebrow">Animation · '+hex(body)+'</div><div class="name">'+esc(title)+'</div></div>';
+    $('caption').innerHTML='<div class="name">'+esc(title)+'</div><small>'+body+' · '+hex(body)+'</small>';
+    const requestedHue=Number(params.get('hue'));
+    const hue=Number.isInteger(requestedHue) && requestedHue>=0 && requestedHue<=65535?requestedHue:0;
+    $('form').innerHTML=group('Preview',grid(
+      '<label>Body ID<input type="number" id="bodyNumber" min="1" max="65535" value="'+body+'"></label>',
+      '<label>Hue<input type="number" id="bodyHue" min="0" max="65535" value="'+hue+'"></label>')+
+      '<a href="/assets-workbench?kind=animation&amp;id='+body+'">Manage files &amp; 3D model ↗</a>')+
+      group('Used by '+matches.length+' definitions',matches.map(row=>
+        '<button class="item" data-definition="'+esc(row.data.definitionId)+'" data-type="'+row.kind+'"><span><b>'+
+        esc(name(row.data))+'</b><small>'+esc(kinds[row.kind]+' · '+row.data.definitionId)+'</small></span>→</button>').join('')||
+        note('No installed definition uses this body directly.'));
+    document.querySelector('.editor').scrollTop=0;
+    $('bodyNumber').onchange=e=>{ if(e.target.value && e.target.validity.valid) openBody(Number(e.target.value)); };
+    $('bodyHue').oninput=e=>{ if(e.target.validity.valid) display(Number(e.target.value)); };
+    function display(hue) {
+      motion.show({body,hue,exploring:true,hasPack:library.originals,preferred:params.get('mode')|| (chosen?.custom?'custom':motionPreference),
+        action:params.has('action')?Number(params.get('action')):undefined,direction:Number(params.get('direction'))});
+    }
+    history.replaceState(null,'','?body='+body);
+    display(hue);
+    filter(false);
+    const active=$('results').querySelector('[aria-current=true]');
+    if(active) {
+      const bounds=active.getBoundingClientRect(), container=$('results').getBoundingClientRect();
+      if(bounds.top<container.top || bounds.bottom>container.bottom) $('results').scrollTop+=bounds.top-container.top;
+    }
+  }
+  async function explore(body,params) {
+    const loading=busy;
+    if(!loading && !await abandon()) return;
+    busy=main.inert=document.querySelector('header').inert=true;
+    try {
+      const {bodies}=await request(baseUrl+'animations');
+      kind='animations';
+      showExplorer(true);
+      draft=selected=null;
+      copying=false;
+      $('status').textContent='Read-only preview';
+      $('status').dataset.dirty='false';
+      pressed($('kinds'),'kind',kind);
+      resetSearch();
+      const names=new Map();
+      for (const {data} of library.records) {
+        if(!names.has(data.bodyId)) names.set(data.bodyId,[]);
+        names.get(data.bodyId).push(name(data),data.definitionId);
+      }
+      catalogue=bodies.map(row=>{
+        const ids=names.get(row.body)??[];
+        const title=row.name||people[row.body]||ids[0]||label(row.type?.toLowerCase()||'Body')+' '+row.body;
+        return {...row,title,search:[title,row.type,row.body,hex(row.body),...ids].join(' ')};
+      });
+      openBody(body??catalogue.find(row=>row.body===59)?.body??catalogue[0]?.body??59,params);
+    } catch (error) { toast(error.message,true); }
+    finally { if(!loading) busy=main.inert=document.querySelector('header').inert=false; }
+  }
   function chooseKind(value,id,ambiguous=false) {
+    showExplorer(false);
     kind=value;
     catalogue=library.records.filter(r=>r.kind===kind);
     // Keep the installed configuration at the top even on a running shard
@@ -154,11 +248,19 @@
       library=await request(baseUrl+'catalog');
       templates=new Map(library.items.map(item=>[item.definitionId,item]));
       mode=library.originals?'originals':'classic';
+      motionPreference=undefined;
       previewURL=undefined;
       $('modes').innerHTML=library.originals?graphics:'';
       const params=new URLSearchParams(location.search);
       const id=params.get('id');
       const target=params.get('kind');
+      if(target==='animations' || (params.has('body') && id==null)) {
+        const body=Number(params.get('body'));
+        if(params.has('body') && !(Number.isInteger(body) && body>0 && body<=65535)) {
+          toast('Choose a body ID from 1 to 65535.',true);
+        }
+        return await explore(Number.isInteger(body) && body>0 && body<=65535?body:null,params);
+      }
       // A serial alone does not distinguish an NPC from a monster.
       // Follow an unambiguous cross-catalogue link from the live inspector.
       const matches=id!=null && !target ? library.records.filter(r=>String(r.data.definitionId).toLowerCase()===id.toLowerCase()) : [];
@@ -167,7 +269,7 @@
     finally {
       busy=false; main.inert=document.querySelector('header').inert=false;
       for(const section of document.querySelectorAll('#kinds,#new')) section.inert=!library;
-      for(const section of document.querySelectorAll('.editor,.stage')) section.inert=!draft;
+      for(const section of document.querySelectorAll('.editor,.stage')) section.inert=!draft && !exploring();
     }
   }
   function blank() {
@@ -176,12 +278,12 @@
       {definitionId:'',name:'',bodyId:59,hue:0,ai:'melee',notoriety:5,hp:100,str:80,dex:60,int:30,
         dmgMin:5,dmgMax:10,aggroRange:10,attackInterval:2000};
   }
-  function open(record,copy=false) {
+  function open(record,copy=false,source=record?.data) {
     for (const section of document.querySelectorAll('.editor,.stage')) section.inert=false;
     variantIndex=0;
     selected=record;
     copying=copy;
-    draft=record?structuredClone(record.data):blank();
+    draft=record?structuredClone(source):blank();
     if(copy) {
       if(npc() && !variants() && draft.bodyId<666 && record.automaticOutfit && record.origin!=='custom' && !Array.isArray(draft.outfit) &&
           draft.outfit===(record.defaultData??record.data).outfit && draft.outfit!=='none') {
@@ -557,29 +659,38 @@
       '<details '+(expanded?'open':'')+'><summary>Definition JSON</summary><pre>'+esc(JSON.stringify(draft,null,2))+'</pre></details>';
     preview();
   }
-  function preview() {
-    const body=draft.bodyId, human=humanoid(body), equipped=kit().map(p=>resolve(p));
-    $('modes').hidden=!(library.originals && human);
-    pressed($('modes'),'mode',mode);
-    const query=new URLSearchParams({body,skin:draft.hue??0,mode:human?mode:'classic',equipment:JSON.stringify(equipped)});
+  function paperdoll(body,equipped) {
+    const query=new URLSearchParams({body,skin:draft.hue??0,mode,equipment:JSON.stringify(equipped)});
     const url=baseUrl+'preview?'+query;
     if(url!==previewURL) {
+      motion.reset();
+      $('modes').innerHTML=library.originals?graphics:'';
+      $('modes').hidden=!library.originals;
+      pressed($('modes'),'mode',mode);
       previewURL=url;
       clearTimeout(previewTimer);
       $('illustration').innerHTML=note('Preparing preview…');
       previewTimer=setTimeout(()=>{
         const img=new Image();
-        img.className=!human?'sprite':'';
-        img.alt=human?label(mode)+' paperdoll':'Base body';
+        img.alt=label(mode)+' paperdoll';
         img.onload=()=>{ if(url===previewURL) $('illustration').replaceChildren(img); };
         img.onerror=()=>{
-          if(url===previewURL) $('illustration').innerHTML=note(human?'This outfit has no complete preview. Check the selected body, assets and slots.':'Base body artwork unavailable.');
+          if(url===previewURL) $('illustration').innerHTML=note('This outfit has no complete preview. Check the selected body, assets and slots.');
         };
         img.src=url;
       },140);
     }
+  }
+  function preview() {
+    const body=draft.bodyId, human=humanoid(body), equipped=human?kit().map(p=>resolve(p)):[];
+    if (human) paperdoll(body,equipped);
+    else {
+      clearTimeout(previewTimer);
+      previewURL=undefined;
+      motion.show({body,definition:draft.definitionId,hue:draft.hue??0,preferred:motionPreference,hasPack:library.originals});
+    }
     $('caption').innerHTML='<div class="name">'+esc(name(draft))+'</div><small>'+
-      esc([draft.title,people[body]??'Idle',hex(body)].filter(Boolean).join(' · '))+'</small>';
+      esc([draft.title,people[body],hex(body)].filter(Boolean).join(' · '))+'</small>';
     const stats=draft.stats??draft;
     const outfit=variant()?variant().name+' · '+odds(variant()):Array.isArray(draft.outfit)?'Custom':usesTradeOutfit()?'Trade outfit':draft.outfit && draft.bodyId>=666 && draft.outfit!=='none'?'Gargish':label(draft.outfit??'Automatic');
     $('facts').innerHTML='<div class="stats">'+['hp','str','dex','int'].map(k=>'<div><small>'+k+'</small>'+
@@ -748,6 +859,10 @@
   $('form').onclick=async e=>{
     const b=e.target.closest('button');
     if(!b) return;
+    if(exploring()) {
+      if(b.dataset.definition) chooseKind(b.dataset.type,b.dataset.definition);
+      return;
+    }
     const {action,pick,key,skill,remove,index}=b.dataset;
     if(action==='fitting') return openFitting();
     if(['resetOutfit','variants','drawVariant','duplicateVariant','newVariant','deleteVariant','clearVariants'].includes(action)) return changeVariants(action);
@@ -779,9 +894,15 @@
     catch { toast('Select the command text to copy it.',true); }
   };
   $('tabs').onclick=e=>{ if(e.target.dataset.tab) { tab=e.target.dataset.tab; render(); } };
-  $('modes').onclick=e=>{ if(e.target.dataset.mode && library.originals) { mode=e.target.dataset.mode; preview(); } };
+  $('modes').onclick=e=>{
+    const value=e.target.dataset.mode;
+    if(!value) return;
+    if(exploring() || !humanoid(draft?.bodyId)) motion.switchMode(value);
+    else if(library.originals) { mode=motionPreference=value; preview(); }
+  };
   $('kinds').onclick=async e=>{
     const value=e.target.dataset.kind;
+    if(value==='animations' && !exploring() && !busy) return explore(draft?.bodyId);
     if(value && value!==kind && await abandon()) chooseKind(value);
   };
   document.querySelector('.origin-filters').onclick=e=>{
@@ -793,12 +914,24 @@
   $('results').onclick=async e=>{
     if(e.target.id==='more') { shown+=60; return filter(false); }
     const button=e.target.closest('.item');
+    if(button && exploring()) return openBody(Number(button.dataset.body));
     if(button && await abandon()) open(catalogue[Number(button.dataset.index)]);
   };
   $('search').oninput=()=>filter();
+  $('search').onkeydown=e=>{
+    if(e.key!=='Enter' || e.isComposing) return;
+    if(!exploring()) return $('results').querySelector('[data-index]')?.click();
+    const body=Number(e.target.value);
+    if(Number.isInteger(body) && body>0 && body<=65535) openBody(body);
+    else $('results').querySelector('[data-body]')?.click();
+  };
   $('new').onclick=async()=>{ if(await abandon()) open(); };
   $('discard').onclick=async()=>{ if(await abandon()) open(selected); };
-  $('copy').onclick=async()=>{ if(await abandon()) open(selected,true); };
+  $('copy').onclick=async()=>{
+    if(busy || !selected || copying) return;
+    if(dirty() && !await confirm('Duplicate draft?', 'Keep the current edits in a new definition and leave the source unchanged.', 'Duplicate')) return;
+    open(selected,true,draft);
+  };
   $('save').onclick=()=>save();
   window.addEventListener('keydown',event=>{
     if((event.ctrlKey||event.metaKey) && event.key.toLowerCase()==='s'){

@@ -129,8 +129,12 @@ export function wardrobeItems(statics, itemTypes = {}) {
   // Some artifacts and lights have a wearable animation and an explicit
   // equipment definition, but their ground graphic lacks the wearable flag.
   const declared = new Set();
-  for (const { artId, clothing, equipLayer } of Object.values(itemTypes)) {
+  // Keep the cuts used by older custom outfits when importing a catalogue.
+  // These source objects are decorations or lights, not wearable definitions.
+  const legacyArt = new Set([0x4c49, 0x0a26, 0x13ca, 0x13d9, 0x13e7, 0x13bc, 0x13d8]);
+  for (const { artId, clothing, equipLayer, servuoClass } of Object.values(itemTypes)) {
     if (clothing && equipLayer && statics[artId]?.layer === equipLayer) declared.add(artId);
+    if (servuoClass && legacyArt.has(artId) && statics[artId]?.animId) declared.add(artId);
   }
   function add(layer, id, art) {
     if (!layers.has(layer)) layers.set(layer, new Map());

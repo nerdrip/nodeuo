@@ -46,6 +46,7 @@ try {
   const $=sel=>page.locator('.ws '+sel);
   const press=async name=>page.getByRole('button',{name,exact:true}).click();
   await page.goto(base);
+  await page.locator('#tabs details:has([data-tab="world"]) summary').click();
   await page.locator('[data-tab="world"]').click();
   await $('[data-review]').waitFor();
   assert.equal(await $('input[name="facet"]:checked').count(),6);
@@ -54,11 +55,34 @@ try {
   assert.match(await $('.ws-sources a').first().getAttribute('href'),/domain=world&file=world%2Fdecorations.json/);
   assert.match(await $('label:has(input[value="RegionalNPCs"]) .ws-count').textContent(),/^[0-9,]+$/);
   await shot('world');
+  // Simulate another administrator's command without applying any world changes.
+  await page.route('**/api/world/setup', async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),running:true}});
+  }, {times:1});
+  await $('[data-refresh]').click();
+  await $('[data-result] .ws-hint').waitFor();
+  assert(await $('[data-review]').isDisabled());
+  await $('[data-review]:enabled').waitFor();
+  assert.equal(commandsSent.length,0);
   await $('[data-facets="none"]').click();
   assert(await $('[data-review]').isDisabled());
   await $('input[name="facet"][value="4"]').check();
   await press('Travel');
   assert.equal(await $('input[name="stage"]:checked').count(),3);
+  await $('.ws-destructive summary').click();
+  const opened = page.waitForEvent('popup');
+  await $('.ws-destructive a').click();
+  const storage = await opened;
+  await storage.waitForSelector('#ops-panel-storage[data-updated]', {timeout: 11000});
+  assert.equal(new URL(storage.url()).hash,'#operations/storage');
+  await storage.reload();
+  await storage.waitForSelector('#ops-panel-storage[data-updated]', {timeout: 11000});
+  await storage.close();
+  assert.equal(await $('input[name="facet"]:checked').count(),1);
+  assert.equal(await $('input[name="stage"]:checked').count(),3);
+  assert.equal(commandsSent.length,0);
+  await $('.ws-destructive summary').click();
   await press('Save selection');
   const refreshed=page.waitForResponse(r=>r.url().endsWith('/api/world/setup'));
   await $('[data-refresh]').click();

@@ -969,10 +969,10 @@ class MobileSprite {
       }
     } else if (!this._sprite) {
       // Fallback shimmer: subtle dark drop-shadow ellipse at the
-      // mobile's feet. Marcin reported the previous magenta crosshair
-      // (intended as a debug aid) was visually jarring — every NPC /
-      // player flashed bright pink for ~100 ms while the body sprite
-      // resolved. The ellipse here reads as "something is loading
+      // mobile's feet. The old magenta crosshair was a debug aid.
+      // It made every NPC and player flash bright pink for roughly
+      // 100 ms while the renderer waited for the body sprite to
+      // resolve. The ellipse here reads as "something is loading
       // here" without screaming for attention; the verbose console
       // log below still fires so the actual symptom is debuggable.
       this._body.clear();

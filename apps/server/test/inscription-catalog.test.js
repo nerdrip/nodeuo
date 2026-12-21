@@ -27,7 +27,7 @@ describe('complete Inscription catalog', () => {
     expect(rows.filter((row) => row.category === 'Mysticism')).toHaveLength(16);
 
     expect(rows.find((row) => row.id === 22_001)).toMatchObject({
-      name: 'Clumsy Scroll', outputItemId: 0x1F2D, minSkill: -250,
+      name: 'Clumsy Scroll', outputItemId: 0x1F2E, minSkill: -250,
       manaCost: 4, requiresSpell: 1,
     });
     expect(rows.find((row) => row.id === 22_064)).toMatchObject({
@@ -62,7 +62,17 @@ describe('complete Inscription catalog', () => {
       catalog: { items: { registerItem: (item) => items.push(item) } },
     });
     expect(items).toHaveLength(98);
-    expect(items.find((item) => item.spellId === 1)).toMatchObject({ id: 0x1F2D });
+    const firstCircle = [0x1F2E, 0x1F2F, 0x1F30, 0x1F31, 0x1F32, 0x1F33, 0x1F2D, 0x1F34];
+    const recipes = inscriptionRecipes();
+    for (const [index, art] of firstCircle.entries()) {
+      const spellId = index + 1;
+      const scroll = items.find(item => item.spellId === spellId);
+      expect(scroll.id).toBe(art);
+      const slug = scroll.name.toLowerCase().replaceAll(' ', '-');
+      expect(scroll.definitionId).toBe(`${slug}@${(0x1F2D + index).toString(16)}`);
+      expect(recipes.find(recipe => recipe.requiresSpell === spellId))
+        .toMatchObject({ id: 22_000 + spellId, outputItemId: art });
+    }
     expect(items.find((item) => item.spellId === 64)).toMatchObject({ id: 0x1F6C });
     expect(items.find((item) => item.spellId === 101)).toMatchObject({ id: 0x2260 });
     expect(items.find((item) => item.spellId === 677)).toMatchObject({ id: 0x2D9E });

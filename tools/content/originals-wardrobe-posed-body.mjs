@@ -63,8 +63,8 @@ export async function raisedArms(female) {
       const u = interpolate(horizontal,x);
       // The wrist turns up behind the thumb, ahead of the elbow.
       const lift = right ? 0 : interpolate(female
-        ? [[400,0],[460,1],[475,8],[490,13],[508,16],[521,3],[532,0],[560,0]]
-        : [[400,0],[450,0],[466,22],[478,23],[500,20],[508,17],[521,3],[532,0],[560,0]],x);
+        ? [[400,0],[446,0],[462,4],[479,9],[493,12],[503,12],[512,9],[522,2],[532,0],[560,0]]
+        : [[400,0],[433,0],[448,4],[465,15],[476,18],[491,18],[503,16],[513,10],[522,3],[532,0],[560,0]],x);
       for (let y=shoulder[0][0]; y<shoulder.at(-1)[0]; y++) {
         const row = y+lift*Math.min(1,Math.max(0,(y-393)/45));
         const v = (1-t)*interpolate(shoulder,row)+t*interpolate(palm,row);

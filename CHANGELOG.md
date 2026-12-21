@@ -4,6 +4,70 @@ All notable NodeUO changes are documented here. Application releases use
 [Semantic Versioning](https://semver.org/). The independently negotiated
 `@uo/nodeuo-protocol` package keeps its own schema-package version.
 
+## [1.6.0] - 2026-12-21
+
+### Upgrading from an earlier release
+
+Back up the save directory and `apps/scripts/src/data/local/` together.
+Preserve any direct edits to the installed catalogues. No world wipe is required.
+
+**Refresh house and boat blueprints once.** Run this from the repository root
+with the path to your Classic installation. A fresh full extraction already
+includes the fix.
+
+```sh
+pnpm extract --src "/path/to/Ultima Online Classic" --only multi
+```
+
+If you use Originals, refresh the private character pack to get the new
+paperdoll fittings. This source release excludes game files and private
+artwork. Rebuild the production client if applicable, restart the shard
+and reload the browser. See the [upgrade guide](https://github.com/nerdrip/nodeuo/blob/v1.6.0/README.md#upgrading-an-existing-world).
+
+### Equipment and transformations
+
+- Gargoyle weapons and books now use their own Classic standing and movement
+  animations. Corrected the pose selection for 49 weapons and 11 books.
+  Missing rear views no longer make an idle character's equipment walk in place.
+- Equip any of 33 costumes to change form. Taking damage returns the costume
+  to your backpack. Barreraak’s ring and Xenrr’s fishing pole keep their forms
+  until removed. The NodeUO paperdoll keeps the original character visible.
+- Try transformations in [Item Studio](https://github.com/nerdrip/nodeuo/blob/v1.6.0/docs/admin/item-studio.md)
+  or the [Fitting room](https://github.com/nerdrip/nodeuo/blob/v1.6.0/docs/admin/dressing-room.md).
+  The Classic preview explains when an accessory has no separate world
+  layer, when a facing is empty and when to switch to a gargoyle.
+- Updated the optional Originals generator to fit hats, sleeves and shoes
+  to the character's pose.
+
+### Items, houses and boats
+
+- Refreshed the ServUO catalogue to 5,841 item definitions. Compared with
+  1.5.0, 569 existing definitions gained or changed a graphic, 620 stopped
+  using a fixed placeholder and 970 changed their default hue. These groups
+  overlap. Corrected 23 additional server templates.
+- Browse colours, contents, facings, add-on parts and blueprint variants
+  in Item Studio. Hidden triggers, internal objects and graphics chosen
+  during creation now have separate explanations.
+- Item commands, shops, crafting and healing use the definition to distinguish
+  items that share a graphic. Corrected scrolls, drinks, bandages and gems.
+- Fixed the missing final component in UOP blueprints and the record size
+  used for older MUL files. The preview also handles large sails.
+
+### Admin panel
+
+- Open **Content** for catalogues, items, NPCs and mobs, the fitting room,
+  assets and 3D models. Ctrl+K jumps to an editor. The catalogue still
+  supports [comparison and restoration](https://github.com/nerdrip/nodeuo/blob/v1.6.0/docs/admin/content-layers.md)
+  of local overrides.
+- Compare available Classic, Originals and custom animations in
+  [NPCs & mobs → Animations](https://github.com/nerdrip/nodeuo/blob/v1.6.0/docs/admin/npc-studio.md#compare-animations).
+  Select a body, action, direction and frame in one player.
+- Switching between [2D and 3D](https://github.com/nerdrip/nodeuo/blob/v1.6.0/docs/3d-studio.md)
+  keeps the asset list and search in place. Model previews identify the
+  source of a mapping and distinguish drafts from published overrides.
+- Added repeatable checks for [item graphics and wearable layers](https://github.com/nerdrip/nodeuo/blob/v1.6.0/docs/admin/item-studio.md#verify-a-servuo-refresh)
+  and expanded the release tests for equipment, NPC previews and transformations.
+
 ## [1.5.0] - 2026-12-20
 
 ### Upgrading a shard
@@ -356,6 +420,7 @@ First tagged end-to-end release.
 - The standard game-system performance audit processes over 300,000 actions per
   second on the release verification host.
 
+[1.6.0]: https://github.com/nerdrip/nodeuo/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/nerdrip/nodeuo/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/nerdrip/nodeuo/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/nerdrip/nodeuo/compare/v1.3.1...v1.3.2

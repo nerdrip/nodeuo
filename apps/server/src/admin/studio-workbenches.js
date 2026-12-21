@@ -59,9 +59,15 @@
     ['South-east', 0], ['South', 1], ['South-west', 2], ['West', 3], ['North-west', 4],
   ];
 
-  function mobileHero(value, statValue) {
+  function mobileHero(value, statValue, canOpenStudio) {
     const body = num(value.bodyId ?? value.body, 400);
     const name = esc(value.name ?? value.definitionId ?? 'Unnamed mobile');
+    if (canOpenStudio) return `<div class="definition-hero">
+      <div class="definition-visual"><img src="/api/studio/body-art/${body}" alt=""></div>
+      <div><span class="definition-kicker">Definition source</span><h3>${name}</h3>
+      <p>Body ${body} · hue ${num(value.hue)}</p>
+      <a class="link" href="/npc-studio?body=${body}" target="_blank" rel="noopener">Preview animations in NPC Studio ↗</a></div>
+    </div>`;
     return `<div class="definition-hero mobile-definition-hero" data-motion="${body}">
       <div class="definition-visual motion-stage">
         <span data-still-missing hidden>No body art</span>
@@ -214,14 +220,14 @@
     await load();
   }
 
-  function renderMobile(value) {
+  function renderMobile(value, canOpenStudio) {
     const statsRoot = value.stats && typeof value.stats === 'object' ? 'stats.' : '';
     const stat = (name) => getPath(value, `${statsRoot}${name}`);
     const rangeType = (v) => Array.isArray(v) ? 'range' : 'number';
     const resists = value.resists ?? value.resistances ?? {};
     const statValue = (name) => Array.isArray(stat(name)) ? stat(name).join('–') : stat(name) ?? 0;
     return `<div class="domain-workbench special-editor" data-special-editor="mobile">
-      ${mobileHero(value, statValue)}
+      ${mobileHero(value, statValue, canOpenStudio)}
       <div class="special-section"><h5>Identity and body</h5><div class="quick-grid">
         ${quickField('Definition ID', 'definitionId', value.definitionId ?? value.kind)}${quickField('Display name', 'name', value.name)}
         ${visualField('Body ID', 'bodyId', value.bodyId ?? value.body, 'body')}${visualField('Hue', 'hue', value.hue ?? 0, 'hue')}
@@ -626,8 +632,7 @@
     const x1 = num(value.x1), y1 = num(value.y1), x2 = num(value.x2, x1), y2 = num(value.y2, y1);
     const width = Math.abs(x2 - x1) + 1, height = Math.abs(y2 - y1) + 1;
     return `<div class="domain-workbench special-editor" data-special-editor="world-spawner">
-      <div class="definition-hero"><div class="definition-visual" style="font-size:56px">🗺️</div><div><span class="definition-kicker">World spawn definition</span><h3>${esc(value.name ?? 'Unnamed spawner')}</h3><code>map ${num(value.map)} · ${x1},${y1} → ${x2},${y2}</code><p>${width}×${height} tiles · limit <b>${num(value.maxCount)}</b> · ${value.isRunning === false ? '<span class="error">paused</span>' : '<span class="success">active</span>'}</p><p class="muted">Spawner placement, population and mobile selection live here. Terrain and placed decorations stay in the isometric World Editor.</p></div></div>
-      <div class="spawn-hero"><section class="special-section"><h5>Spawn area</h5><div class="spawn-map"><strong>${width} × ${height} tiles</strong><div class="spawn-coords"><span>${x1}, ${y1}</span><span>${x2}, ${y2}</span></div></div><div class="row" style="margin-top:8px"><a class="button" href="/editor">Open area in World Editor</a></div></section>
+      <div class="spawn-hero"><section class="special-section"><h5>Spawn area</h5><div class="spawn-map"><strong>${width} × ${height} tiles</strong><div class="spawn-coords"><span>${x1}, ${y1}</span><span>${x2}, ${y2}</span></div></div><div class="row" style="margin-top:8px"><a class="button" href="/editor?facet=${num(value.map)}&amp;x=${Math.round((x1+x2)/2)}&amp;y=${Math.round((y1+y2)/2)}" target="_blank" rel="noopener">Open area in World Editor ↗</a></div></section>
       <section class="special-section"><h5>Identity, bounds and schedule</h5><div class="quick-grid">
         ${quickField('Name', 'name', value.name)}${quickField('Facet', 'map', value.map ?? 0, 'select', [0, 1, 2, 3, 4, 5])}
         ${quickField('X1', 'x1', x1, 'number')}${quickField('Y1', 'y1', y1, 'number')}${quickField('X2', 'x2', x2, 'number')}${quickField('Y2', 'y2', y2, 'number')}
@@ -635,14 +640,13 @@
         ${quickField('Minimum delay ms', 'minDelayMs', value.minDelayMs ?? 60_000, 'number')}${quickField('Maximum delay ms', 'maxDelayMs', value.maxDelayMs ?? 180_000, 'number')}
         ${quickField('Player proximity', 'proximityRange', value.proximityRange ?? -1, 'number')}${quickField('Team', 'team', value.team ?? 0, 'number')}
       </div></section></div>
-      <section class="special-section"><div class="appearance-summary"><div><h5 style="margin:0">Spawned mobiles</h5><small>Choose definitions visually; body and hue remain presentation fields owned by each mobile definition.</small></div><button data-spawn-kind-add>＋ Choose mobile</button></div><div class="spawn-kinds">${kinds.map((entry, index) => `<article class="spawn-kind" data-spawn-kind="${index}" data-spawn-name="${esc(entry?.name ?? entry)}"><img src="/api/studio/body-art/400" alt=""><label>Definition<input data-spawn-name-input="${index}" value="${esc(entry?.name ?? entry)}"><small data-spawn-detail>Resolving definition…</small></label><label>Max<input type="number" min="1" max="10000" data-spawn-max="${index}" value="${num(entry?.max, 1)}"></label><button class="danger" data-spawn-kind-delete="${index}" title="Remove mobile">×</button></article>`).join('') || '<p class="muted">This spawner has no mobile definitions yet.</p>'}</div></section>
-      <section class="special-section"><h5>Advanced source</h5><p class="muted">The complete JSON record remains available below as an optional fallback. Normal authoring does not require editing it.</p></section>
+      <section class="special-section"><div class="appearance-summary"><div><h5 style="margin:0">Spawned mobiles</h5><small>Choose a definition here. Edit its body, hue and outfit in NPCs &amp; mobs.</small></div><button data-spawn-kind-add>＋ Choose mobile</button></div><div class="spawn-kinds">${kinds.map((entry, index) => `<article class="spawn-kind" data-spawn-kind="${index}" data-spawn-name="${esc(entry?.name ?? entry)}"><span class="spawn-portrait"><img hidden alt=""></span><label>Definition<input data-spawn-name-input="${index}" value="${esc(entry?.name ?? entry)}"><small data-spawn-detail>Resolving definition…</small></label><label>Max<input type="number" min="1" max="10000" data-spawn-max="${index}" value="${num(entry?.max, 1)}"></label><button class="danger" data-spawn-kind-delete="${index}" title="Remove mobile">×</button></article>`).join('') || '<p class="muted">This spawner has no mobile definitions yet.</p>'}</div></section>
     </div>`;
   }
 
-  function render(domain, value, sourceFile = '', recordKey = '') {
+  function render(domain, value, sourceFile = '', recordKey = '', canOpenStudio = false) {
     if (domain === 'gumps') return value?.scope === 'client' ? renderClientGump(value) : renderGump(value);
-    if (domain === 'mobiles') return renderMobile(value);
+    if (domain === 'mobiles') return renderMobile(value, canOpenStudio);
     if (domain === 'items') return renderItem(value);
     if (domain === 'housing') return renderHousing(value);
     if (domain === 'world' && (!sourceFile || sourceFile==='world/xmlspawners.json')) return renderWorld(value);
@@ -651,7 +655,7 @@
     if (domain === 'spells') return sourceFile === 'config/reagents.json' ? renderReagent(value, recordKey) : renderSpell(value);
     if (domain === 'game-systems') return renderGameSystem(value);
     if (domain === 'create') {
-      if (value?.bodyId != null || value?.body != null) return renderMobile(value);
+      if (value?.bodyId != null || value?.body != null) return renderMobile(value, canOpenStudio);
       if (value?.artId != null || value?.itemId != null) return renderItem(value);
     }
     return '';
@@ -663,17 +667,40 @@
     return local.catalogPromise;
   }
 
+  // Match known live definitions before falling back to an unloaded shard's files.
   async function loadMobileDefinitions(ctx) {
-    if (local.mobileDefinitions) return local.mobileDefinitions;
-    if (!local.mobileDefinitionsPromise) local.mobileDefinitionsPromise = Promise.all([
-      ctx.request('GET', '/api/data-tree/file?path=config%2Fmonsters.json'),
-      ctx.request('GET', '/api/data-tree/file?path=config%2Fnpcs.json'),
-    ]).then((rows) => {
-      local.mobileDefinitions = rows.flatMap((row) => Array.isArray(row?.data) ? row.data : [])
-        .filter((entry) => entry && (entry.definitionId || entry.kind));
+    if (local.mobileDefinitions && Date.now() < local.refreshAfter) return local.mobileDefinitions;
+    if (!local.mobileDefinitionsPromise) local.mobileDefinitionsPromise = (async () => {
+      const live = await ctx.request('GET', '/api/monster-kinds');
+      let entries = live?.kinds;
+      if (!entries?.length) {
+        const rows = await Promise.all(['monsters','npcs'].map(kind =>
+          ctx.request('GET', '/api/data-tree/file?path=config%2F' + kind + '.json')));
+        entries = rows.flatMap((row, i) => Array.isArray(row?.data)
+          ? row.data.map(entry => ({ ...entry, source: i ? 'npc' : 'monster' })) : []);
+      }
+      local.mobileDefinitions = entries.filter(entry => entry?.definitionId || entry?.kind);
+      local.refreshAfter = Date.now() + 15000;
       return local.mobileDefinitions;
-    }).finally(() => { local.mobileDefinitionsPromise = null; });
+    })().finally(() => { local.mobileDefinitionsPromise = null; });
     return local.mobileDefinitionsPromise;
+  }
+
+  function spawnerLookup(definitions) {
+    const exact = new Map(), compact = new Map();
+    for (const entry of definitions) {
+      const key = String(entry.definitionId ?? entry.kind).toLowerCase();
+      const alias = key.replaceAll('-', '');
+      exact.set(key, entry);
+      compact.set(alias, compact.has(alias) ? null : entry);
+    }
+    return raw => {
+      // XML directives follow the class token. Never write the lookup key back into the file.
+      const token = String(raw).split(/[,/]/, 1)[0].trim();
+      const canonical = token.replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+        .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2').toLowerCase();
+      return exact.get(canonical) ?? exact.get(token.toLowerCase()) ?? compact.get(token.toLowerCase());
+    };
   }
 
   async function showSpawnerMobilePicker(ctx) {
@@ -1175,15 +1202,27 @@
     const kinds = ctx.value.kinds ?? [];
     const definitions = await loadMobileDefinitions(ctx).catch(() => []);
     if (!host.isConnected) return;
-    const byId = new Map(definitions.map((entry) => [String(entry.definitionId ?? entry.kind).toLowerCase(), entry]));
+    const lookup = spawnerLookup(definitions);
     ctx.root.querySelectorAll('[data-spawn-kind]').forEach((row) => {
-      const definition = byId.get(String(row.dataset.spawnName).toLowerCase());
+      const definition = lookup(row.dataset.spawnName);
       const image = row.querySelector('img'), detail = row.querySelector('[data-spawn-detail]');
-      if (definition) {
-        const body = num(definition.bodyId ?? definition.body, 400);
+      if ((definition?.bodyId ?? definition?.body) != null) {
+        const body = num(definition.bodyId ?? definition.body);
+        image.hidden = false;
+        image.onerror = () => { image.hidden = true; };
         image.src = `/api/studio/body-art/${body}`;
         detail.textContent = `${definition.name ?? definition.definitionId} · body ${body} · hue ${num(definition.hue)}`;
-      } else detail.textContent = 'Legacy/imported name · no local definition match';
+        if (ctx.canEditCode) {
+          const jump = document.createElement('a');
+          jump.href = '/npc-studio?' + new URLSearchParams({
+            kind: definition.source === 'npc' ? 'npcs' : 'monsters', id: definition.definitionId ?? definition.kind,
+          });
+          jump.target = '_blank';
+          jump.rel = 'noopener';
+          jump.textContent = 'Edit definition ↗';
+          detail.append(' · ', jump);
+        }
+      } else detail.textContent = 'No matching mobile preview';
     });
     const addButton = ctx.root.querySelector('[data-spawn-kind-add]');
     if (addButton) {

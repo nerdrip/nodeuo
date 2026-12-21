@@ -81,9 +81,10 @@ import { findStandingZ, resolveStep, resolveStandingZ } from '../world/movement.
 import {
   canCarry, encumbrance, maxWeight, pileWeight, totalContainerWeight,
 } from '../world/weight.js';
-import { assignRace, isPaperdollBody } from '../systems/race.js';
+import { assignRace } from '../systems/race.js';
 import { dispatchItemEvent, dispatchItemUse, dispatchTileWalkEvents } from '../world/item-scripts.js';
 import { equippedStat, studioForItem } from '../world/item-studio.js';
+import { costumeDefinition, costumeConflict, wearCostume, removeCostume } from '../world/costumes.js';
 import {
   hitChance, swingOutcome, rollDamage, swingDelayMs, damageRiders, onHitProcs,
   baseSkill, effectiveSkill, effectiveWeaponSkill, primaryWeaponSkillId,
@@ -1009,7 +1010,7 @@ function handleGameLogin(state, pkt) {
   // ClassicUO desktop expects the 0xB9 features + 0xA9 char-list to be
   // Huffman-compressed (canonical post-relay behaviour); without this
   // ordering they shipped raw, CUO tried to Huffman-decode them, got
-  // garbage and hung on "Logging into Shard…" (Marcin's symptom).
+  // garbage and hung on "Logging into Shard…".
   state.stage = Stage.CharList;
   // Version is unavailable for pre-0xEF native clients until their 0xBD
   // response. Use the classic login layouts for those peers.
@@ -1765,6 +1766,12 @@ function finishEnterWorld(state, mob) {
   state.mobile = mob;
   state.ctx.world?.markMobileOnline?.(mob);
   syncMobileEquipmentIndex(world, mob);
+  // Saved players have their natural body. Restore only the visual form,
+  // without replaying onEquip actions or sending packets before login.
+  for (const piece of mob._equipment) {
+    const form = costumeDefinition(piece);
+    if (form && piece.layer === equipmentLayerFor(piece)) wearCostume(world, mob, piece, form, false);
+  }
 
   state.send(loginConfirm({
     serial: mob.serial,
@@ -2235,6 +2242,10 @@ function handleExtendedCommand(state, pkt) {
       state.sendSystemMessage?.('Race change is not currently available.');
       return;
     }
+    if (mob._costumeSerial) {
+      state.sendSystemMessage?.('Remove your costume before changing race.');
+      return;
+    }
     const BODIES = {
       1: { male: 400, female: 401 },
       2: { male: 605, female: 606 },
@@ -2428,7 +2439,8 @@ function equipmentLayerFor(item, legacyLayer = 0) {
   const templateLayer = Number(template?.equipLayer ?? 0) | 0;
   if (template?.studioDefinition) return templateLayer;
   const runtimeLayer = Number(item.equipLayer) | 0;
-  const layer = (runtimeLayer > 0 ? runtimeLayer : templateLayer) || (item.spellbook ? 1 : 0);
+  const layer = (runtimeLayer > 0 ? runtimeLayer : templateLayer)
+    || (item.spellbook ? 1 : costumeDefinition(item)?.equipLayer);
   return layer >= 1 && layer <= 29 ? layer : legacyLayer;
 }
 
@@ -4166,10 +4178,6 @@ function handleUseSerial(state, serial) {
         }
       }
     }
-    // Only ClassicUO `Mobile.IsHuman` bodies own paperdoll art. Opening a
-    // paperdoll for a daemon/dragon made the client render a default naked
-    // human and visually changed the creature on double-click.
-    if (!isPaperdollBody(mob.body)) return;
     // Re-seed the paperdoll from one authoritative equipment snapshot before
     // opening it. 0x88 carries only serial/title; relying solely on whatever
     // 0x78 happened to arrive earlier let a missed/partial equipment update
@@ -4200,9 +4208,9 @@ function handleUseSerial(state, serial) {
     // BUGFIX #137 (PHASE JF): the previous code sent BOTH 0xBF 0x1B
     // (NewSpellbookContent) AND 0x24 DisplayContainer, so the client
     // opened the parchment spellbook gump AND a container window for
-    // the same serial — Marcin's screenshot showed the bag gump
-    // surfacing instead of the spellbook because the container
-    // window stacked on top. ServUO `Spellbook.cs::OnDoubleClick`
+    // the same serial. The container window covered the spellbook,
+    // so opening a spellbook appeared to open an ordinary bag.
+    // ServUO `Spellbook.cs::OnDoubleClick`
     // sends ONLY the spellbook content packet; the client opens the
     // gump from that. Do the same.
     spellbooks.sendContent(state, item.serial);
@@ -4813,6 +4821,19 @@ export const gumps = {
   },
 };
 
+function putEquipmentInPack(world, state, pack, held) {
+  if (!held || !pack) return false;
+  setItemParent(world, held, pack.serial);
+  held.layer = 0;
+  held.gridX = Number.isFinite(held.gridX) ? held.gridX : 24 + ((held.serial >>> 0) % 96);
+  held.gridY = Number.isFinite(held.gridY) ? held.gridY : 32 + (((held.serial >>> 8) >>> 0) % 80);
+  held.gridLocation = held.gridLocation ?? 0;
+  if (state && !trySendNodeUOContainer(state, { container: pack.serial, upserted: [held] })) {
+    state.send(containerContentUpdate(held, pack.serial));
+  }
+  return true;
+}
+
 function handleWearItem(state, pkt) {
   if (state.stage !== Stage.InWorld || !state.mobile) return;
   let parsed;
@@ -4833,18 +4854,7 @@ function handleWearItem(state, pkt) {
     ensureBackpack(world, state.mobile);
     pack = backpackOf(world, state.mobile);
   }
-  const moveToPackAndPush = (held) => {
-    if (!held || !pack) return false;
-    setItemParent(world, held, pack.serial);
-    held.layer = 0;
-    held.gridX = Number.isFinite(held.gridX) ? held.gridX : 24 + ((held.serial >>> 0) % 96);
-    held.gridY = Number.isFinite(held.gridY) ? held.gridY : 32 + (((held.serial >>> 8) >>> 0) % 80);
-    held.gridLocation = held.gridLocation ?? 0;
-    if (!trySendNodeUOContainer(state, { container: pack.serial, upserted: [held] })) {
-      state.send(containerContentUpdate(held, pack.serial));
-    }
-    return true;
-  };
+  const moveToPackAndPush = held => putEquipmentInPack(world, state, pack, held);
   const rejectEquip = (message = '') => {
     state.send(bounce(5));
     if (message) state.sendSystemMessage?.(message);
@@ -4927,6 +4937,13 @@ function handleWearItem(state, pkt) {
       popQueue.push(it);
     }
   }
+  const form = costumeDefinition(item);
+  if (form) {
+    // Reject before displacing anything, except that a direct swap can
+    // release the current costume's rollback slot in the same operation.
+    const conflict = costumeConflict(mob, popQueue.some(it => it.serial === mob._costumeSerial));
+    if (conflict) return rejectEquip(conflict);
+  }
   for (const popped of popQueue) {
     if (!pack) { rejectEquip('You need a backpack before changing equipment.'); return; }
     dispatchItemEvent(world, popped, 'onUnequip', mob);
@@ -4937,7 +4954,7 @@ function handleWearItem(state, pkt) {
       return;
     }
     removeEquippedIndexItem(mob, popped);
-    const off = removeEntity({ serial: popped.serial });
+    const off = removeEntity(popped.serial);
     for (const c of nearbyClients(world, mob)) c.client.send(off);
     // removeEntity may also reach the owner, so publish the new container
     // placement after it to make the final client state deterministic.
@@ -4954,6 +4971,7 @@ function handleWearItem(state, pkt) {
   // change — the script can't gate paperdoll display.
   dispatchItemEvent(world, item, 'onEquip', mob);
   if (mob.ghost || mob.hp <= 0) return;
+  if (form) wearCostume(world, mob, item, form);
   syncMobileEquipmentIndex(world, mob);
   refreshEquipmentBonuses(state, [...popQueue, item]);
   nudgeItemProperties(state, item);
@@ -6004,6 +6022,26 @@ function broadcastMobileRefresh(world, mob) {
   mob.client?.send?.(pkt);
 }
 
+// ServUO BaseCostume.OnDamaged returns the mask to the backpack even
+// when the wearer's cursor is already holding a different item.
+function dropDamagedCostume(world, mob) {
+  const item = world.items.get(mob._costumeSerial);
+  if (!item || item.parent !== mob.serial || !item.layer) {
+    removeCostume(world, mob, mob._costumeSerial);
+    return;
+  }
+  // The transforming ring and fishing pole are not BaseCostume masks.
+  if (costumeDefinition(item)?.base !== 'BaseCostume') return;
+  dispatchItemEvent(world, item, 'onUnequip', mob);
+  if (mob.ghost || mob.hp <= 0 || item.parent !== mob.serial) return;
+  removeEquippedIndexItem(mob, item);
+  const off = removeEntity(item.serial);
+  for (const c of nearbyClients(world, mob, mob)) c.client.send(off);
+  mob.client?.send(off);
+  putEquipmentInPack(world, mob.client, backpackOf(world, mob) ?? ensureBackpack(world, mob), item);
+  if (mob.client?.mobile === mob) refreshEquipmentBonuses(mob.client, [item]);
+}
+
 function forceDamageDismount(world, mob) {
   const petSerial = mob?.mountedFrom >>> 0;
   if (!petSerial) return false;
@@ -6280,6 +6318,10 @@ export const combat = {
       Number(mob._bodyGuardUntil) || 0,
     ) > Date.now()) {
       amount = Math.max(1, Math.floor(amount * 0.7));
+    }
+    if (mob._costumeSerial) {
+      dropDamagedCostume(world, mob);
+      if (mob.ghost || mob.hp <= 0) return 0;
     }
     // Record the actual HP damage after shields and reductions. Crediting
     // the pre-shield amount inflated loot rights and death recaps for hits

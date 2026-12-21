@@ -2,7 +2,7 @@
 // Each food entry restores hunger; drink entries hydrate but currently
 // share the food code path (no separate thirst meter).
 
-
+import { beverageArtId } from '../../_beverage-art.js';
 
 // --- script loader pattern: queue at module-load, flush in default register() ---
 const __PENDING__ = [];
@@ -116,21 +116,26 @@ food(0x15F9, "Beggar's Stew",        16, { tagId: 'beg-stew', begReward: true, s
 food(0x0C77, "Beggar's Turnip",       4, { tagId: 'beg-turnip', begReward: true });
 
 // ---- Drinks (alcohol = small confused effect not modeled) ----------
-drink(0x09C7, 'Beer',         8);
-drink(0x099B, 'Pitcher of Ale',   12);
-drink(0x099D, 'Pitcher of Wine',  12);
-drink(0x099A, 'Pitcher of Liquor',12);
-drink(0x099F, 'Pitcher of Cider', 12);
-drink(0x09C8, 'Bottle of Wine',   8);
-drink(0x09C9, 'Bottle of Liquor', 8);
-drink(0x099B, 'Glass of Beer',    4);
-drink(0x099D, 'Glass of Wine',    4);
-drink(0x099F, 'Glass of Milk',    4);
-drink(0x099F, 'Murky Milk',       2, { tagId: 'murky-milk', hue: 0x3E5, servuoClass: 'MurkyMilk' });
-drink(0x09C7, 'Glass of Water',   2);
-drink(0x09F5, 'Mug of Ale',       6);
-drink(0x09F8, 'Cup of Tea',       4);
-drink(0x09F9, 'Cup of Coffee',    4);
+// Preserve the IDs originally derived from the old graphics. Saved
+// stacks and local edits use those IDs even when the sprite changes.
+function vessel(definitionId, name, hunger, type, content) {
+  drink(beverageArtId(type, content), name, hunger, {definitionId});
+}
+vessel('beer@9c7', 'Beer', 8, 'BeverageBottle', 'Ale');
+vessel('pitcher-of-ale@99b', 'Pitcher of Ale', 12, 'Pitcher', 'Ale');
+vessel('pitcher-of-wine@99d', 'Pitcher of Wine', 12, 'Pitcher', 'Wine');
+vessel('pitcher-of-liquor@99a', 'Pitcher of Liquor', 12, 'Pitcher', 'Liquor');
+vessel('pitcher-of-cider@99f', 'Pitcher of Cider', 12, 'Pitcher', 'Cider');
+vessel('bottle-of-wine@9c8', 'Bottle of Wine', 8, 'BottleOfWine');
+vessel('bottle-of-liquor@9c9', 'Bottle of Liquor', 8, 'BottleOfLiquor');
+vessel('glass-of-beer@99b', 'Glass of Beer', 4, 'GlassMug', 'Ale');
+vessel('glass-of-wine@99d', 'Glass of Wine', 4, 'GlassMug', 'Wine');
+vessel('glass-of-milk@99f', 'Glass of Milk', 4, 'GlassMug', 'Milk');
+drink(beverageArtId('MurkyMilk'), 'Murky Milk', 2, { tagId: 'murky-milk', hue: 0x3E5, servuoClass: 'MurkyMilk' });
+vessel('glass-of-water@9c7', 'Glass of Water', 2, 'GlassMug', 'Water');
+vessel('mug-of-ale@9f5', 'Mug of Ale', 6, 'PewterMug', 'Ale');
+vessel('cup-of-tea@9f8', 'Cup of Tea', 4, 'BasketOfGreenTeaMug');
+vessel('cup-of-coffee@9f9', 'Cup of Coffee', 4, 'CoffeeMug');
 drink(0x0995, 'Ceramic Mug',      0, { tagId: 'ceramic-mug', servuoClass: 'CeramicMug', quantity: 0, maxQuantity: 5 });
 drink(0x0995, 'Mug of Hot Cocoa', 4, { tagId: 'hot-cocoa-mug', servuoClass: 'HotCocoaMug', content: 'hot-cocoa', quantity: 5, maxQuantity: 5 });
 drink(0x0995, 'Mug of Coffee',    4, { tagId: 'coffee-mug', servuoClass: 'CoffeeMug', content: 'coffee', quantity: 5, maxQuantity: 5 });

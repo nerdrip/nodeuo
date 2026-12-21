@@ -4,13 +4,27 @@
 //   { id, x, y, z, visible }
 // Mirrors ClassicUO.Assets/MultiLoader.cs (both UOP and MUL paths).
 
-import { writeFileSync } from 'node:fs';
-import { open } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { openUopIndexed, readEntryContent } from './uop.js';
 
 const MULTI_COUNT = 0x4000;
+const UOP_BLOCK_SIZE = 14; // Packed MultiBlockNew, before the optional uint32 array.
+
+// MUL uses a different layout. ClassicUO reads a 12-byte MultiBlock, plus
+// four bytes from 7.0.9.0 onwards. A size such as 48 fits both, so infer
+// the stride once from the entire index instead of guessing for each plan.
+function mulBlockSize(index, fileLength) {
+  for (let p = 0; p + 12 <= index.length; p += 12) {
+    const pos = index.readUInt32LE(p);
+    const size = index.readInt32LE(p + 4);
+    if (pos === 0xFFFFFFFF || size <= 0 || pos + size > fileLength) continue;
+    if (size % 16 === 0 && size % 12 !== 0) return 16;
+    if (size % 12 === 0 && size % 16 !== 0) return 12;
+  }
+  return 16;
+}
 
 export async function extractMulti(srcDir, outDir) {
   /** @type {Record<number, {id:number,x:number,y:number,z:number,visible:boolean}[]>} */
@@ -34,17 +48,19 @@ export async function extractMulti(srcDir, outDir) {
         const tiles = [];
         let p = 8;
         for (let i = 0; i < count; i++) {
-          if (p + 16 > buf.length) break;
+          if (p + UOP_BLOCK_SIZE > buf.length) break;
           const tileId = buf.readUInt16LE(p);     p += 2;
           const x      = buf.readInt16LE(p);      p += 2;
           const y      = buf.readInt16LE(p);      p += 2;
           const z      = buf.readInt16LE(p);      p += 2;
           const flags  = buf.readUInt16LE(p);     p += 2;
           const unk    = buf.readUInt32LE(p);     p += 4;
-          if (unk > 0) p += unk * 4; // skip "unknown" payload
+          if (p + unk * 4 > buf.length) break;
+          p += unk * 4;
           tiles.push({ id: tileId, x, y, z, visible: flags === 0 || flags === 0x100 });
         }
-        if (tiles.length > 0) multis[id] = tiles;
+        // A truncated plan can leave a hole in a hull or a wall.
+        if (tiles.length > 0 && tiles.length === count) multis[id] = tiles;
       }
     } finally {
       await fd.close();
@@ -53,40 +69,23 @@ export async function extractMulti(srcDir, outDir) {
     // .mul fallback (older clients)
     const mulPath = join(srcDir, 'multi.mul');
     const idxPath = join(srcDir, 'multi.idx');
-    const mulFd = await open(mulPath, 'r');
-    const idxFd = await open(idxPath, 'r');
-    try {
-      const idxStat = await idxFd.stat();
-      const idxBuf = Buffer.alloc(idxStat.size);
-      await idxFd.read(idxBuf, 0, idxStat.size, 0);
-      const entryCount = Math.floor(idxStat.size / 12);
-      for (let id = 0; id < entryCount; id++) {
-        const pos  = idxBuf.readUInt32LE(id * 12);
-        const size = idxBuf.readInt32LE (id * 12 + 4);
-        if (pos === 0xFFFFFFFF || size <= 0) continue;
-        const buf = Buffer.alloc(size);
-        await mulFd.read(buf, 0, size, pos);
-        // CV >= 7.0.9 uses 14-byte blocks; older = 12-byte. We try the
-        // newer layout first and fall back if the size isn't a multiple.
-        let blockSize = 14;
-        if (size % blockSize !== 0) blockSize = 12;
-        const count = Math.floor(size / blockSize);
-        const tiles = [];
-        let p = 0;
-        for (let i = 0; i < count; i++) {
-          const tileId = buf.readUInt16LE(p + 0);
-          const x      = buf.readInt16LE (p + 2);
-          const y      = buf.readInt16LE (p + 4);
-          const z      = buf.readInt16LE (p + 6);
-          const flags  = buf.readUInt32LE(p + 8);
-          tiles.push({ id: tileId, x, y, z, visible: flags !== 0 });
-          p += blockSize;
-        }
-        multis[id] = tiles;
+    const [buf, idxBuf] = await Promise.all([readFile(mulPath), readFile(idxPath)]);
+    const blockSize = mulBlockSize(idxBuf, buf.length);
+    const entryCount = Math.floor(idxBuf.length / 12);
+    for (let id = 0; id < entryCount; id++) {
+      const pos  = idxBuf.readUInt32LE(id * 12);
+      const size = idxBuf.readInt32LE(id * 12 + 4);
+      if (pos === 0xFFFFFFFF || size <= 0 || size % blockSize !== 0 || pos + size > buf.length) continue;
+      const tiles = [];
+      for (let p = pos; p < pos + size; p += blockSize) {
+        const tileId = buf.readUInt16LE(p);
+        const x      = buf.readInt16LE(p + 2);
+        const y      = buf.readInt16LE(p + 4);
+        const z      = buf.readInt16LE(p + 6);
+        const flags  = buf.readUInt32LE(p + 8);
+        tiles.push({ id: tileId, x, y, z, visible: flags !== 0 });
       }
-    } finally {
-      await mulFd.close();
-      await idxFd.close();
+      multis[id] = tiles;
     }
   }
 

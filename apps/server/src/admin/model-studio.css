@@ -1242,6 +1242,9 @@ dialog .row {
     border-left: 1px solid var(--line);
   }
   .gallery {
+    /* The reference and variant controls move to a row below the stage. */
+    position: relative;
+    top: 0;
     max-height: calc(100vh - 32px);
   }
 }
@@ -1371,6 +1374,35 @@ dialog .row {
 }
 .inspector section[inert] {
   opacity: 0.5;
+}
+.inspector.empty-model section[inert],
+.inspector.empty-model .actions,
+.inspector.empty-model details:has(#pack),
+.embedded .history:has(#checkpoint:disabled) {
+  display: none;
+}
+.tabs button:only-child,
+.tabs:has(#custom[hidden]) #stock {
+  border-radius: 5px;
+}
+.embedded .topbar,
+.embedded .foot {
+  flex-wrap: wrap;
+}
+.embedded .stage {
+  min-height: 230px;
+}
+.embedded .gallery {
+  overflow: auto;
+}
+@media (max-width: 760px) {
+  .embedded .gallery {
+    height: auto;
+    min-height: min(600px, 100vh);
+  }
+  .embedded .stage {
+    min-height: clamp(240px, 50vh, 500px);
+  }
 }
 .embedded header,
 .embedded .library section:nth-child(2),

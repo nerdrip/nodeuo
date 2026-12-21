@@ -16,6 +16,8 @@ node tools/audit/diorama-items.mjs --gallery collection feast aquarium miniature
 
 The gallery uses an offline browser scene. The four `drops-*.png` images and machine-readable collection reports are written under `artifacts/diorama/`. The silhouette report lives in `artifacts/sculpt/coverage.json`. No shard login is needed.
 
+These figures describe the earlier 3D geometry audit. Rerun the collection checks after a catalogue refresh. The [ServUO item audit](admin/item-studio.md#verify-a-servuo-refresh) measures 2D artwork separately.
+
 | Check | Input in the audited build | Result |
 | --- | --- | --- |
 | Wearables | 1,220 wearable art IDs | Checked separately on a character |

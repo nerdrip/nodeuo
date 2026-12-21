@@ -6,6 +6,8 @@
 // require flour also list the wheat → flour intermediate as a dependency
 // the player must produce first.
 
+import { beverageArtId } from '../_beverage-art.js';
+
 // Audit #43 P1-1 — Cooking is id 14 (skills.json:15). Was 13 (Cartography).
 
 // --- queue-and-flush loader pattern -------------------------------------
@@ -29,8 +31,9 @@ const ITEM = {
   Cake:           0x09E9, ApplePie:      0x1041, MeatPie:  0x1040, FruitPie:    0x1042,
   Cookies:        0x160B, Pizza:         0x1040, Sausage:  0x09C0,
   // Drinks.
-  PitcherWater:   0x1F9D, PitcherMilk:   0x09F0, PitcherAle:    0x099F,
-  PitcherWine:    0x09C7, PitcherCider:  0x1F97, PitcherLiquor: 0x099B,
+  PitcherWater: beverageArtId('Pitcher','Water'), PitcherMilk: beverageArtId('Pitcher','Milk'),
+  PitcherAle: beverageArtId('Pitcher','Ale'), PitcherWine: beverageArtId('Pitcher','Wine'),
+  PitcherCider: beverageArtId('Pitcher','Cider'), PitcherLiquor: beverageArtId('Pitcher','Liquor'),
 };
 
 function recipe(id, name, category, minSkill, output, inputs, opts = {}) {

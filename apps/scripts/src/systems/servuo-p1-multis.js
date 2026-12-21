@@ -93,7 +93,7 @@ const HOUSE_DEEDS = [
     label: 'deed to a small old house',
     multiId: 0x64,
     offset: { x: 0, y: 4, z: 0 },
-    classes: ['SmallOldHouse'],
+    classes: ['StonePlasterHouseDeed', 'SmallOldHouse'],
   },
   {
     name: 'two-story-wood-plaster-house-deed',
@@ -114,35 +114,35 @@ const HOUSE_DEEDS = [
     label: 'deed to a large house with patio',
     multiId: 0x8C,
     offset: { x: -4, y: 7, z: 0 },
-    classes: ['LargePatioHouse'],
+    classes: ['LargePatioDeed', 'LargePatioHouse'],
   },
   {
     name: 'large-marble-house-deed',
     label: 'deed to a large marble house',
     multiId: 0x96,
     offset: { x: -4, y: 7, z: 0 },
-    classes: ['LargeMarbleHouse'],
+    classes: ['LargeMarbleDeed', 'LargeMarbleHouse'],
   },
   {
     name: 'two-story-villa-deed',
     label: 'deed to a two story villa',
     multiId: 0x9E,
     offset: { x: 3, y: 6, z: 0 },
-    classes: ['TwoStoryVilla'],
+    classes: ['VillaDeed', 'TwoStoryVilla'],
   },
   {
     name: 'stone-workshop-deed',
     label: 'deed to a small stone workshop',
     multiId: 0xA0,
     offset: { x: -1, y: 4, z: 0 },
-    classes: ['SmallShop'],
+    classes: ['StoneWorkshopDeed', 'SmallShop'],
   },
   {
     name: 'marble-workshop-deed',
     label: 'deed to a small marble workshop',
     multiId: 0xA2,
     offset: { x: -1, y: 4, z: 0 },
-    classes: ['SmallShop'],
+    classes: ['MarbleWorkshopDeed', 'SmallShop'],
   },
 ];
 
@@ -185,7 +185,7 @@ function registerTemplates(api, disposers) {
     upsertTemplate(disposers, api, {
       name: def.name,
       label: def.label,
-      itemId: 0x14F0,
+      itemId: 0x14F2,
       hue: 0x0481,
       weight: 1,
       movable: true,
@@ -237,7 +237,8 @@ function houseDeedTemplate(def) {
     _deedMulti: def.multiId,
     _deedOffset: def.offset,
     _contestHouse: def.contestHouse,
-    servuoClass: def.classes[0],
+    // A contest deed is a local template. Its ServUO class belongs to the placed house.
+    servuoClass: def.contestHouse ? null : def.classes[0],
     servuoClasses: def.classes,
     servuoPath: 'templates/ServUO/Scripts/Multis',
   };

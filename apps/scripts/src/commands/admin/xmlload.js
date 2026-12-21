@@ -573,8 +573,7 @@ const COLLECTIBLES = new Map([
   ['nestwithegg', { definitionId: 'NestWithEgg', itemId: 3518, hue: 449, labelNumber: 1026869, movable: false }],
   ['powergenerator', { definitionId: 'PowerGenerator', itemId: 0x73, hue: 0x451, movable: false }],
   ['farmablecotton', { itemId:0x0C50, script:'farmable-plant', movable:false }],
-  // The extracted class stores spell 677 as its art. Use the actual
-  // Mysticism scroll graphic, matching the Inscription catalogue.
+  // Keep the spell number separate from the Mysticism scroll graphic.
   ['netherboltscroll', { itemId:0x2D9E, spellId:677, script:'magic-scroll', movable:true, stackable:true }],
   ['blightedcotton', { itemId:0x02db, hue:0x35, weight:1, movable:true, blessed:true, script:'twisted-weald-key' }],
   ['thornybriar', { itemId:0x3020, hue:0x214, weight:1, movable:true, blessed:true, script:'twisted-weald-key' }],
@@ -606,9 +605,13 @@ function xmlItemSpec(api, sp) {
   const raw = sp.kinds[0].name;
   const key = raw.toLowerCase();
   if (!COLLECTIBLES.has(key) && !BOOKS.has(key)) return null;
-  const type = api.itemTypes?.resolve?.(raw) ?? COLLECTIBLES.get(key);
-  if (!type?.itemId || !type.definitionId) return null;
-  const base = { definitionId: type.definitionId, itemId: type.itemId, hue: type.hue, name: type.name };
+  const placement = COLLECTIBLES.get(key);
+  const type = api.itemTypes?.resolve?.(raw) ?? placement;
+  // Invisible add-on roots have no inventory art. Their XML anchor is
+  // the first visible part, with the remaining parts managed below.
+  const itemId = placement?.itemId ?? type?.itemId;
+  if (!itemId || !type?.definitionId) return null;
+  const base = { definitionId: type.definitionId, itemId, hue: type.hue, name: type.name };
   if (BOOKS.has(key)) {
     const book = api.catalog?.items?.getItemByTag?.(BOOKS.get(key));
     if (!book?.pages?.length || book.script !== 'readable-book') return null;
@@ -617,7 +620,7 @@ function xmlItemSpec(api, sp) {
       script: book.script, pages: book.pages, readOnly: true, writable: false, hue: 2210, weight: 2,
     };
   }
-  const spec = { ...base, ...COLLECTIBLES.get(key) };
+  const spec = { ...base, ...placement };
   if (spec.script && api.itemScripts?.get && !api.itemScripts.get(spec.script)) return null;
   if (key === 'roseoftrinsic' && (!api.statusEffects?.apply || !api.statusEffects?.has)) return null;
   if (key === 'denthesjournal' && !(api.mlQuests ?? api.systems?.mlQuests)?.getQuest?.('last-words')) return null;

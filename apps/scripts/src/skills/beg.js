@@ -3,6 +3,7 @@
 // uncomfortable (system message). Cooldown 30s per target so begging
 // isn't spammable.
 
+import { beverageArtId } from '../_beverage-art.js';
 import { adjustKarma } from '../_notoriety.js';
 import { effectiveSkill } from '../_rules.js';
 import { findBackpack, packItems } from '../_inventory.js';
@@ -17,7 +18,7 @@ const BEG_REWARDS = [
   { itemId: 0x171F, name: "beggar's dates", amount: 1 },
   { itemId: 0x15F9, name: "beggar's stew", amount: 1 },
   { itemId: 0x0C77, name: "beggar's turnip", amount: 1 },
-  { itemId: 0x09C8, name: "beggar's bottle of wine", amount: 1 },
+  { itemId: beverageArtId('BegWine'), name: "beggar's bottle of wine", amount: 1 },
   { itemId: 0x0A25, name: "beggar's lantern", amount: 1 },
   { itemId: 0x0EED, name: 'gold', amount: 1 },
 ];

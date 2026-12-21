@@ -58,6 +58,48 @@ describe('retail animation layout', () => {
     expect(m._mobileFrameMeta(717, 0, 0, 0)?.realBody).toBe(28);
   });
 
+  it('resolves Classic UOP equipment for the Gargoyle separately, including sparse strips', () => {
+    const m = new assets.constructor();
+    m.graphicsVersion = 'classic';
+    const pose = { w: 10, h: 12, page: 27 };
+    const actions = { ...actionMap(1, 3, 8), 37: { dirs: { 0: [null, pose, null] } } };
+    m.configureMobileAtlas({ animationLayout: 2, mobTypes: {
+      668: { type: 'EQUIPMENT', flags: 0x10000 }, 669: { type: 'EQUIPMENT', flags: 0 },
+    }, bodies: { 668: { actions }, 669: { actions } } });
+    const read = (group, wearer = 666, facing = 0) => m._tryMobileFrame(668, group, facing, 0, wearer);
+    expect(m.mobileActionExists(668, 4, 0, 666)).toBe(true);
+    expect(read(4)).toMatchObject({ action: 37, frameCount: 3, meta: pose });
+    expect(m._tryMobileFrame(668, 4, 0, 2, 667).meta).toBe(pose);
+    expect([0, 2, 7].map(g => read(g).action)).toEqual([1, 3, 8]);
+    expect(read(4, 400)).toBeNull();
+    expect(read(4, 666, 4)).toBeNull();
+    expect(read(25)).toBeNull();
+    expect(m.mobileActionExists(668, 4)).toBe(false);
+    expect(m.mobileActionExists(669, 4, 0, 666)).toBe(false);
+    Object.assign(actions, actionMap(4, 24));
+    expect(read(4, 667).action).toBe(37);
+    expect(read(4, 400).action).toBe(4);
+    expect(read(2).action).toBe(24);
+    m._customMobileBodies.set(668, { actions });
+    expect(read(4).action).toBe(4);
+    m._customMobileBodies.clear();
+    m.graphicsVersion = 'originals';
+    expect(read(4).action).toBe(4);
+  });
+
+  it('does not animate a book walking when its reverse idle facing is concealed', () => {
+    const previous = assets.graphicsVersion;
+    try {
+      assets.graphicsVersion = 'classic';
+      assets.mobilesAtlas = { animationLayout: 2, mobTypes: { 329: { type: 'EQUIPMENT', flags: 0x10000 } },
+        bodies: { 329: { actions: { ...actionMap(37), 1: { dirs: { 4: [{ w: 1, h: 2 }] } } } } } };
+      expect(assets.mobileActionExists(329, 0, 4, 666)).toBe(true);
+      const group = resolveRenderableGroup(329, 'idle', {}, 4, 666);
+      expect(group).toBe(4);
+      expect(assets._tryMobileFrame(329, group, 4, 0, 666)).toBeNull();
+    } finally { assets.graphicsVersion = previous; }
+  });
+
   it('does not turn a missing equipment frame or a missing facing into a creature or a walk', () => {
     const m = new assets.constructor();
     m.configureMobileAtlas({ bodies: {

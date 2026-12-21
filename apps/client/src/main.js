@@ -126,10 +126,10 @@ registerHandlers(net);
 installNodeUOServices(net, { performanceStats: clientPerfStats, assets });
 installNodeUOJsonProtocol(net);
 
-// Replace the OS pointer with the UO sprite. Marcin asked for the
-// classic art.mul cursors instead of the platform arrow. Auto-polls
-// the atlas image and surfaces the cursor once `cursorsImage`
-// finishes loading; up to that moment the OS pointer remains.
+// Use the classic art.mul cursor sprites in place of the OS pointer.
+// Keep the OS pointer visible during startup while the cursor
+// manager polls the atlas. Switch to the sprite as soon as
+// `cursorsImage` finishes loading.
 systemCursor.install();
 
 // Surface unhandled opcodes during development so we know which

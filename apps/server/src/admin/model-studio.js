@@ -42,7 +42,7 @@ const examples = [
   ['Lamp post', 'art', 0xb20, 'beacon'],
   ['Moongate', 'art', 0xf6c, 'shrine'],
   ['Dragon', 'body', 0xc, 'wyrm'],
-  ['Small house', 'multi', 0x64, 'tower'],
+  ['Small house · watchtower preset', 'multi', 0x64, 'tower'],
 ];
 const defaults = {
   beacon: ['iron', '#9b754b'],
@@ -77,13 +77,16 @@ let preview,
   readOnly = false,
   busy = false,
   model,
-  stock = false,
+  stock = true,
+  inherited = false,
   dirty = false,
   guides = false,
   invalid = false,
   uploadTicket = 0;
 const saved = () => data.entries.find((row) => key(row) === key(model));
 const controls = { ...MODEL_RANGE, ...ANCHOR_RANGE };
+const emptyModel = () => !model.shape;
+const modelSource = () => dirty ? 'Draft' : saved() ? 'Override' : inherited ? 'Inherited' : 'Preset';
 const needsMesh = () => model.variant === 'equipped' && !model.mesh;
 const awaitingRig = () => model.shape === 'glb' && model.asset && !model.mesh;
 const keyed = (variant) => variant === 'species' || variant === 'definition';
@@ -141,7 +144,7 @@ function candidate(restore, estimate = false) {
 }
 function budget() {
   try {
-    const cost = catalogueCost(needsMesh() ? data : candidate(false, true));
+    const cost = catalogueCost(emptyModel() || needsMesh() ? data : candidate(false, true));
     $('face-count').textContent = cost.faces.toLocaleString('en-US') + ' / 12,000';
     $('size-count').textContent = (cost.bytes / 1024).toFixed(1) + ' / 1,024 KiB';
     $('face-meter').value = cost.faces;
@@ -247,23 +250,30 @@ function updateButtons() {
             ? data.disabledPacks?.includes(model.pack)
               ? 'Published · Pack disabled'
               : 'Published mapping'
-            : 'Preview only';
+            : emptyModel() ? 'Default model' : modelSource() + ' preview';
   $('publish').disabled =
     busy ||
     readOnly ||
     different ||
     stock ||
+    emptyModel() ||
     invalid ||
     needsMesh() ||
     awaitingRig() ||
     !$('triangles').textContent ||
     (!dirty && !!saved());
-  $('custom').disabled = needsMesh() || !!awaitingRig();
+  $('custom').textContent = modelSource();
+  $('custom').hidden = emptyModel() || needsMesh();
+  $('custom').disabled = emptyModel() || needsMesh() || !!awaitingRig();
+  $('review-open').disabled = emptyModel() || needsMesh() || !!awaitingRig();
   $('stock').textContent = model.variant === 'equipped' ? 'Ground art' : 'Default';
   $('revert').disabled = busy || !dirty;
   $('load-checkpoint').disabled = busy || different || !$('checkpoint').value;
   $('restore').textContent = model.variant ? 'Remove this variant' : 'Restore default';
+  $('restore').hidden = !saved();
   $('restore').disabled = busy || readOnly || different || !saved();
+  $('publish').hidden = $('revert').hidden = emptyModel();
+  $('pack').disabled = emptyModel();
   $('import').disabled = busy || different;
   $('import').textContent = model.mesh ? '↑ Replace GLB' : '↑ Import local GLB';
   const outfit = model.variant === 'outfit';
@@ -318,7 +328,7 @@ async function draw() {
   $('stock').setAttribute('aria-pressed', stock);
   $('custom').setAttribute('aria-pressed', !stock);
   $('mode').textContent =
-    (stock ? 'Default' : 'Override') +
+    (stock ? 'Default' : modelSource()) +
     '  ·  ' +
     MODEL_KINDS[model.kind] +
     '  ·  ' +
@@ -390,6 +400,10 @@ async function draw() {
   );
   if (!result || renderToken !== token) return;
   $('preview-error').hidden = true;
+  if (result.ship) {
+    $('title').textContent = 'Ship';
+    $('category').textContent = 'Multi / ship';
+  }
   document.querySelector('canvas').style.visibility = '';
   $('triangles').textContent = result.count.toLocaleString('en-US') + ' triangles';
   $('extent').textContent = result.size.map((n) => n.toFixed(2)).join(' × ') + ' tiles';
@@ -399,7 +413,8 @@ async function draw() {
 function sync() {
   timeline.sync(model);
   for (const section of document.querySelectorAll('.inspector > section:not(:first-child):not(.actions)'))
-    section.inert = needsMesh();
+    section.inert = emptyModel() || needsMesh();
+  document.querySelector('.inspector').classList.toggle('empty-model', emptyModel());
   $('rights').hidden = model.shape !== 'glb' || !model.mesh;
   if ($('credit').value !== (model.credit ?? '')) $('credit').value = model.credit ?? '';
   $('shape').value = model.shape;
@@ -421,6 +436,7 @@ function sync() {
 }
 function edit(changes) {
   if (!model || busy) return;
+  if (emptyModel() && !changes.shape) return;
   if (needsMesh() && !changes.mesh) return feedback('Import a GLB to edit this equipped model.');
   if (awaitingRig() && !changes.mesh && !changes.shape) return feedback('Wait for the local rig to load.');
   model = { ...model, ...changes };
@@ -443,7 +459,7 @@ function edit(changes) {
   );
 }
 function newModel(kind, id, shape) {
-  const [material, color] = defaults[shape];
+  const [material, color] = defaults[shape] ?? defaults.glb;
   return { kind, id, shape, material, color, scale: 1, yaw: 0, lift: 0 };
 }
 let baseline;
@@ -472,18 +488,15 @@ function open(kind, id, shape, force = false, selector = {}) {
     base = resolveVariant(indexModels(data, builtins)?.body.get(id), { species, visualKey }) ?? base;
     if (!base && selector.asset) base = builtins?.entries.find((row) => key(row) === key(target));
   }
-  shape ??=
-    examples.find((row) => row[1] === kind && row[2] === id)?.[3] ??
-    { art: 'shrine', multi: 'tower', body: 'sentinel' }[kind];
-  model = active ?? { ...(base || newModel(kind, id, shape)), ...target, pack: undefined };
+  // No fallback preset. Opening a ship, static or mobile must never
+  // fabricate a replacement that can be published by accident.
+  inherited = Boolean(!active && base && target.variant !== 'outfit');
+  model = active ?? { ...(base || newModel(kind, id, shape ?? '')), ...target, pack: undefined };
   if (equipped && !active) model = { ...newModel(kind, id, 'glb'), ...target, scale: 0.32 };
   if (target.variant === 'outfit' && !active)
     model = { ...target, shape: 'garment', material: 'cloth', color: '#39716e', scale: 1, yaw: 0, lift: 0 };
   baseline = model;
-  stock =
-    needsMesh() ||
-    !!awaitingRig() ||
-    (!active && !base && !shapeRequested && ((direct && !target.variant) || keyed(target.variant)));
+  stock = emptyModel() || needsMesh() || !!awaitingRig();
   dirty = false;
   $('kind').value = kind;
   $('id').value = hex(id);
@@ -538,10 +551,12 @@ function open(kind, id, shape, force = false, selector = {}) {
     needsMesh()
       ? 'This is the ground reference. Import a local GLB to create the separate equipped model.'
       : stock
-        ? 'Showing the automatic model. Choose Override to start with a preset, or import a GLB.'
+        ? 'No override for this selection. Choose a preset or import a GLB to create one.'
         : active
           ? 'Showing the saved override. Choose Default to compare.'
-          : 'This is a draft preview. The standard model stays active until you publish.',
+          : inherited
+            ? 'Previewing an inherited model. Publish to create a separate mapping.'
+            : 'This preset is only a preview. The current model stays active until you publish.',
   );
 }
 function row(parent, label, code, click) {
@@ -619,7 +634,7 @@ async function request(method = 'GET', body, suffix = '') {
   return payload;
 }
 async function publish(restore, packUpdate, familyUpdate = false) {
-  if (!data || busy || readOnly || (!packUpdate && !(await confirmPublish(restore)))) return;
+  if (!data || busy || readOnly || (!packUpdate && (emptyModel() || !(await confirmPublish(restore))))) return;
   busy = true;
   uploadTicket++;
   document.querySelector('main').inert = true;
@@ -782,7 +797,7 @@ function bind() {
   });
   timeline = attachTimeline({ edit, redraw: draw, live: animate, reset: () => preview?.reset() });
   $('review-open').onclick = () => {
-    if (!model || busy || needsMesh() || awaitingRig()) return feedback('Choose a loaded model first.');
+    if (!model || busy || emptyModel() || needsMesh() || awaitingRig()) return feedback('Choose a loaded model first.');
     const snapshot = revision;
     const fit = model.variant === 'outfit' || model.variant === 'equipped';
     timeline.stop();
@@ -821,6 +836,9 @@ function bind() {
   $('face-meter').max = MAX_CATALOGUE_FACES;
   $('size-meter').max = MAX_MODEL_BYTES;
   for (const [code, name] of Object.entries(MODEL_KINDS)) $('kind').add(new window.Option(name, code));
+  const none = new window.Option('Choose a preset…', '');
+  none.disabled = true;
+  $('shape').add(none);
   for (const [code, name] of Object.entries(shapeLabels)) $('shape').add(new window.Option(name, code));
   for (const [name, kind, id, shape] of examples) {
     row($('examples'), name, hex(id), () => open(kind, id, shape)).dataset.key = key({ kind, id });
@@ -926,14 +944,14 @@ function bind() {
   if (embedded) {
     $('kind').disabled = $('id').readOnly = true;
     document.querySelector('.library section').prepend($('state'));
-    // A key event in a focused child frame never reaches the host dialog.
+    // A key event in a focused child frame never reaches the asset library.
     window.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || $('confirm').open) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
       event.preventDefault();
       window.frameElement.dispatchEvent(new Event('model-close'));
     });
     window.frameElement.addEventListener('model-exit', (event) => {
-      if (busy || (dirty && !window.confirm('Discard unpublished changes to ' + hex(model.id) + '?'))) {
+      if (busy || document.querySelector('dialog[open]') || (dirty && !window.confirm('Discard unpublished changes to ' + hex(model.id) + '?'))) {
         event.preventDefault();
         return;
       }

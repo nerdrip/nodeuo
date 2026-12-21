@@ -17,7 +17,7 @@
 // owns the JSON (asset-manager.js on the client, AT.tiledata in the
 // admin editor) and just hands it in.
 
-import { FLAG_NO_DIAGONAL } from './tiledata-flags.js';
+import { FLAG_INTERNAL, FLAG_PARTIAL_HUE, FLAG_NO_DIAGONAL } from './tiledata-flags.js';
 
 /** Local→global static graphic offset. CUO + ServUO + extractor all
  *  use 0x4000 as the boundary between land (0..0x3FFF) and static
@@ -89,6 +89,42 @@ export function isVisibleMultiTile(tile, index) {
   if (!tile || !(tile.id > 0)) return false;
   if (tile.visible !== false) return true;
   return index === 0 && tile.id > 2 && tile.x === 0 && tile.y === 0 && tile.z === 0;
+}
+
+// Two internal Tokuno slots have no static art in the shipped atlas.
+// Keep genuine replacement graphics if an operator assigned them.
+export function isTokunoShipMarker(multiId, id, tiledata) {
+  if (multiId !== 0x39 || (id !== 0x95f6 && id !== 0x95f7)) return false;
+  const marker = staticEntry(tiledata, id);
+  return marker?.flags === (FLAG_INTERNAL | FLAG_PARTIAL_HUE) && marker.flagsHi === 2
+    && marker.height === 0 && marker.name === 'NoName';
+}
+
+// North, east, south and west. NodeUO sends no separate interactive
+// tiller or hatch on classic hulls. Other servers can send their own.
+const SHIP_TILLER_ART = [0x3e4e, 0x3e55, 0x3e4b, 0x3e50];
+const SHIP_HATCH_ART = [0x3eae, 0x3e65, 0x3eb9, 0x3e93];
+export function isShipFitting(tile, index, multiId, tiledata) {
+  if (!tile || tile.visible !== false) return false;
+  // High Seas marks complete sections of the hull and wheel as
+  // fixtures. NodeUO sends planks and cannons separately, never those
+  // pieces. Keep decorative rope sockets out of the picture.
+  if ((multiId >= 0x18 && multiId <= 0x3b) || (multiId >= 0x40 && multiId <= 0x47)) {
+    const name = staticEntry(tiledata, tile.id)?.name ?? '';
+    return /^(OrcShip|Gargoyle|Tokuno|Ship|BritanianShip).*(Hull|Wheel|MainHu|Sails|Storag|PropsD|Weapon)/i.test(name);
+  }
+  return multiId >= 0 && multiId <= 0x17 && (
+    (index === 1 && tile?.id === SHIP_TILLER_ART[multiId & 3]) ||
+    (index === 2 && tile?.id === SHIP_HATCH_ART[multiId & 3])
+  );
+}
+
+// Order components on the same isometric row. Floors sit under
+// decorations, including zero-height wall and roof tiles.
+export function staticPriorityZ(z, flags, height, role) {
+  if (height === 0 && ((flags & 0x10000010) || role === 'wall' || role === 'roof')) return z + 1;
+  if ((flags & 0x400) || role === 'stair') return z - 1;
+  return z - (flags & 1) + (height > 0 ? 1 : 0);
 }
 
 export function landNameOf(tiledata, id) {

@@ -49,7 +49,7 @@ ok('0xB0 round-trip: serial/serial/x/y/layout/textLines all match');
 const respPkt = buildGumpResponse({
   serverSerial: 0xDEADBEEF, gumpSerial: 0xC0FFEE, buttonId: 7,
   switches: [42, 12],
-  textEntries: [{ id: 99, text: 'Boberski' }, { id: 33, text: 'Bartek' }],
+  textEntries: [{ id: 99, text: 'Aldric' }, { id: 33, text: 'Nora' }],
 });
 const back = readGumpResponse(respPkt);
 if (back.serial !== 0xDEADBEEF) fail(`resp serial: ${back.serial.toString(16)}`);
@@ -58,9 +58,9 @@ if (back.buttonId !== 7)        fail(`resp buttonId: ${back.buttonId}`);
 if (back.switches.length !== 2 || back.switches[0] !== 42 || back.switches[1] !== 12)
   fail(`resp switches: ${JSON.stringify(back.switches)}`);
 if (back.textEntries.length !== 2) fail(`resp textEntries count: ${back.textEntries.length}`);
-if (back.textEntries[0].entryId !== 99 || back.textEntries[0].text !== 'Boberski')
+if (back.textEntries[0].entryId !== 99 || back.textEntries[0].text !== 'Aldric')
   fail(`resp textEntries[0]: ${JSON.stringify(back.textEntries[0])}`);
-if (back.textEntries[1].entryId !== 33 || back.textEntries[1].text !== 'Bartek')
+if (back.textEntries[1].entryId !== 33 || back.textEntries[1].text !== 'Nora')
   fail(`resp textEntries[1]: ${JSON.stringify(back.textEntries[1])}`);
 ok('0xB1 round-trip: serial/gumpId/buttonId/switches/textEntries all match');
 

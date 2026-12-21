@@ -8,6 +8,12 @@ pnpm extract --src "C:\Program Files (x86)\Electronic Arts\Ultima Online Classic
 
 The default pass writes client assets to `apps/client/public/assets/` and updates the service worker cache version. Use `--out <directory>` for a separate output tree. Use `--only "tiledata,anim"` to refresh specific steps. ServUO content imports are opt-in and separate from the default asset pass.
 
+### Refresh existing houses and boats
+
+If your assets predate 1.6.0, run `pnpm extract --src "<UO directory>" --only multi` once.
+This rebuilds `multi.json` with the [correct component boundaries](../../docs/architecture/multis-housing-boats.md#refreshing-an-extracted-catalogue)
+for UOP and MUL files. Restart the shard and reload the client after updating the catalogue.
+
 ## Verify Classic data
 
 Use the Classic client with `artLegacyMUL.uop`, `gumpartLegacyMUL.uop`, `hues.mul`, `tiledata.mul`, `anim.mul` and `anim.idx`. At least one map must have matching statics. For example, facet 0 needs `map0LegacyMUL.uop` or `map0.mul` plus `staidx0.mul` and `statics0.mul`.

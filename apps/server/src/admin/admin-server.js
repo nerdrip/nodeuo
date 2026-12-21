@@ -531,11 +531,11 @@ export function startAdminServer(opts) {
       // the same directory also contains private server-side modules.
       if (req.method === 'GET' && req.url?.startsWith('/admin-assets/')) {
         const name = decodeURIComponent(new URL(req.url, 'http://x').pathname.replace('/admin-assets/', ''));
-        if (!DIRECTOR_MEDIA.has(name) && !new Set(['admin.css', 'admin-core.js', 'content-layers.js', 'content-layers.css', 'map-worker.js', 'studio-workbenches.js',
+        if (!DIRECTOR_MEDIA.has(name) && !new Set(['admin.css', 'admin-core.js', 'content-nav.js', 'content-nav.css', 'content-layers.js', 'content-layers.css', 'map-worker.js', 'studio-workbenches.js',
           'director.js', 'director.css', 'director-cast.js', 'director-events.js', 'director-course.js', 'director-calendar.js', 'director-checks.js', 'director-scenes.js', 'director-player.js',
           'gm-land.js', 'gm-land.css', 'encounter-studio.js', 'npc-lens.js', 'world-setup.js', 'world-setup.css',
           'dressing-room.js', 'dressing-room.css', 'map-workbench.js', 'map-workbench.css', 'map-terrain.js',
-          'item-studio.js', 'item-studio.css', 'npc-studio.js', 'npc-studio.css', 'atelier.js', 'atelier.css', 'model-studio.js', 'model-studio.css', 'model-library.js', 'model-library.css',
+          'item-studio.js', 'item-studio.css', 'multi-preview.js', 'npc-studio.js', 'npc-motion.js', 'npc-studio.css', 'atelier.js', 'atelier.css', 'model-studio.js', 'model-studio.css', 'model-library.js', 'model-library.css',
           'movement-core.js', 'quest-playthrough.js', 'dialog-registry.js', 'walk-preview.js', 'walk-preview.css', 'landscape-brush.js',
           'performance-lab.js', 'performance-lab.css', 'incident-plot.js', 'world-inspector.js', 'world-inspector.css', 'time-machine.js',
           'studio-gumps.js', 'studio-gumps.css', 'studio-gump-samples.json', 'script-studio/workspace.css', 'script-studio/workspace.js']).has(name)) {

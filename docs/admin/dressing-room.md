@@ -1,6 +1,8 @@
 # Fitting room
 
-Open **Fitting room** in the admin panel or visit `/dressing-room` with an Admin account. This is a visual preview. Only named outfits saved in the current browser persist. Trying on clothing leaves characters, inventories and server definitions unchanged.
+Open **Content → Fitting room** in the admin panel or visit `/dressing-room` with an Admin account. This is a visual preview. Only named outfits saved in the current browser persist. Trying on clothing leaves characters, inventories and server definitions unchanged.
+
+Select a transforming **Definition**, such as `BloodwormCostume`, to preview its creature on the map. The paperdoll keeps the character and outfit. Remove the item before trying a second transformation. Raw art and NPC outfit drafts only preview clothing. A Classic accessory without a separate world layer can still appear on the paperdoll.
 
 ## Fit an NPC
 

@@ -15,6 +15,8 @@
 // and the resolver maps them to the body-type-specific group id.
 
 import { assets } from '../assets/asset-manager.js';
+import { HIGH_GROUP, LOW_GROUP, PEOPLE_GROUP, UOP_HIGH_GROUP } from '../shared/animation-groups.js';
+import { BODY_GARGOYLE_FEMALE, BODY_GARGOYLE_MALE } from '../shared/bodies.js';
 import { animationBank } from '../assets/mobile-atlas.js';
 
 // Abstract action labels. These are what callers (renderer, walk-latch,
@@ -74,9 +76,9 @@ const MAX_FRAME_ADVANCES_PER_TICK = 4;
 //   29 OnmountSlap.
 //
 // HISTORY: idleArmed used to map to 7 and idleWar to 8. Both wrong.
-// Group 7 IS the 1H war stance (StandOnehandedAttack) — Marcin saw
-// his unarmed character "raise both arms" the moment war mode kicked
-// in because group 8 (the 2H stance) was being used unconditionally.
+// Group 7 is the one-handed war stance (StandOnehandedAttack).
+// Using group 8 unconditionally raised both arms on unarmed
+// characters because that group is the two-handed stance.
 // CUO's CorrectAnimationGroup uses 4 in peace regardless of weapon
 // and 7 vs 8 in war based on the 2H weapon flag.
 /** One-time warning set — logs each missing-primary-group fallback
@@ -84,40 +86,7 @@ const MAX_FRAME_ADVANCES_PER_TICK = 4;
  *  family lacks the canonical group entries. */
 const _fallbackWarned = new Set();
 
-const PEOPLE_GROUP = {
-  walk: 0, walkArmed: 1, walkWar: 15, run: 2, runArmed: 3,
-  idle: 4, idleWar: 7, idleWar2H: 8,
-  fidget: 5, fidget2: 6,
-  attack: 9, attackUnarmed: 10, attackUnarmed2: 11,
-  attack2H: 12, attack2HWide: 13, attack2HJab: 14,
-  attackBow: 18, attackXbow: 19,
-  cast: 16, castArea: 17,
-  getHit: 20, die1: 21, die2: 22,
-  rideSlow: 23, rideFast: 24, rideStand: 25,
-  rideAttack: 26, rideAttackBow: 27,
-  // Legacy People fallback groups. Scoped Originals Gargoyle flights follow
-  // their separately registered UOP action bank in the mobile renderer.
-  fly: 62, flyIdle: 19, flyAttack: 64,
-  flyGetHit: 71, flyLand: 72, flyTakeoff: 75, flyBlock: 76, flyFire: 77,
-};
-const HIGH_GROUP = {  // monsters
-  walk: 0, run: 0, idle: 1, flight: 19, fidget: 17, attack: 4,
-  cast: 12, getHit: 13, die1: 2, die2: 3,
-};
-const LOW_GROUP = {   // animals
-  walk: 0, run: 1, idle: 2, fidget: 9, attack: 5,
-  die1: 8, die2: 12,
-};
 const CAN_FLY = 0x00008;
-// Modern UOP monsters/animals use dedicated peaceful movement groups.
-// ClassicUO selects 22/24/25 for walk/run/idle and keeps 0/1 for the
-// corresponding war-mode poses.
-const UOP_HIGH_GROUP = {
-  walk: 22, walkWar: 0, run: 24,
-  idle: 25, idleWar: 1,
-  flight: 19, fidget: 17, attack: 4, cast: 12, getHit: 13,
-  die1: 2, die2: 3,
-};
 const EXACT_UOP_FALLBACK = {
   0: 22, // Use the peaceful walk if there is no separate combat walk.
   1: 25, // Use peaceful idle if there is no separate combat idle.
@@ -334,6 +303,10 @@ function hasExactAction(body, groupId, direction = null, equipment = false) {
 export function resolveRenderableGroup(body, label, ctx = null, direction = null, equipment = false) {
   const candidates = groupCandidates(body, label, ctx, equipment);
   if (candidates.length === 0) return resolveGroup(body, label, ctx, equipment);
+  // A concealed equipment facing can be completely empty. Falling through
+  // to a walking key while the wearer stands still makes the layer float.
+  if (candidates[0] === PEOPLE_GROUP.idle && assets.graphicsVersion === 'classic'
+      && (equipment === BODY_GARGOYLE_MALE || equipment === BODY_GARGOYLE_FEMALE)) return candidates[0];
   if (typeof assets.mobileActionExists !== 'function') return candidates[0];
   for (const groupId of candidates) {
     if (hasExactAction(body, groupId, direction, equipment)) return groupId;

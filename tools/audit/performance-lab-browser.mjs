@@ -148,7 +148,7 @@ try {
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.locator('[data-pl=incidents]').screenshot({path:path.join(out,'history-'+width+'.png')});
   }
-  await page.locator('[data-tab=dashboard]').click();
+  await page.selectOption('#admin-sections', 'dashboard');
   await page.waitForSelector('.pl-shell', { state: 'detached' });
   assert.deepEqual(errors, []);
   console.log('Replay access, cancellation, repeat, main world isolation and both viewport sizes passed.');

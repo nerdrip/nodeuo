@@ -49,8 +49,11 @@ const mask = [
 // Fit the inside edge against the forehead. Measuring the bottom of the
 // drawing would put the lining, ribbons or bells on the brow instead.
 const portraitFits = {
-  404: [107,181,125], 405: [113], 407: [66,176,143], 409: [72,170,155],
-  410: [152,133,120], 411: [98], 412: [147], 413: [135,136,88],
+  404: [122,150,108], 405: [128,143,93], 406: [141,115,74],
+  407: [86,151,124], 408: [131,148,90], 409: [84,155,140],
+  // The feather is above the brim. Register the band on the forehead
+  // independently of the height of the plume and the curled sides.
+  410: [152,133,120], 411: [127,129,100], 412: [157,153,92], 413: [135,136,88],
   481: [168], 740: [114,148,126], 516: [122], 1269: [84],
   1412: [116,136,118], 1429: [146], 1430: [97], 1500: [122],
   1518: [126], 1520: [126],

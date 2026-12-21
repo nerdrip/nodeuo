@@ -35,6 +35,13 @@ test('cloth hats meet the forehead and leave both eyes clear on each portrait bu
       const y = female ? 260 : 253;
       assert.ok(alpha(0,y)>127 && alpha(0,y+6)<128, 'wizard brim above the eyebrows '+label);
     }
+    if (anim === 411) {
+      const y = female ? 257 : 250;
+      for (const side of [-1,1]) {
+        assert.ok(alpha(side*56,y)>128,'lost curled brim '+label);
+        assert.ok(alpha(side*68,y)<64,'feathered hat extends beyond its fit '+label);
+      }
+    }
   }
 });
 
