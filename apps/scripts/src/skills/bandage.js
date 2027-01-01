@@ -270,7 +270,11 @@ export default function register(api) {
     const heal = midFactor > 0
       ? Math.max(1, Math.floor(healAmount(caster, healingBonus) / midFactor))
       : healAmount(caster, healingBonus);
+    const priorHp = patient.hp ?? 0;
     patient.hp = Math.min(patient.hpMax ?? 50, (patient.hp ?? 0) + heal);
+    if (patient.hp > priorHp) api.events?.emit?.('care:resolved', {
+      source: caster, target: patient, kind: 'bandage', amount: patient.hp - priorHp,
+    });
     // ServUO `BandageContext.EndHeal` plays the heal SFX 0x057 on success.
     // Successful healing and resurrection must not be silent.
     try { api.combat?.playSoundNear?.(api.world, patient, 0x057); } catch { /* sfx advisory */ }

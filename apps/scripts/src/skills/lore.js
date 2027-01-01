@@ -91,6 +91,7 @@ export default function register(api) {
         if (mob.bonded) lines.push('Status: bonded');
         if (cfg?.slayerVuln) lines.push(`Vulnerable to: ${cfg.slayerVuln}`);
         for (const line of lines) ctx.state.sendSystemMessage(line);
+        api.events?.emit?.('creature:studied', { actor: ctx.sender, target: mob, skill: SKILL_ANIMAL_LORE });
       }, { kind: 0 /* mobile */ });
     },
   });

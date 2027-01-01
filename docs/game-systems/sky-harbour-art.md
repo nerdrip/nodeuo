@@ -1,0 +1,27 @@
+# Podniebny port · ilustracje
+
+Wbudowany ImageGen wygenerował trzy arkusze po cztery sceny. Wersje do gry to pliki WebP w `apps/client/public/custom/ventures/`. Wiersze poniżej odpowiadają kolejności od lewej do prawej i od góry do dołu. [Poprzednie arkusze i dźwięki](ventures-art.md).
+
+## Arkusz 1
+
+[prospect.webp](../../apps/client/public/custom/ventures/prospect.webp) · [orchard.webp](../../apps/client/public/custom/ventures/orchard.webp) · [convoy.webp](../../apps/client/public/custom/ventures/convoy.webp) · [wayfinder.webp](../../apps/client/public/custom/ventures/wayfinder.webp)
+
+```text
+Create a single professional concept art sheet of FOUR independent widescreen fantasy illustrations. Two columns, two rows, no margins and no gutters. Overall aspect ratio 16:9. Four equal rectangles meeting edge-to-edge. Painted environments for an original manga fantasy MMO. Elegant inked contours and luminous hand-painted gradients. Deep petrol blue colours in the shadows, subtle paper grain. Dramatic warm glow and turquoise highlights. Exquisite, cinematic. In ALL FOUR SCENES the main focal point is at center RIGHT, quiet darker left side, keep main action in middle horizontal band as it will be used as a wide panoramic banner cropped top and bottom. No text, lettering, titles, branding or borders. TOP LEFT: a prospector wearing a red coat with a pickaxe and a bright ancient lantern, standing in a massive glittering geode cavern of translucent teal and copper crystals. TOP RIGHT: a beautiful orcharder amid orchard trees bearing glowing golden fruit and peach blossoms in a rural walled garden in a valley in spring. BOTTOM LEFT: silhouette of three trade wagons, oxen and scouts crossing a colossal stone bridge over a river rushing through the autumn valley, flaming sky in the distance. BOTTOM RIGHT: sunburnt female ranger with dark hair in the wind and green hood, a map and brass compass in her gloved hands, standing above a misty windblown island vista at sunrise.
+```
+
+## Arkusz 2
+
+[masque.webp](../../apps/client/public/custom/ventures/masque.webp) · [lifeline.webp](../../apps/client/public/custom/ventures/lifeline.webp) · [fair.webp](../../apps/client/public/custom/ventures/fair.webp) · [ledger.webp](../../apps/client/public/custom/ventures/ledger.webp)
+
+```text
+Create a single professional concept art sheet of FOUR independent widescreen fantasy illustrations. Two columns, two rows, no margins and no gutters. Overall aspect ratio 16:9. Four equal rectangles meeting edge-to-edge. Painted environments for an original manga fantasy MMO. Elegant inked contours and luminous hand-painted gradients. Deep petrol blue colours in the shadows, subtle paper grain. Dramatic warm glow and turquoise highlights. Exquisite, cinematic. In ALL FOUR SCENES the main focal point is at center RIGHT, quiet darker left side, keep main action in middle horizontal band as it will be used as a wide panoramic banner cropped top and bottom. No text, lettering, titles, branding or borders. TOP LEFT: sinister yet charming masquerade party in a fantasy tavern by candlelight, close-up on a medieval adventurer with a dramatic silver owl mask, lanterns and three distant revelers. TOP RIGHT: a small rescue party of wanderers in red coats pulling a rope from the brink of an icy crevasse, a torch lighting up the snow, blue night. BOTTOM LEFT: warm glowing festival tents in a charming roofed market, paper lanterns in the sky, flags, revelry, fireworks, cheerful. BOTTOM RIGHT: a magnificent adult female archivist with white braids and silver-rimmed spectacles in a mysterious candlelit library points a long thin brass wand at a luminous star map that hovers above a well-worn ledger.
+```
+
+## Arkusz 3
+
+[orrery.webp](../../apps/client/public/custom/ventures/orrery.webp) · [deepways.webp](../../apps/client/public/custom/ventures/deepways.webp) · [vigil.webp](../../apps/client/public/custom/ventures/vigil.webp) · [skyship.webp](../../apps/client/public/custom/ventures/skyship.webp)
+
+```text
+Create a single professional concept art sheet of FOUR independent widescreen fantasy illustrations. Two columns, two rows, no margins and no gutters. Overall aspect ratio 16:9. Four equal rectangles meeting edge-to-edge. Painted environments for an original manga fantasy MMO. Elegant inked contours and luminous hand-painted gradients. Deep petrol blue colours in the shadows, subtle paper grain. Dramatic warm glow and turquoise highlights. Exquisite, cinematic. In ALL FOUR SCENES the main focal point is at center RIGHT, quiet darker left side, keep main action in middle horizontal band as it will be used as a wide panoramic banner cropped top and bottom. No text, lettering, titles, branding or borders. TOP LEFT: a vast ornate astronomical mechanism of concentric brass rings with small planets, glowing crystal sun, gigantic open dome under stars behind it, tiny silhouetted stargazer. TOP RIGHT: a rogue with a flaming lantern venturing down stone steps under a ruined enchanted castle, a menacing pair of golden eyes in the dark. BOTTOM LEFT: a solitary knight bearing a round shield at night, besieged by shadow wolves in a grove of ruined pillars, shining defensive blue energy on her palms. BOTTOM RIGHT: a huge stately black wooden skyship with many sails and a gleaming golden figurehead, soaring above a sea of clouds under an incredible turquoise starry night with shooting stars, dawn orange at the horizon, distant islands floating in the air.
+```

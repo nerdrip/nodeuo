@@ -1,6 +1,20 @@
 // The same catalogue drives the cards and the outgoing action allow-list.
 // Shard data may enable a row, never supply a command line or an image URL.
 const rows = [
+  ['ventures','Explore','Venture atlas','Choose a journey','Find activities by skill, time or party size. Collect endings and titles.', 'ventures/atlas'],
+  ['below','Explore','The Bell Below','Story dive','Breathe carefully. Two seals open the drowned tower, three can save its keeper.', 'ventures/bell'],
+  ['wildsong','Explore','Wildsong','Wildlife survey','Triangulate a cry, identify its owner and publish a field book.', 'ventures/wildsong'],
+  ['crew','Explore','Lantern Crew','Solo and party','Call a vote, mark a rescue or race along a course of your own.', 'ventures/crew'],
+  ['oaths','Explore','Adventurer oaths','Challenges','Choose a personal challenge for your next hunt.', 'ventures/oaths'],
+  ['prospect','Towns','Prospect','Fossil hunting','Survey a claim, map gas pockets and recover a fossil.','ventures/prospect'],
+  ['orchard','Towns','Orchard','Fruit trees','Grow a tree, tend its branches and pick your harvest.','ventures/orchard'],
+  ['convoy','Towns','Convoy','Trade routes','Carry goods through town to the right merchant.','ventures/convoy'],
+  ['masque','Explore','Masque','Deduction','Read the witnesses and unmask a thief in a crowded tavern.','ventures/masque'],
+  ['lifeline','Explore','Lifeline','Rescue','Cross a disaster zone and bring stranded travellers home.','ventures/lifeline'],
+  ['fair','Towns','Fair','Tournament','Start a festival and compete in the wind at the archery range.','ventures/fair'],
+  ['orrery','Explore','Orrery','Skyship','Ride the star winds, chart the floating islands and bring a passenger home.','ventures/orrery'],
+  ['deepways','Explore','Deepways','Changing dungeon','Take a lantern down a maze. Escape with relics before it burns out.','ventures/deepways'],
+  ['vigil','Explore','Vigil','Night siege','Defend a sanctuary against a pack of shadow wolves.','ventures/vigil'],
   ['gmland','Explore','Green Acres','GM Land','Travel, summon creatures, test spells and build houses.', 'green-acres'],
   ['lab','Explore','Green Acres','GM Land','Visit a test station, from the stone arena to the sea trials.', 'green-acres'],
   ['dreamwalk','Explore','The sleeping library','Dreamwalking','Recover two runes and fold the path through a mirror.', 'astral-archive'],
@@ -19,6 +33,7 @@ const rows = [
   ['garden','Create','The kitchen garden','Farming & husbandry','Tend a plot, cross-pollinate crops and supply a nearby market.', 'valley-at-dawn'],
   ['gazette','Create','A fresh edition','Printing press','Print a newspaper with local news on a blank scroll.', 'noticeboard'],
 
+  ['hearth','Towns','The Seven Kitchens','Public tables','Tend a communal pot and serve a hot meal to a hungry artisan.', 'ventures/hearth'],
   ['townlife','Towns','The district ledger','Merchants','Check shopkeepers’ schedules and help the workshop.', 'seven-ports'],
   ['carnival','Towns','The Seven Bells','Travelling pageant','Find the carnival, listen and play the bells.', 'vesper-dawn'],
   ['wonders','Towns','A work in common','Civic wonders','Supply shared landmarks and use their public services.', 'green-acres'],
@@ -27,6 +42,7 @@ const rows = [
   ['mentor','Towns','The harbour families','Apprenticeship','Meet the artisans of Vesper, Yew and Magincia and learn their secrets.', 'mentor'],
   ['ports','Towns','The port gazette','News & commerce','Read what changed at the docks and how local decisions affect merchants.', 'vesper-night'],
 
+  ['heirlooms','History','Heirlooms','Museum tours','Trace the stories of keepsakes and explore public collections.', 'ventures/heirlooms'],
   ['legends','History','Every scar a story','Item legends','Start a history for a keepsake or put its record on display.', 'armory-leather'],
   ['museum','History','The public gallery','Museum','Browse other players’ keepsakes and memorials.', 'gallery-at-dusk'],
   ['guildchronicle','History','The guild register','Guild chronicle','Read entries shared with members of your guild.', 'mentor'],

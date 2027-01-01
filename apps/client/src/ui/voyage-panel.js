@@ -131,7 +131,8 @@ export function openFolio(service, initial = 'Travels') {
           const card = button(grid,'',()=>{
             if (!service.openActivity(command)) notify('This activity is no longer available.');
           });
-          card.style.backgroundImage = 'linear-gradient(180deg,transparent 0%,#030f19da 40%,#040c13 100%),url("/custom/ui/' + image + '.webp")';
+          const asset = image.startsWith('ventures/') ? image : 'ui/' + image;
+          card.style.backgroundImage = 'linear-gradient(180deg,transparent 0%,#030f19da 40%,#040c13 100%),url("/custom/' + asset + '.webp")';
           el(card,'small',kind.toUpperCase());
           el(card,'strong',label);
           el(card,'span',detail);

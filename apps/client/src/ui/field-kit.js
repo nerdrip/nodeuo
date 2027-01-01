@@ -299,6 +299,8 @@ export class FieldKit {
       bus.emit('ui:fitting-room');
     });
     btn(actions, 'Photo mode', () => this.field.photoMode());
+    btn(actions, 'Field notes', () => this.field.showNotes());
+    btn(actions, 'Wayfinder', () => this.field.showWayfinder());
     btn(actions, 'Graphics options', () => {
       this.close();
       bus.emit('macro:gump', { kind: 'options' });
@@ -546,6 +548,10 @@ export class FieldKit {
     const source = describe(item);
     const state = row(this.detail);
     el(state, 'small', 'Hue ' + (item.hue || 0) + '  ·  0x' + item.serial.toString(16));
+    if (entry.carried) btn(state, 'Track stock', () => {
+      if (!carriedBy(world, item.serial, packSerial())) return this.message('Choose an item in your own pack.');
+      this.field.showNotes({ name: entry.name, itemId: item.itemId, hue: item.hue ?? 0, amount: item.amount });
+    }).disabled = !!this.queue.active;
     btn(state, this.baseline ? 'End comparison' : 'Compare', () => {
       this.baseline = this.baseline ? null : { serial: item.serial, key };
       this.message(this.baseline ? 'Select another item to compare it with ' + entry.name + '.' : '');

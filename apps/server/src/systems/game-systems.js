@@ -438,6 +438,23 @@ function skillValue(mobile, skill, registry = null) {
   return ((Number(mobile?.str) || 50) + (Number(mobile?.dex) || 50) + (Number(mobile?.int) || 50)) / 3;
 }
 
+// Shared by preview and resolution. A preview never rolls or reserves
+// resources. Recompute on action because momentum belongs to the whole party.
+function tacticForecast(definition, stage, participant, instance, effectiveSkill, index, amount = 1) {
+  const tactic = index === 0 ? 'execute' : index === 1 ? 'support' : 'prepare';
+  const staminaCost = tactic === 'prepare' ? Math.ceil(definition.staminaCost / 2) : definition.staminaCost;
+  const focusBonus = Math.min(0.20, (participant.focus ?? 0) * 0.025);
+  const momentumBonus = Math.min(0.10, (instance.momentum ?? 0) * 0.005);
+  const tacticBonus = tactic === 'prepare' ? 0.14 : tactic === 'support' ? 0.07 : 0;
+  const chance = Math.max(0.10, Math.min(0.98,
+    0.45 + (effectiveSkill - definition.difficulty * 10) / 150 + focusBonus + momentumBonus + tacticBonus));
+  const base = boundedInt(amount, 1, Math.min(1000, stage.contributionCap), 1);
+  const tacticMultiplier = tactic === 'execute' ? 1.2 : tactic === 'support' ? 0.8 : 0.5;
+  const streakMultiplier = 1 + Math.min(0.25, (participant.streak ?? 0) * 0.025);
+  const progress = Math.max(1, Math.round(base * (1 + effectiveSkill / 100) * tacticMultiplier * streakMultiplier));
+  return { tactic, staminaCost, chance, progress };
+}
+
 function actorFromEvent(payload, world) {
   const actor = payload?.player ?? payload?.killer ?? payload?.attacker ?? payload?.mobile
     ?? payload?.crafter ?? payload?.speaker ?? payload?.source ?? null;
@@ -547,6 +564,34 @@ export class GameSystemRuntime {
 
   definition(id) { return this.definitions.get(String(id ?? '').toLowerCase()) ?? null; }
 
+  // The atlas only needs one row per definition. Do not copy every stage
+  // or request a playerSnapshot (which also delivers pending rewards).
+  ventureIndex(mobile) {
+    const active = new Map();
+    for (const run of this.instances.values()) {
+      if (TERMINAL.has(run.status)) continue;
+      const mine = run.participants.has(mobile.serial);
+      const live = this.definitionForInstance(run);
+      if (!mine && (!['active', 'recruiting'].includes(run.status) || run.participants.size >= live.party.max)) continue;
+      if (!mine && active.has(run.systemId)) continue;
+      active.set(run.systemId, { mine, status: run.status, players: run.participants.size, live });
+    }
+    const result = [];
+    for (const current of this.definitions.values()) {
+      const run = active.get(current.id);
+      if (!current.enabled && !run?.mine) continue;
+      const d = run?.live ?? current;
+      const skillId = this.skills?.find?.(d.skill)?.id;
+      const trained = Number(mobile.skills?.[skillId] ?? mobile.skills?.[d.skill] ?? 0);
+      result.push({ id: d.id, name: d.name, category: d.category, difficulty: d.difficulty,
+        skill: d.skill, trained: trained > 120 ? trained / 10 : trained,
+        min: d.party.min, max: d.party.max, minutes: d.durationMinutes, mode: d.clientMode,
+        completions: Number(mobile.gameSystems?.completions?.[d.id]) || 0,
+        mine: !!run?.mine, status: run?.status, players: run?.players ?? 0 });
+    }
+    return result;
+  }
+
   definitionForInstance(instance) { return instance?.definitionSnapshot ?? this.definition(instance?.systemId); }
 
   activeForSystem(systemId) {
@@ -632,6 +677,29 @@ export class GameSystemRuntime {
     this._publishInstance(instance, next);
     this._dirtyMeta();
     return { ok: true, instance: publicInstance(instance, this.definitionForInstance(instance)) };
+  }
+
+  // Return only private facts needed by the requesting player's gump.
+  // In particular, never put participant account keys into the response.
+  forecast(mobile, systemId) {
+    const instance = this.instanceForPlayer(mobile, systemId);
+    if (!instance || instance.status !== 'active') return null;
+    const definition = this.definitionForInstance(instance);
+    const stage = definition.stages[instance.stageIndex];
+    if (!stage?.allowManual) return null;
+    const row = instance.participants.get(mobile.serial);
+    const skill = skillValue(mobile, stage.skill, this.skills);
+    const now = this.now();
+    const rateLimit = row.actionsInWindow >= definition.antiExploit.maxActionsPerMinute
+      ? row.actionWindowStartedAt + 60_000 : 0;
+    const actions = stage.actions.map((action, index) => {
+      const { tactic, chance, progress, staminaCost } = tacticForecast(definition, stage, row, instance, skill, index);
+      return { action, tactic, chance, staminaCost,
+        progress: Math.min(progress, stage.contributionCap, definition.antiExploit.maxEventContribution),
+        branch: definition.stages.find(s => s.id === stage.nextStageByAction?.[action])?.name };
+    });
+    return { actions, focus: row.focus, streak: row.streak, momentum: instance.momentum,
+      waitSeconds: Math.max(0, Math.ceil((Math.max(rateLimit, row.cooldownUntil) - now) / 1000)) };
   }
 
   join(mobile, systemId, { allowEnhanced = false } = {}) {
@@ -758,24 +826,15 @@ export class GameSystemRuntime {
       return { ok: false, retryAfterMs: participant.cooldownUntil - now, error: 'That activity action is cooling down.' };
     }
     const actionIndex = Math.max(0, stage.actions.indexOf(action));
-    const tactic = actionIndex === 0 ? 'execute' : actionIndex === 1 ? 'support' : 'prepare';
-    const staminaCost = tactic === 'prepare' ? Math.ceil(definition.staminaCost / 2) : definition.staminaCost;
+    const effectiveSkill = skillValue(mobile, stage.skill, this.skills);
+    const { tactic, staminaCost, chance, progress } =
+      tacticForecast(definition, stage, participant, instance, effectiveSkill, actionIndex, amount);
     if ((Number(mobile.stam) || 0) < staminaCost) return { ok: false, error: 'You are too tired.' };
     mobile.stam = Math.max(0, (Number(mobile.stam) || 0) - staminaCost);
     this.world.markMobileVitals?.(mobile);
     participant.cooldownUntil = now + definition.cooldownSeconds * 1000;
-    const effectiveSkill = skillValue(mobile, stage.skill, this.skills);
-    const focusBonus = Math.min(0.20, (participant.focus ?? 0) * 0.025);
-    const momentumBonus = Math.min(0.10, (instance.momentum ?? 0) * 0.005);
-    const tacticBonus = tactic === 'prepare' ? 0.14 : tactic === 'support' ? 0.07 : 0;
-    const chance = Math.max(0.10, Math.min(0.98,
-      0.45 + (effectiveSkill - definition.difficulty * 10) / 150 + focusBonus + momentumBonus + tacticBonus));
     const success = this.random() <= chance;
-    const base = boundedInt(amount, 1, Math.min(1000, stage.contributionCap), 1);
-    const tacticMultiplier = tactic === 'execute' ? 1.2 : tactic === 'support' ? 0.8 : 0.5;
-    const streakMultiplier = 1 + Math.min(0.25, (participant.streak ?? 0) * 0.025);
-    const contribution = success ? Math.max(1,
-      Math.round(base * (1 + effectiveSkill / 100) * tacticMultiplier * streakMultiplier)) : 0;
+    const contribution = success ? progress : 0;
     instance.stageAttempts = (instance.stageAttempts ?? 0) + 1;
     if (success) {
       participant.streak = Math.min(10, (participant.streak ?? 0) + 1);

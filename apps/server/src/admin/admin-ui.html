@@ -1896,6 +1896,58 @@ const operationPanels = [
   ['tests', 'Test runner', 'approved tests'],
   ['audit', 'Audit log', 'events history'],
 ];
+const gameSystemOptions = [
+  ['adventure.ventures', 'Venture atlas', 'Open [ventures to plan a session, follow routes and find activities on any client.'],
+  ['adventure.below', 'The Bell Below', 'Allow [below story dives. Closing the pier preserves saved dives and earned titles.'],
+  ['adventure.wildsong', 'Wildsong', 'Let trackers follow field clues and bind their findings into books with [wildsong.'],
+  ['adventure.hearth', 'The Seven Kitchens', 'Open [hearth community cookpots and the cooks’ journal.'],
+  ['adventure.routes', 'Atlas stories', 'Link existing activity completions into stories and unlock cosmetic journal titles in [ventures.'],
+  ['adventure.oaths', 'Adventurer oaths', 'Allow heroes to take optional challenges during normal play with [oaths.'],
+  ['adventure.heirlooms', 'Heirlooms', 'Open the collection desk and follow the history of exhibits.'],
+  ['adventure.crew', 'Lantern Crew', 'Enable the [crew party desk, signals, trials and tavern games.'],
+  ['adventure.prospect', 'Prospect', '[prospect · Survey a claim, map gas pockets and recover a fossil.'],
+  ['adventure.orchard', 'Orchard', '[orchard · Grow a tree, tend its branches and pick your harvest.'],
+  ['adventure.convoy', 'Convoy', '[convoy · Carry goods through town to the right merchant.'],
+  ['adventure.masque', 'Masque', '[masque · Read the witnesses and unmask a thief in a crowded tavern.'],
+  ['adventure.lifeline', 'Lifeline', '[lifeline · Cross a disaster zone and bring stranded travellers home.'],
+  ['adventure.fair', 'Fair', '[fair · Start a festival and compete in the wind at the archery range.'],
+  ['adventure.orrery', 'Orrery', '[orrery · Ride the star winds, chart the floating islands and bring a passenger home.'],
+  ['adventure.deepways', 'Deepways', '[deepways · Take a lantern down a maze. Escape with relics before it burns out.'],
+  ['adventure.vigil', 'Vigil', '[vigil · Defend a sanctuary against a pack of shadow wolves.'],
+  ['adventure.tactics', 'Activity forecasts', 'Show action costs and odds before an attempt in standard activity windows.'],
+];
+function opsAdventureSettings() {
+  const box = document.getElementById('ops-nodeuo-features');
+  const group = document.getElementById('ops-adventures');
+  const read = () => JSON.parse(box.value || '{}');
+  const refresh = () => {
+    try {
+      const flags = read();
+      if (!flags || typeof flags !== 'object' || Array.isArray(flags)) throw new Error();
+      for (const input of group.querySelectorAll('input')) {
+        input.checked = flags[input.dataset.gameSystem] !== false;
+        input.disabled = false;
+      }
+    } catch { for (const input of group.querySelectorAll('input')) input.disabled = true; }
+  };
+  group.replaceChildren();
+  for (const [id, label, description] of gameSystemOptions) {
+    const row = document.createElement('label');
+    const toggle = document.createElement('input');
+    toggle.type = 'checkbox';
+    toggle.dataset.gameSystem = id;
+    toggle.onchange = () => {
+      const flags = read();
+      flags[id] = toggle.checked;
+      box.value = JSON.stringify(flags, null, 2);
+      box.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    row.append(toggle, ' ' + label + ' · ' + description);
+    group.append(row);
+  }
+  box.oninput = refresh;
+  refresh();
+}
 registerTab('operations', async () => {
   const root = document.getElementById('main');
   root.innerHTML = `
@@ -1939,7 +1991,7 @@ registerTab('operations', async () => {
     <div class="card"><h2>NodeUO feature rollout</h2><div id="ops-flags"></div></div>
   </section>
   <section id="ops-panel-settings" data-ops-panel="settings" hidden>
-    <div class="card"><h2>NodeUO JSON v2 settings</h2><p class="muted">Text-JSON features are negotiated independently. Classic UO clients and proxy sessions remain on the original binary protocol. Changes are validated, stored atomically and published live where possible.</p><label>Default client feature profile<select id="ops-nodeuo-profile"><option value="full">Full</option><option value="enhanced">Enhanced</option><option value="gameplay">Gameplay</option><option value="minimal">Minimal</option><option value="editor">Editor</option><option value="staff">Staff</option></select></label><label>WebTransport HTTPS endpoint<input id="ops-nodeuo-transport" placeholder="https://h3.example.invalid/nodeuo"></label><label>Feature overrides (JSON; false disables an advertised feature)<textarea id="ops-nodeuo-features" rows="7"></textarea></label><label>Theme variables (JSON)<textarea id="ops-nodeuo-theme" rows="6"></textarea></label><label>Localization dictionaries (JSON)<textarea id="ops-nodeuo-localization" rows="10"></textarea></label><label>Advanced services, network budgets and classic-client notices (JSON: ai, voice, instances, cinematics, network, compatibility)<textarea id="ops-nodeuo-advanced" rows="16"></textarea></label><div class="toolbar"><button class="primary" disabled data-min-rank="3" onclick="opsSaveNodeUOSettings()">Save and publish</button><span id="ops-nodeuo-status" class="muted"></span></div></div>
+    <div class="card"><h2>NodeUO JSON v2 settings</h2><p class="muted">Text-JSON features are negotiated independently. Classic UO clients and proxy sessions remain on the original binary protocol. Changes are validated, stored atomically and published live where possible.</p><label>Default client feature profile<select id="ops-nodeuo-profile"><option value="full">Full</option><option value="enhanced">Enhanced</option><option value="gameplay">Gameplay</option><option value="minimal">Minimal</option><option value="editor">Editor</option><option value="staff">Staff</option></select></label><label>WebTransport HTTPS endpoint<input id="ops-nodeuo-transport" placeholder="https://h3.example.invalid/nodeuo"></label><h3>Game systems</h3><div id="ops-adventures"></div><label>Feature overrides (JSON; false disables an advertised feature)<textarea id="ops-nodeuo-features" rows="7"></textarea></label><label>Theme variables (JSON)<textarea id="ops-nodeuo-theme" rows="6"></textarea></label><label>Localization dictionaries (JSON)<textarea id="ops-nodeuo-localization" rows="10"></textarea></label><label>Advanced services, network budgets and classic-client notices (JSON: ai, voice, instances, cinematics, network, compatibility)<textarea id="ops-nodeuo-advanced" rows="16"></textarea></label><div class="toolbar"><button class="primary" disabled data-min-rank="3" onclick="opsSaveNodeUOSettings()">Save and publish</button><span id="ops-nodeuo-status" class="muted"></span></div></div>
   </section>
   <section id="ops-panel-tests" data-ops-panel="tests" hidden>
     <div class="card"><h2>Approved test runner</h2><div id="ops-tests"></div><pre id="ops-test-output"></pre></div>
@@ -2093,7 +2145,7 @@ async function opsCreateBackup(){const r=await api('POST','/api/backups/create',
 async function opsRestoreBackup(){const source=document.getElementById('ops-backup-file').value;if(!await AdminCore.confirmDanger({title:'Restore save backup',message:`Verify and restore ${source}. The current canonical file receives a rollback copy and the shard must restart.`,phrase:'RESTORE',actionLabel:'Restore'}))return;const r=await api('POST','/api/backups/restore',{source});await opsRefresh('storage');document.getElementById('ops-backup-result').innerHTML=`<pre>${esc(JSON.stringify(r,null,2))}</pre>`}
 async function opsApplyMigration(file){if(!await AdminCore.confirmDanger({title:'Apply snapshot migration',message:`Apply the reviewed migration plan to ${file}? A rollback backup is created first.`,phrase:'MIGRATE',actionLabel:'Migrate'}))return;const r=await api('POST','/api/migrations/apply',{file});document.getElementById('ops-migrations').innerHTML=`<pre>${esc(JSON.stringify(r,null,2))}</pre>`}
 async function opsSaveFlag(){const body={name:document.getElementById('ops-flag-name').value,enabled:document.getElementById('ops-flag-enabled').checked,nodeUOOnly:document.getElementById('ops-flag-nodeuo').checked,rollout:{percent:+document.getElementById('ops-flag-percent').value}};await api('PUT','/api/feature-flags',body);await opsRefresh('delivery')}
-async function opsLoadNodeUOSettings(){const r=await api('GET','/api/nodeuo/settings');document.getElementById('ops-nodeuo-profile').value=r.defaultProfile??'full';document.getElementById('ops-nodeuo-transport').value=r.webTransportUrl??'';document.getElementById('ops-nodeuo-features').value=JSON.stringify(r.features??{},null,2);document.getElementById('ops-nodeuo-theme').value=JSON.stringify(r.theme?.variables??{},null,2);document.getElementById('ops-nodeuo-localization').value=JSON.stringify(r.localization??{},null,2);document.getElementById('ops-nodeuo-advanced').value=JSON.stringify({ai:r.ai??{},voice:r.voice??{},instances:r.instances??[],cinematics:r.cinematics??{},network:r.network??{},compatibility:r.compatibility??{}},null,2);document.getElementById('ops-nodeuo-status').textContent=`schema ${r.schema??1} · revision ${r.revision??1}`}
+async function opsLoadNodeUOSettings(){const r=await api('GET','/api/nodeuo/settings');document.getElementById('ops-nodeuo-profile').value=r.defaultProfile??'full';document.getElementById('ops-nodeuo-transport').value=r.webTransportUrl??'';document.getElementById('ops-nodeuo-features').value=JSON.stringify(r.features??{},null,2);opsAdventureSettings();document.getElementById('ops-nodeuo-theme').value=JSON.stringify(r.theme?.variables??{},null,2);document.getElementById('ops-nodeuo-localization').value=JSON.stringify(r.localization??{},null,2);document.getElementById('ops-nodeuo-advanced').value=JSON.stringify({ai:r.ai??{},voice:r.voice??{},instances:r.instances??[],cinematics:r.cinematics??{},network:r.network??{},compatibility:r.compatibility??{}},null,2);document.getElementById('ops-nodeuo-status').textContent=`schema ${r.schema??1} · revision ${r.revision??1}`}
 async function opsSaveNodeUOSettings(){const status=document.getElementById('ops-nodeuo-status');try{const advanced=JSON.parse(document.getElementById('ops-nodeuo-advanced').value||'{}'),body={defaultProfile:document.getElementById('ops-nodeuo-profile').value,webTransportUrl:document.getElementById('ops-nodeuo-transport').value,features:JSON.parse(document.getElementById('ops-nodeuo-features').value||'{}'),theme:{variables:JSON.parse(document.getElementById('ops-nodeuo-theme').value||'{}')},localization:JSON.parse(document.getElementById('ops-nodeuo-localization').value||'{}'),ai:advanced.ai??{},voice:advanced.voice??{},instances:advanced.instances??[],cinematics:advanced.cinematics??{},network:advanced.network??{},compatibility:advanced.compatibility??{}},r=await api('PUT','/api/nodeuo/settings',body);if(r.error)throw new Error(r.error);status.textContent=`published schema ${r.schema} · revision ${r.revision}`;delete status.closest('[data-ops-panel]').dataset.edited;flashToast('NodeUO JSON v2 settings published')}catch(e){status.textContent=e.message}}
 let opsTestPoll=null;
 async function opsStartTest(){const suite=document.getElementById('ops-test-suite').value,r=await api('POST','/api/test-jobs',{suite});await opsWatchTest(r.job.id)}

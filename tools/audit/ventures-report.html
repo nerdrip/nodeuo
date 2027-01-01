@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NodeUO · Atlas wypraw</title>
+<style>
+:root{color-scheme:dark;--ink:#f6f0dc;--faint:#b5cbc7;--mint:#8be2ca;--amber:#f5ce80;--line:#29434a;--navy:#08181e;--deep:#050e13}
+*{box-sizing:border-box}
+body{margin:0;background:var(--deep);color:var(--ink);font:16px/1.53 "Segoe UI",sans-serif}
+button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}
+a{color:inherit;text-decoration:none}
+button,input,select{background:#102830;border:1px solid #335459;border-radius:6px;padding:.56em .86em}
+img{display:block;width:100%}button:hover,a:hover{color:var(--amber);border-color:#917e55}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+main,.wrap{width:min(1190px,91vw);margin:auto}
+header .wrap,nav,.flex,.controls,.modes{display:flex;align-items:center;gap:18px}
+header .wrap,.spread{justify-content:space-between}
+header{background:#07141af2;border-bottom:1px solid #365154}
+header .wrap{min-height:66px}
+.brand{font:600 19px Georgia;letter-spacing:3px}
+.brand svg{height:36px;width:36px;color:var(--amber);vertical-align:middle;margin-right:10px}
+nav a,.label,.muted,figcaption{color:var(--faint)}nav a{font-size:14px}
+.hero{background-color:#061319;background-position:right center;background-size:max(64%, 770px) auto;background-repeat:no-repeat;position:relative;isolation:isolate;border-bottom:1px solid #425961}
+.hero:after{position:absolute;inset:0;content:'';background:linear-gradient(90deg,#061319 36%,#061319ce 45%,#06131944 58%,transparent 74%),linear-gradient(0deg,#0511177a,transparent 28%);z-index:-1}
+.hero .wrap{padding:60px 0 56px}
+.label,.eyebrow{font-size:12px;letter-spacing:2.4px;font-weight:650;text-transform:uppercase}
+.eyebrow{color:var(--amber)}
+h1,h2,h3,p,figure{margin:0}
+h1,h2,h3{font-family:Georgia,serif;font-weight:400;text-wrap:balance;line-height:1.12}
+h1{font-size:clamp(40px,5.25vw,80px);letter-spacing:-.043em;margin:12px 0 15px}
+.hero p{font-size:18px;max-width:510px;color:#e3ece5;text-wrap:pretty}
+.hero .flex{margin-top:27px}
+.cta{display:inline-block;background:var(--amber);color:#171e1c;padding:12px 18px;font-weight:650;border-radius:5px}
+.cta:hover{color:#172126;background:#ffe5a7}
+.sound,.reset{background:transparent}
+#play{background:#07161aa8}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);padding:26px 0;border-bottom:1px solid var(--line);margin-bottom:18px}
+.stats div{border-right:1px solid var(--line);padding-left:12%;color:var(--faint)}
+.stats div:first-child{padding-left:0}.stats div:last-child{border:0}
+.stats strong{font:normal 37px Georgia;color:var(--amber);margin-right:8px;vertical-align:middle}
+section{padding:30px 0 48px;scroll-margin-top:12px}
+h2{font-size:clamp(32px,3.8vw,48px);letter-spacing:-.025em;margin-bottom:12px}
+h3{font-size:26px}p{max-width:75ch}p+p{margin-top:.7em}
+.choices,.gallery,.stories,.grid{display:grid;gap:16px}
+.choices{grid-template-columns:repeat(4,1fr);margin:24px 0 4px}
+.pick{isolation:isolate;position:relative;overflow:hidden;text-align:left;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;height:158px;padding:17px;border-radius:6px;border-color:#344b4d;background:#092026}
+.pick img,.pick:before{position:absolute;inset:0;height:100%;object-fit:cover;z-index:-2}
+.pick:before{content:'';background:linear-gradient(#04121600 10%,#05131bd9 76%,#05131b);z-index:-1}
+.pick b{font:normal 23px/1.18 Georgia;color:#fff4d6;text-shadow:0 1px 5px #000}
+.pick span{margin-top:6px;font-size:13px;font-weight:600;color:#b1f2df}
+.pick:hover,.pick[aria-pressed=true]{border-color:var(--amber);box-shadow:0 0 0 1px var(--amber)}
+.modes{gap:26px;border-bottom:1px solid var(--line);margin:27px 0 16px}
+.modes button{padding:8px 0 12px;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--faint);background:none;font-weight:600}
+.modes button[aria-pressed=true]{color:var(--amber);border-color:var(--amber)}
+.controls{gap:10px;flex-wrap:wrap}
+input[type=search]{flex:1;min-width:215px}
+input::placeholder{color:#a6babb}
+#count{font-variant-numeric:tabular-nums;color:var(--mint);margin-left:auto}
+#explain{margin-top:14px;font-size:14px;color:var(--faint)}
+#rows{margin-top:25px}
+.group{margin:0 0 28px;background:var(--navy);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.group .intro{padding:20px 24px;background:linear-gradient(120deg,#14343d,#0c2129)}
+.group .intro p{color:#c4d9d4;font-size:15px;max-width:95ch;margin:9px 0 0}
+code,.tag{font-family:Consolas,monospace;font-size:15px;color:var(--mint)}
+a.cmd{cursor:pointer}
+.entry{display:grid;grid-template-columns:48px 1fr;gap:10px;padding:12px 24px;border-top:1px solid #1d353f}
+.entry span,.number{font:14px/1.75 Consolas,monospace;color:#ccad70}
+.entry:hover{background:#0d252d}
+.stories,.grid{grid-template-columns:repeat(2,1fr)}
+.story,.box{background:var(--navy);border:1px solid var(--line);border-radius:7px;padding:24px}
+.story h3,.box h3{margin:4px 0 12px}.story p,.box p{color:#c0d0cc}
+.story ol{color:var(--ink);padding-left:22px}
+.story footer{color:var(--amber);border-top:1px solid var(--line);padding-top:10px;font-size:14px}
+.star{color:var(--amber);font-size:13px}
+.table{overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:15px;text-align:left}
+th{color:var(--mint);font-weight:500;white-space:nowrap}td,th{padding:10px 12px;border-bottom:1px solid var(--line)}tr:nth-child(even){background:var(--navy)}
+.gallery{grid-template-columns:repeat(3,1fr);margin-top:23px}
+.photo{display:block;text-align:left;padding:0;overflow:hidden;background:var(--navy)}
+.photo img{aspect-ratio:1.55;object-fit:cover;object-position:top}
+.photo span{display:block;padding:10px 14px;font-size:15px}
+#media,#tests{border-top:1px solid var(--line)}
+#media .controls{margin-top:18px}
+#media h3{margin-top:30px}
+#art .photo img{aspect-ratio:1.8}
+#art{grid-template-columns:repeat(4,1fr);gap:10px}
+dialog{background:var(--navy);color:var(--ink);border:1px solid #44666d;border-radius:8px;max-width:96vw;padding:12px}
+dialog img{max-height:78vh;object-fit:contain;max-width:90vw;width:auto;margin:auto}
+dialog::backdrop{background:#000d}
+dialog .flex{margin-top:12px}
+dialog button{padding:6px 12px}
+#edition button[aria-pressed=true]{color:var(--deep);background:var(--amber);border-color:var(--amber)}
+#edition button{font-size:14px;padding:.5em .63em}
+#evidence{margin:18px 0 22px;display:flex;gap:14px;flex-wrap:wrap;color:var(--mint)}
+#evidence span{border-left:2px solid #488579;padding:3px 12px}
+#end{padding:24px 0;border-top:1px solid var(--line);color:var(--faint);font-size:14px}
+#more{margin-top:20px}
+[hidden]{display:none!important}
+@media(min-width:1550px){.hero{background-size:61% auto}}
+@media(max-width:980px){.choices,#art{grid-template-columns:repeat(2,1fr)}.stats strong{display:block}.gallery{grid-template-columns:repeat(2,1fr)}.hero{background-size:auto 100%}.hero:after{background:linear-gradient(90deg,#061319f5 4%,#061319b8 40%,#06131915)}.hero p{max-width:420px}.hero .wrap{padding:45px 0}}
+@media(max-width:670px){nav{gap:12px}nav a{font-size:13px}.brand{font-size:16px;letter-spacing:1px}.brand svg{margin-right:3px;width:27px}nav a:first-child{display:none}.hero{background-size:auto 81%;background-position:66% top}.hero:after{background:linear-gradient(0deg,#07171d 19%,#07171dee 33%,#07171d40 74%,transparent)}.hero .wrap{padding:182px 0 30px}.hero p{font-size:16px}.hero .flex{gap:10px;flex-wrap:wrap;font-size:15px}.stats{grid-template-columns:1fr 1fr;row-gap:15px;font-size:14px}.stats div:nth-child(odd){padding:0}.stats div:nth-child(even){border:0}.stats strong{font-size:30px}.choices,.gallery,.stories,.grid{gap:10px}.gallery,.stories,.grid{grid-template-columns:1fr}.pick{padding:10px;height:135px}.pick b{font-size:19px}.pick span{font-size:12px}.modes{gap:14px;font-size:14px}.controls>*{max-width:100%}.controls select{width:100%}#q{width:100%;flex-basis:100%}.group .intro,.entry,.story,.box{padding:14px}.entry{grid-template-columns:28px 1fr;gap:8px;font-size:15px}h3{font-size:22px}.intro .flex{flex-wrap:wrap;gap:6px}dialog .flex{flex-wrap:wrap;gap:5px}#caption{width:100%}}
+</style>
+<body id="top">
+<header><div class="wrap"><a class="brand" href="#top"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor"><circle cx="20" cy="20" r="15"/><path d="M20 1L24 16L39 20L24 24L20 39L16 24L1 20L16 16Z"/><path fill="currentColor" d="M20 8L24 20H16Z"/></svg>NODEUO</a><nav><a href="#index">Spis zmian</a><a href="#media">Galeria</a><a href="#tests">Zgodność i testy</a></nav></div></header>
+<div class="hero"><div class="wrap">
+<div class="eyebrow">Kronika zmian &nbsp; / &nbsp; Styczeń 2027 · tom II</div>
+<h1>Podniebny port</h1>
+<p>Wystartuj sterowcem, znajdź złodzieja na maskaradzie albo poprowadź ostatni prom przez powódź. Dziewięć nowych przygód czeka w drugim tomie Atlasu.</p>
+<div class="flex"><a class="cta" href="#index">Poznaj wyprawy ↓</a><button type="button" class="sound" id="play" data-sound="bell">▷ &nbsp; Usłysz dzwon</button></div>
+</div></div>
+<main>
+<div class="stats"><div><strong id="total"></strong>wdrożonych zmian</div><div><strong>286</strong>nowości w tomie II</div><div><strong>24</strong>ilustracje</div><div><strong>34</strong>opowieści</div></div>
+<section id="index">
+<h2>Od czego zacząć?</h2>
+<p class="muted">Na serwerze NodeUO wpisz <code>[ventures harbour</code> lub wybierz <b>Folio → Shard</b>. Skrót <b>Alt+Shift+Y</b> otwiera pulpit podróżnika. Wybierz dział, by zobaczyć pierwsze zadanie.</p>
+<div class="controls" id="edition" style="margin-top:22px"><button data-edition="2">Nowe 286</button><button data-edition="1">Pierwsze 214</button><button data-edition="0">Pełne 500</button><a href="#lookup" style="color:var(--mint)">Przejdź do listy ↓</a></div>
+<div class="choices" id="choices"></div>
+<div id="lookup">
+<div class="modes" aria-label="Rodzaj listy"><button data-mode="0">Zmiany</button><button data-mode="1">Opowieści</button><button data-mode="2">Aktywności</button></div>
+<div class="controls"><input type="search" id="q" placeholder="Szukaj po nazwie, komendzie lub opisie…" aria-label="Szukaj w spisie"><select id="group" aria-label="Zakres"></select><button class="reset" id="reset">Wyczyść</button><div id="count" role="status"></div></div>
+<p id="explain"></p><div id="rows"></div></div></section>
+<section id="media">
+<h2>Z gry</h2>
+<p class="muted">Wybrane zrzuty z odizolowanego świata GM Land. Kliknij, aby powiększyć. Strzałki zmieniają obraz, Esc zamyka podgląd.</p>
+<div class="gallery" id="shots"></div><button id="more" aria-expanded="false">Pokaż pozostałe ujęcia</button>
+<h3>Ilustracje i dźwięki</h3>
+<div id="art" class="gallery"></div>
+<div class="controls"><button data-sound="bell">▷ Dzwon</button><button data-sound="winch">▷ Wyciągarka</button><button data-sound="spark">▷ Odkrycie</button><button id="mute">Zatrzymaj</button><span id="playing" class="muted" role="status"></span></div>
+</section>
+<section id="tests">
+<h2>Co działa w której parze?</h2>
+<div id="evidence"></div><p class="muted" id="checks" style="margin-bottom:20px;max-width:100%"></p>
+<div class="grid">
+<article class="box"><div class="eyebrow">01 &nbsp; / &nbsp; Obie strony NodeUO</div><h3>Pełna oprawa</h3><p>Serwer prowadzi rozgrywkę. Po uzgodnieniu funkcji klient dodaje ilustrowane okna, 16 skrótów Folio i dźwięki. Możesz wyłączyć ilustracje. Administrator ma 18 niezależnych przełączników.</p></article>
+<article class="box"><div class="eyebrow">02 &nbsp; / &nbsp; Nasz serwer</div><h3>Klasyczny klient UO</h3><p>Atlas i 15 przygód używają zwykłych okien UO. Z dotychczasowego katalogu 94 aktywności mają ścieżkę standardową. Odkryjesz wszystkie 34 finały. Sześć tytułów za komplet wymaga rozszerzenia NodeUO.</p></article>
+<article class="box"><div class="eyebrow">03 &nbsp; / &nbsp; Nasz klient</div><h3>Inny serwer</h3><p>Alt+Shift+N otwiera lokalny notatnik, a Alt+Shift+Y pulpit wyprawy. Oba działają na podstawie danych otrzymanych z serwera. Pomiar drogi jest przybliżony. Licznik zapasów widzi tylko przekazaną zawartość toreb. Przygody wymagają odpowiednich skryptów na serwerze.</p></article>
+<article class="box"><div class="eyebrow">04 &nbsp; / &nbsp; Zakres próby</div><h3>Co sprawdzono</h3><p>Testowy klient TCP przeszedł od logowania przez wybór postaci do pierwszego tropu w Britain i pomyślnego powrotu sterowcem, bez rozszerzeń. Przeglądarka przeszła m.in. zagadki dzwonu, tropienie i gotowanie. Testy obejmują też zapis świata, przydomki, walkę i zmianę cen.</p><p>Nie testowano osobnych aplikacji desktopowych ani publicznych serwerów. Zmiany pozostają lokalne. Loty, labirynt i obrona trzech przejść to gry turowe w oknach UO. Zwierzęta w Wildsong reprezentują tropy i efekty. Kuchnie obsługuje się w oknie po dotarciu na plac.</p></article>
+</div>
+</section>
+<div class="flex spread" id="end"><span>NodeUO · Raport lokalny · Działa offline</span><a href="#top">Wróć na górę ↑</a></div>
+</main>
+<dialog id="zoom" aria-label="Podgląd obrazu"><img alt="" id="big"><div class="flex spread"><span id="caption"></span><button id="prev" aria-label="Poprzedni">←</button><button id="next" aria-label="Następny">→</button><button id="close">Zamknij</button></div></dialog>
+<script>
+'use strict';
+const data=/*REPORT*/null;
+const $=id=>document.getElementById(id);
+const esc=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const simplify=value=>value.toLowerCase().replaceAll('ł','l').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const list=$('rows'),select=$('group'),query=$('q');
+const topics={world:'Świat',pve:'PvE',narrative:'Fabuła',economy:'Gospodarka',pvp:'PvP',culture:'Kultura',progression:'Rozwój'};
+const artNames={skyship:'Sterowiec',orrery:'Planetarium',vigil:'Straż',deepways:'Podziemia',ledger:'Paszport',wayfinder:'Wędrowniczka',convoy:'Karawana',prospect:'Kopalnia',orchard:'Sad',lifeline:'Ratunek',fair:'Festyn',masque:'Maskarada',atlas:'Atlas',bell:'Dzwon',city:'Miasto',crew:'Załoga',dawn:'Świt',forge:'Kuźnia',hearth:'Kuchnia',heirlooms:'Pamiątki',oaths:'Przysięgi',port:'Port',stories:'Opowieści',wildsong:'Tropy'};
+const labels=['Wybór tomu dotyczy zmian. Opowieści i aktywności mają wspólny katalog. Lista obejmuje mechaniki, poszczególne próby i ulepszenia interfejsu. Numeracja pozostaje stała po filtrowaniu.',
+  'W grze wybierz Stories. Dwa różne zwycięstwa odsłaniają finał, trzy dają prawo do tytułu. Kolejność dowolna. Gwiazdka oznacza przystanek wymagający NodeUO.',
+  'To istniejący katalog, który łączy Atlas. Czas oznacza limit. Wpisz [ventures i nazwę wybranej aktywności, aby otworzyć jej kartę.'];
+const sections=[['Wszystkie działy',...data.chapters.map(c=>c.name)],['Wszystkie opowieści','Komplet w klasycznym UO','Komplet wymaga NodeUO'],['Wszystkie dziedziny',...Object.values(topics),'Tylko standardowe','Wymagają NodeUO']];
+const all=[data.count,data.stories.length,data.catalogue.length];
+let mode=0,edition=2;
+const inVolume=c=>edition===0||(edition===1?c.start<=214:c.start>214);
+const editionButtons=[...document.querySelectorAll('[data-edition]')];
+editionButtons.forEach(b=>b.onclick=()=>{edition=+b.dataset.edition;setMode(0)});
+$('total').textContent=data.count;
+document.querySelector('.hero').style.backgroundImage='url('+data.art.skyship+')';
+$('evidence').innerHTML=[...data.tests,'Przeglądarka · '+data.screens+' widoków','Protokół UO · test TCP'].map(s=>'<span>'+esc(s)+'</span>').join('');
+$('checks').textContent=data.checks.join(' ');
+const choices=[];
+for(const [i,c] of data.chapters.entries()){
+  const b=document.createElement('button');
+  b.className='pick';
+  b.innerHTML='<img alt="" src="'+data.art[c.art]+'"><b>'+esc(c.name)+'</b><span>['+esc(c.command)+' &nbsp;·&nbsp; '+c.items.length+'</span>';
+  b.onclick=()=>{setMode(0,i+1);$('lookup').scrollIntoView()};
+  $('choices').append(b);choices.push(b);
+}
+const modes=[...document.querySelectorAll('[data-mode]')];
+for(const b of modes)b.onclick=()=>setMode(+b.dataset.mode);
+function setMode(m,selected=0){
+  mode=m;query.value='';select.replaceChildren(...sections[m].map((v,i)=>new Option(v,String(i))));
+  select.selectedIndex=selected;
+  editionButtons.forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.edition===edition)));
+  data.chapters.forEach((c,i)=>{
+    choices[i].hidden=!inVolume(c);
+    if(!mode){select.options[i+1].hidden=!inVolume(c);select.options[i+1].disabled=!inVolume(c);}
+  });
+  if(!mode)select.options[0].textContent=edition===2?'Tom II · wszystkie działy':edition===1?'Tom I · wszystkie działy':'Wszystkie działy';
+  modes.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===mode)));
+  $('explain').textContent=labels[mode];
+  render();
+}
+function render(){
+  const target=select.selectedIndex;
+  const keys=simplify(query.value.trim()).split(/\s+/);
+  const match=s=>keys.every(word=>simplify(s).includes(word));
+  choices.forEach((b,i)=>b.setAttribute('aria-pressed',String(!mode&&target===i+1)));
+  let n=0,html='';
+  list.className=['','stories','table'][mode];
+  if(!mode){
+    for(const [i,c] of data.chapters.entries()){
+      if(!inVolume(c)||(target&&i!==target-1))continue;
+      let rows='';
+      for(const [j,item] of c.items.entries()){
+        const num=String(c.start+j).padStart(3,'0');
+        if(!match([num,c.name,'['+c.command,item].join(' ')))continue;
+        rows+='<div class="entry"><span>'+num+'</span><div>'+esc(item)+'</div></div>';n++;
+      }
+      if(rows)html+='<article class="group"><div class="intro"><div class="flex spread"><h3>'+esc(c.name)+'</h3><code>['+esc(c.command)+'</code></div><p>'+esc(c.intro)+'</p></div>'+rows+'</article>';
+    }
+  }else if(mode===1){
+    for(const [i,s] of data.stories.entries()){
+      const enhanced=s.stops.some(d=>d.enhanced);
+      if(target&&target!==(enhanced?2:1))continue;
+      if(!match([s.title,s.honour,s.hook,...s.ids,...s.stops.map(d=>d.name)].join(' ')))continue;
+      const stops=s.stops.map(d=>'<li>'+esc(d.name)+(d.enhanced?' <span class="star">★ NodeUO</span>':'')+'</li>').join('');
+      html+='<article class="story"><div class="number">'+String(i+1).padStart(2,'0')+' / '+data.stories.length+'</div><h3>'+esc(s.title)+'</h3><p lang="en">'+esc(s.hook)+'</p><ol>'+stops+'</ol><footer>Tytuł &nbsp;·&nbsp; '+esc(s.honour)+'</footer></article>';n++;
+    }
+  }else{
+    for(const d of data.catalogue){
+      const enhanced=d.clientMode==='enhanced',group=topics[d.category];
+      if(target&&sections[2][target]!==group&&target!==(enhanced?9:8))continue;
+      if(!match([d.name,d.id,group,d.skill,d.category].join(' ')))continue;
+      const row=[d.name,group,d.skill,d.party.min+'–'+d.party.max,d.durationMinutes+' min',d.difficulty+'/10',enhanced?'NodeUO':'Oba'];
+      html+='<tr>'+row.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>';n++;
+    }
+    if(n)html='<table><thead><tr><th>Aktywność</th><th>Dziedzina</th><th>Umiejętność</th><th>Gracze</th><th>Limit</th><th>Trudność</th><th>Klient</th></tr></thead><tbody>'+html+'</tbody></table>';
+  }
+  $('count').textContent=n+' z '+(!mode&&edition?edition===2?286:214:all[mode]);
+  list.innerHTML=html||'<p class="muted">Brak wyników. Spróbuj krótszego słowa albo wyczyść filtry.</p>';
+}
+select.onchange=query.oninput=render;
+$('reset').onclick=()=>{setMode(mode);query.focus()};
+setMode(0);
+let photos=[],at=0;
+const zoom=$('zoom');
+function show(index){
+  at=(index+photos.length)%photos.length;
+  const img=photos[at];$('big').src=img.src;$('big').alt=img.label;
+  $('caption').textContent=(at+1)+' / '+photos.length+' · '+img.label;
+  if(!zoom.open)zoom.showModal();
+}
+function gallery(id,images){
+  images.forEach((item,i)=>{
+    const b=document.createElement('button');
+    b.className='photo';b.hidden=id==='shots'&&i>=6;
+    b.innerHTML='<img loading="lazy" alt="" src="'+item.src+'"><span>'+esc(item.label)+'</span>';
+    b.onclick=()=>{photos=images;show(i)};
+    $(id).append(b);
+  });
+}
+gallery('shots',data.captures);
+gallery('art',Object.entries(data.art).map(([id,src])=>({src,label:artNames[id]})));
+$('more').onclick=()=>{
+  const more=$('more').getAttribute('aria-expanded')!=='true';
+  [...$('shots').children].slice(6).forEach(b=>b.hidden=!more);
+  $('more').textContent=more?'Zwiń galerię':'Pokaż pozostałe ujęcia';
+  $('more').setAttribute('aria-expanded',String(more));
+  if(!more)$('media').scrollIntoView();
+};
+$('prev').onclick=()=>show(at-1);$('next').onclick=()=>show(at+1);$('close').onclick=()=>zoom.close();
+zoom.onkeydown=e=>{if(e.key==='ArrowRight')show(at+1);if(e.key==='ArrowLeft')show(at-1)};
+let audio;
+const stop=()=>{audio?.pause();$('playing').textContent=''};
+$('mute').onclick=stop;
+document.querySelectorAll('[data-sound]').forEach(b=>b.onclick=async()=>{
+  stop();
+  const id=b.dataset.sound;
+  audio=new Audio(data.cues[id]);audio.volume=.55;
+  $('playing').textContent='Gra '+({bell:'dzwon',spark:'odkrycie',winch:'wyciągarka'})[id];
+  audio.onended=()=>{$('playing').textContent=''};
+  try{await audio.play()}catch{$('playing').textContent='Odtwarzanie niedostępne w tej przeglądarce.'}
+});
+</script>
+</body></html>

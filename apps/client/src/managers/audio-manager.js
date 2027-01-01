@@ -368,6 +368,33 @@ class AudioManager {
     src.start();
   }
 
+  // Only these local assets can be selected. Use the same gain, mute and
+  // tab suspension as ordinary UI sounds. Missing audio is non-fatal.
+  async playVentureCue(cue) {
+    if (!['bell', 'spark', 'winch'].includes(cue) || !this._ui || this.ctx?.state !== 'running') return;
+    const now = performance.now();
+    if (now - (this._ventureAt ?? -Infinity) < 420) return;
+    this._ventureAt = now;
+    const key = 'venture:' + cue;
+    let buffer = this._buffers.get(key);
+    try {
+      if (!buffer) {
+        const response = await fetch('/custom/ventures/' + cue + '.mp3');
+        if (!response.ok) return;
+        buffer = await this.ctx.decodeAudioData(await response.arrayBuffer());
+        this._buffers.set(key, buffer);
+      }
+      if (this._ventureAt !== now || performance.now() - now > 1500 || this.ctx.state !== 'running') return;
+      const source = this.ctx.createBufferSource();
+      const gain = this.ctx.createGain();
+      gain.gain.value = cue === 'bell' ? 0.9 : 0.5;
+      source.buffer = buffer;
+      source.connect(gain);
+      gain.connect(this._ui);
+      source.start();
+    } catch { /* Optional, including browsers without MP3 decoding. */ }
+  }
+
   /** One source path for remote sounds and movement feedback. Caller-
    *  supplied volume and the user slider multiply spatial attenuation. */
   async playAt(id, x, y, map, volume=1, z, localStep=false) {

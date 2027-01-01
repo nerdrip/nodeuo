@@ -3227,7 +3227,7 @@ function nudgeItemProperties(state, item) {
 
 const PICKUP_RANGE = 3; // Chebyshev tile distance; ServUO uses 3 for ground.
 
-function syncMobileEquipmentIndex(world, mob) {
+export function syncMobileEquipmentIndex(world, mob) {
   if (!world || !mob) return;
   const map = mob.equipment instanceof Map ? mob.equipment : new Map();
   map.clear();

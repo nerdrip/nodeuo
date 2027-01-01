@@ -3,7 +3,7 @@
 const stamp = t => new Date(t).toISOString().slice(0, 10);
 const clock = t => [Math.floor(t), Math.floor(t * 60) % 60].map(v => String(v).padStart(2, '0')).join(':');
 
-export function folio(api, state, title) {
+export function folio(api, state, title, distinctButtons = false) {
   const actor = state.mobile;
   const service = api.systems?.livingWorld;
   if (!actor || state._closed) return null;
@@ -14,12 +14,14 @@ export function folio(api, state, title) {
   const layout = ['{ page 0 }', '{ resizepic 0 0 5054 570 460 }', '{ checkertrans 12 12 546 436 }'];
   const texts = [];
   const controls = [];
+  const first = distinctButtons
+    ? (state._titleButton = ((state._titleButton ?? 100) % 10000000) + 32) : 0;
   const text = (x, y, value, hue = 1153, width = 548 - x) => {
     layout.push('{ croppedtext ' + x + ' ' + y + ' ' + width + ' 22 ' + hue + ' ' + texts.length + ' }');
     texts.push(String(value));
   };
   const button = (x, y, label, action, width = 548 - x) => {
-    const id = controls.push(action);
+    const id = first + controls.push(action);
     layout.push('{ button ' + x + ' ' + y + ' 4005 4007 1 0 ' + id + ' }');
     text(x + 33, y, label, 1153, width - 33);
   };
@@ -50,7 +52,7 @@ export function folio(api, state, title) {
     }, response => {
       if (!active || state.mobile !== actor || actor.client !== state || state._closed) return;
       active = false;
-      controls[response.buttonId - 1]?.(response.textEntries ?? []);
+      controls[response.buttonId - first - 1]?.(response.textEntries ?? []);
     });
   }
   text(24, 21, title, 53, 469);
@@ -101,7 +103,7 @@ function open(api, state, screen, offset = 0, selected) {
     neighbours: 'Behind the counter', relief: 'Town hall   /   urgent orders', townhistory: 'The town chronicle',
     curator: 'Open your own museum', close: 'Close this exhibition', heirs: 'Family heirlooms',
     inherit: 'Pass on the original', titles: 'Titles earned in the world',
-  })[screen]);
+  })[screen], screen === 'titles');
   if (!f) return;
   const { actor, service, text, button, show, page, field } = f;
   const go = (key, index = 0, value) => open(api, state, key, index, value);
@@ -110,12 +112,22 @@ function open(api, state, screen, offset = 0, selected) {
     go(to, index);
   };
   if (screen === 'titles') {
-    const titles = actor._annals?.honours ?? [];
+    const query = typeof selected === 'string' ? selected : '';
+    const titles = (actor._annals?.honours ?? []).filter(t => t.toLowerCase().includes(query));
+    const total = Math.ceil(titles.length / 7);
+    const index = Math.max(0, Math.min(offset, total - 1));
     text(24, 62, 'Your public title   /   ' + (actor._annals?.epithet || 'None'), 70);
-    if (!titles.length) text(24, 118, 'Win a fair, help resolve a crisis or create a masterwork.');
-    titles.slice(0, 7).forEach((title, i) => button(24, 101 + i * 31, title,
-      () => act({ action: 'title', title }, 'titles')));
-    button(24, 342, 'Remove title', () => act({ action: 'title' }, 'titles'));
+    if (!titles.length) text(24, 118, query ? 'No matching titles.' : 'Win a fair, help resolve a crisis or create a masterwork.');
+    const select = title => {
+      state.sendSystemMessage(service.record(actor, { action: 'title', title }));
+      go('titles', index, query);
+    };
+    titles.slice(index * 7, index * 7 + 7).forEach((title, i) => button(24, 95 + i * 30,
+      (title === actor._annals?.epithet ? '* ' : '') + title, () => select(title)));
+    button(24, 310, 'Remove title', () => select(null), 206);
+    if (query) button(249, 310, 'Show all titles', () => go('titles'));
+    else text(249, 310, 'Filter with [titles <word>', 70);
+    page(index, total, i => go('titles', i, query));
   } else if (screen === 'heirs') {
     text(24, 60, selected.title, 53);
     text(24, 90, 'Choose an offline character on this account.', 70);
@@ -350,6 +362,7 @@ function open(api, state, screen, offset = 0, selected) {
 
 export default function register(api) {
   const commands = [
+    ['titles', 'titles', 'Choose an earned title, optionally filtering by part of its name.'],
     ['herald', 'herald', 'Read live dispatches and post a signed notice for the next 24 hours.'],
     ['townlife', 'town', 'Visit a merchant, see their routine, help the workshop or read market news.'],
     ['legends', 'legends', 'Record a keepsake, or use [legends <serial> for a worn or carried item.'],
@@ -360,6 +373,7 @@ export default function register(api) {
   for (const [command, key, description] of commands) {
     api.commands.register({ name: command, access: 'Player', help: '[' + command + ' — ' + description,
       run: ({ state }, args = []) => {
+        if (key === 'titles') return open(api, state, 'titles', 0, args.join(' ').slice(0, 64).trim().toLowerCase());
         if (key === 'herald') return api.systems.herald.open(state, api.gumps);
         if (key !== 'legends' || !args.length) return open(api, state, key);
         const serial = Number(args[0]);

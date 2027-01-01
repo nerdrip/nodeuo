@@ -1,6 +1,9 @@
 import { NodeUOFeature } from '@uo/nodeuo-protocol';
 import { sendNodeUOEvent } from './nodeuo-modern.js';
 
+const adventureCommands = new Set(['ventures', 'below', 'wildsong', 'crew', 'hearth', 'oaths', 'heirlooms',
+  'prospect', 'orchard', 'convoy', 'masque', 'lifeline', 'fair', 'orrery', 'deepways', 'vigil']);
+
 /** Push the filtered shard command catalogue to one negotiated client. */
 export function pushCommandCatalogue(state) {
   if (!state || (!state.send && !state.sendNodeUOMessage)
@@ -26,6 +29,7 @@ export function pushCommandCatalogue(state) {
     for (const command of source) {
       if (!command || typeof command.name !== 'string' || !command.name) continue;
       const name = command.name.toLowerCase();
+      if (adventureCommands.has(name) && state.ctx.nodeUOSettings?.value?.features?.['adventure.' + name] === false) continue;
       if (seen.has(name) || (accessOrder[command.access ?? 'Admin'] ?? 4) > level) continue;
       seen.add(name);
       commands.push({ name, help: command.help ?? '', access: command.access ?? 'Admin' });

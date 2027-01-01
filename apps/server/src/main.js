@@ -8,6 +8,8 @@ import { config, validateConfig } from './config.js';
 import { resolveSaveDir } from './save-dir.js';
 import { createHerald } from './systems/realm-press.js';
 import { createLivingWorld } from './systems/living-world.js';
+import { createWildsong } from './systems/wildsong.js';
+import { createHearth } from './systems/hearth.js';
 import { createAstralArchive } from './systems/astral-archive.js';
 import { createArcaneStage } from './systems/arcane-stage.js';
 import { createFrontier } from './systems/frontier-world.js';
@@ -664,6 +666,8 @@ const gameSystems = createGameSystemRuntime({
 engineSystems.gameSystems = gameSystems;
 engineSystems.herald = createHerald(world);
 engineSystems.livingWorld = createLivingWorld({ world, dayNight, houses });
+engineSystems.wildsong = createWildsong({ world, dayNight, houses, lab: isLaboratory });
+engineSystems.hearth = createHearth({ world, houses, lab: isLaboratory });
 every('living-caravans', 1_000, () => engineSystems.livingWorld.travel());
 engineSystems.astralArchive = createAstralArchive(world);
 if (isLaboratory) every('minoc-raid', 2_000, () => sharedCtx.laboratory?.minoc?.tick());
@@ -1229,7 +1233,7 @@ summonExpireTimer.unref();
 // every other harmful event.
 poison.setDamageHook((target, amount, attacker) => {
   if (!target) return;
-  combat.damage(world, target, amount, { attacker, damageType: { poison: 100 } });
+  combat.damage(world, target, amount, { attacker, damageType: { poison: 100 }, statusTick: true });
 });
 
 // World-boss respawn checker (60s — bosses respawn on the order of

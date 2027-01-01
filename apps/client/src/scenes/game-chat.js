@@ -151,6 +151,8 @@ export function createGameChat(getCommands, scene) {
       return;
     }
     if (/^\[film\s*$/i.test(raw)) bus.emit('cinema:open');
+    else if (scene?._field && /^\[wayfinder\s*$/i.test(raw)) bus.emit('ui:wayfinder');
+    else if (scene?._field && /^\[fieldnotes\s*$/i.test(raw)) bus.emit('ui:field-notes');
     else if (scene && /^\[frametime\s*$/i.test(raw)) {
       import('../ui/frame-monitor.js').then(({toggleFrames})=>{
         if(wrap.isConnected)toggleFrames(scene);

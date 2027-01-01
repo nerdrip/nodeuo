@@ -1,0 +1,136 @@
+.uo-wayfinder, .uo-echo-hud {
+  --wf-gold: #ffda95;
+  --wf-mint: #9ce7cb;
+  --wf-dim: #bdcbce;
+  --wf-line: #395159;
+  --wf-field: #0c202a;
+  --wf-panel: #122734;
+  color-scheme: dark;
+  color: #ffefdc;
+  font: 14px/1.45 'Segoe UI', sans-serif;
+  font-variant-numeric: tabular-nums;
+  position: fixed;
+  z-index: 1110;
+  top: clamp(5px,6vh,60px);
+  right: clamp(5px,4vw,70px);
+  border: 1px solid #bc9967;
+  border-radius: 9px;
+  pointer-events: auto;
+  box-shadow: inset 0 0 0 3px #0e1719, inset 0 0 0 4px #746443, 0 15px 48px #000b;
+  box-sizing: border-box;
+  background: linear-gradient(150deg,#1d3740,#0a1720 63%,#111d2a);
+  overflow-wrap: anywhere;
+}
+.uo-echo-hud {
+  top: auto;
+  bottom: clamp(44px,12vh,130px);
+  z-index: 722;
+  padding: 14px 18px;
+  text-align: left;
+  cursor: pointer;
+  white-space: pre-line;
+  color: var(--wf-gold);
+  max-width: 90vw;
+}
+.uo-wayfinder {
+  display:flex;
+  flex-direction:column;
+  width: min(736px, 100vw - 2 * clamp(5px,4vw,70px));
+  height: min(756px, 88vh);
+  padding:7px;
+  isolation: isolate;
+}
+.uo-wayfinder * { min-width: 0; box-sizing: border-box; }
+.uo-wayfinder.wf-contrast {
+  background: #070d18;
+  --wf-gold: #ffe4a3;
+  --wf-mint: #b7ffe7;
+  --wf-line: #a4bbbf;
+  --wf-dim: #fff;
+  --wf-panel: #101923;
+  --wf-field: #000;
+}
+.uo-wayfinder.wf-large { font-size:17px }
+.uo-wayfinder :is(header,nav,.wf-row) { display:flex; flex-wrap:wrap; align-items:center; gap:9px; }
+.uo-wayfinder header {
+  padding: 16px 21px;
+  min-height: 100px;
+  justify-content:space-between;
+  text-shadow: 0 2px 6px #000;
+  background:linear-gradient(90deg, #06141bfa 3%, #071727aa 43%, #06172308), url('/custom/ventures/wayfinder.webp') center 32% / cover;
+  border-bottom: 1px solid #bc9967;
+}
+.uo-wayfinder header small { color:var(--wf-gold); text-transform: uppercase; font-size:.73em; letter-spacing:.15em; font-weight:700; }
+.uo-wayfinder h2, .uo-wayfinder h3 { margin:0; font: bold 2.45em/1.16 Georgia, serif; }
+.uo-wayfinder h3 { font-size:1.45em; color:var(--wf-gold); }
+.uo-wayfinder nav { gap:0; border-bottom:1px solid var(--wf-line); }
+.uo-wayfinder :is(button,input,select) {
+  font: 600 .94em/1.25 'Segoe UI',sans-serif;
+  padding:8px 11px;
+  min-height:32px;
+  background:var(--wf-field);
+  border:1px solid var(--wf-line);
+  border-radius:5px;
+  color:var(--wf-gold);
+  cursor:pointer;
+}
+.uo-wayfinder button:disabled { opacity:.5; cursor:default; }
+.uo-wayfinder button.wf-primary { background:var(--wf-gold); color:#172328; }
+.uo-wayfinder button[aria-pressed=true]:not(nav button) { color:var(--wf-mint); border-color:currentColor; }
+.uo-wayfinder nav button { flex:1 1 auto; background:none; padding:11px 8px; border:0; border-radius:0; border-bottom:2px solid transparent; color:var(--wf-dim); }
+.uo-wayfinder nav button[aria-pressed=true] { border-color:var(--wf-mint); color:var(--wf-mint); background:#5fa08f14; }
+.uo-wayfinder :is(button:not(:disabled):hover,select:hover), .uo-echo-hud:hover { border-color:var(--wf-mint); filter:brightness(1.25); }
+.uo-wayfinder :is(button,input,select):focus-visible, .uo-echo-hud:focus-visible { outline:2px solid var(--wf-mint); outline-offset:1px; }
+.uo-wayfinder section { padding:18px 19px; flex:1; overflow:auto; overscroll-behavior:contain; scrollbar-color:#607579 transparent; }
+.uo-wayfinder .wf-row { align-items:flex-end; }
+.uo-wayfinder :is(.wf-block,.wf-summary) { padding:14px; background:var(--wf-panel); border:1px solid var(--wf-line); border-radius:6px; }
+.uo-wayfinder .wf-row.wf-line { border-top: 1px solid var(--wf-line); padding-top:10px; align-items:center; }
+.uo-wayfinder .wf-num { flex:1 0 90px; max-width:124px; }
+.uo-wayfinder label { flex:1 1 124px; }
+.uo-wayfinder .wf-grow { flex:1 1 170px; }
+.uo-wayfinder .wf-cell { flex:1 1 auto; }
+.uo-wayfinder strong { color:var(--wf-mint); }
+.uo-wayfinder .wf-cell strong { font-size:1.19em; }
+.uo-wayfinder :is(select,input) { width:100%; color:inherit; }
+.uo-wayfinder input { cursor:text; }
+.uo-wayfinder small { display:block; font-size:.87em; color:var(--wf-dim); margin:0 0 4px; }
+.uo-wayfinder p,.uo-wayfinder output { color:var(--wf-dim); margin:0; font-size:.94em; }
+.uo-wayfinder :is(section,.wf-block,section>div) > :is(p,.wf-row,.wf-block,h3,.wf-grid,.wf-levels):not(:first-child) { margin-top:12px; }
+.uo-wayfinder section>div>.wf-line:first-child { margin-top:10px; }
+.uo-wayfinder .wf-footer { align-items:center; border-top:1px solid var(--wf-line); padding:9px 14px; }
+.uo-wayfinder output { flex:1 1 180px; }
+.uo-wayfinder .wf-footer button { font-size:.86em; min-height:28px; padding:6px 9px; }
+.uo-wayfinder :is(.wf-grid,.wf-levels) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.uo-wayfinder .wf-levels { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.uo-wayfinder .wf-levels button { margin-top:10px; }
+.uo-wayfinder :is(.wf-grid,.wf-levels)>.wf-block { margin-top:0!important; }
+.uo-wayfinder :is(svg,.wf-star) {
+  width:100%;
+  border-radius:4px;
+  display:block;
+  background-color:#06131d;
+  background-image:linear-gradient(to right,#a6bbc614 1px, transparent 1px),linear-gradient(to bottom,#a6bbc614 1px, transparent 1px);
+  background-size:20px 20px;
+}
+.uo-wayfinder svg text { fill:#fff0cd; font:12px sans-serif; }
+.uo-wayfinder .wf-star { position:relative; text-align:center; font:bold 14px Georgia; color:var(--wf-gold); padding:8px; height:138px; }
+.uo-wayfinder .wf-star:before { content:''; position:absolute; width:78px; height:78px; border-radius:50%; border:1px solid #bc9967; top:55%; left:50%; transform:translate(-50%,-50%); }
+.uo-wayfinder .wf-star:after { content:''; position:absolute; width:90px; height:90px; top:55%; left:50%; transform:translate(-50%,-50%); background:linear-gradient(45deg,#6297aa,var(--wf-gold)); clip-path:polygon(50% 0,58% 42%,100% 50%,58% 58%,50% 100%,42% 58%,0 50%,42% 42%); }
+.uo-wayfinder progress { display:block; height:6px; width:100%; accent-color:var(--wf-mint); }
+@media (max-width:640px) {
+  .uo-wayfinder { width:calc(100vw - 10px); right:5px; top:5px; height:calc(100dvh - 10px); }
+  .uo-wayfinder header { min-height:60px; padding:9px 10px; flex-wrap:nowrap; }
+  .uo-wayfinder h2 { font-size:1.75em; }
+  .uo-wayfinder header small { letter-spacing:.04em; font-size:.62em; }
+  .uo-wayfinder section { padding:12px; }
+  .uo-wayfinder nav button { padding:7px 4px; font-size:.85em; }
+  .uo-wayfinder :is(.wf-grid,.wf-levels) { grid-template-columns: 1fr; }
+  .uo-wayfinder .wf-footer { padding:7px; gap:6px; }
+  .uo-wayfinder .wf-num { flex-basis:80px; }
+}
+@media (max-height:490px) {
+  .uo-wayfinder { height:calc(100dvh - 8px); top:4px; }
+  .uo-wayfinder header { min-height:0; padding:4px 10px; }
+  .uo-wayfinder header small { display:none; }
+  .uo-wayfinder h2 { font-size:1.4em; }
+}

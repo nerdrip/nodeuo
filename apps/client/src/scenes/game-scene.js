@@ -60,6 +60,7 @@ import { parseGumpLayout } from '../ui/gump-layout.js';
 import { VoyageService } from '../ui/voyage-service.js';
 import { DirectorCamera } from '../renderer/director-camera.js';
 import { ArcaneStage } from '../renderer/arcane-stage.js';
+import { decorateVenture } from '../ui/venture-frame.js';
 import { decorateChronicle } from '../ui/chronicle-frame.js';
 import { collectSwitches, collectTextEntries } from '../ui/gump-responses.js';
 // Eager imports — frequently used (every session, often within first
@@ -3752,6 +3753,7 @@ export class GameScene extends Scene {
       return;
     }
     if (net.nodeUONegotiated) decorateChronicle(gump,info);
+    if (net.supportsNodeUO('ui.rich-gumps')) decorateVenture(gump, info);
     if (preserved && gump.canMove) gump.setPosition(preserved.x, preserved.y);
     else this._placeServerGump(gump);
     this._ui.addGump(gump);

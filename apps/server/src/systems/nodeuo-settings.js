@@ -172,7 +172,9 @@ export class NodeUOSettingsStore {
     try {
       descriptor = fs.openSync(temporary, 'wx', 0o600);
       fs.writeFileSync(descriptor, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
-      fs.fsyncSync(descriptor);
+      // GM Land runs with Node's permission model. The lab permits
+      // atomic rename in its private save directory but not fsync.
+      if (!(process.env.UO_LAB_CHILD === '1' && process.permission)) fs.fsyncSync(descriptor);
       fs.closeSync(descriptor);
       descriptor = null;
       fs.renameSync(temporary, this.file);

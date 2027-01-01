@@ -33,6 +33,14 @@ export class FieldMode {
   }
   bindEvents(scene) {
     scene._sub('ui:field-controls', () => this.show());
+    scene._sub('ui:field-notes', () => this.showNotes());
+    scene._sub('ui:wayfinder', () => this.showWayfinder());
+    for (const event of ['profile:bound', 'net:close']) scene._sub(event, () => {
+      this.wayfinder?.destroy();
+      this.wayfinder = null;
+      this.notes?.destroy();
+      this.notes = null;
+    });
     scene._sub('ui:field-photo', () => this.photoMode());
     scene._sub('profile:changed', ({ path } = {}) => {
       if (path?.startsWith('video.')) this.sync();
@@ -42,6 +50,8 @@ export class FieldMode {
       scene._sub(topic, () => {
         this.kit.queue.cancel();
         this.targets.reset();
+        if (this.notes) this.notes.trip.interrupted = true;
+        this.wayfinder?.interrupt();
         scene._terrainAtmosphere?.tracks?.clear();
         scene._terrainAtmosphere?.veil?.clear();
         this.endPhoto();
@@ -112,6 +122,8 @@ export class FieldMode {
       if (blocked()) return;
       scene.releaseWorldInput();
       this.kit.close();
+      this.notes?.close();
+      this.wayfinder?.close();
       this.closeFit = openFittingRoom(this.kit.queue, () => {
         this.closeFit = null;
       }, options);
@@ -124,7 +136,54 @@ export class FieldMode {
   show() {
     if (!this.scene.viewOverlay && !this.photo && !this.scene.opaqueView?.isConnected) {
       this.scene._releaseHeldMovement();
+      this.notes?.close();
+      this.wayfinder?.close();
       this.kit.toggle();
+    }
+  }
+  async showWayfinder() {
+    const scene = this.scene;
+    const player = world.player;
+    const blocked = () => scene._field !== this || !player || world.player !== player || this.photo ||
+      scene.viewOverlay || scene.opaqueView?.isConnected || !!this.closeFit;
+    if (blocked() || this.loadingWayfinder || this.loadingNotes) return;
+    if (this.wayfinder?.panel) return this.wayfinder.close();
+    this.loadingWayfinder = true;
+    try {
+      const { Wayfinder } = await import('../ui/wayfinder.js');
+      if (blocked()) return;
+      scene.releaseWorldInput();
+      this.kit.close();
+      this.notes?.close();
+      this.wayfinder ??= new Wayfinder(this);
+      this.wayfinder.open();
+    } catch (error) {
+      console.warn('[Wayfinder]', error);
+    } finally {
+      this.loadingWayfinder = false;
+    }
+  }
+  async showNotes(stock, route) {
+    const scene = this.scene;
+    const blocked = () => scene._field !== this || !world.player || this.photo ||
+      scene.viewOverlay || scene.opaqueView?.isConnected || !!this.closeFit;
+    if (blocked() || this.loadingNotes || this.loadingWayfinder) return;
+    if (this.notes?.panel) return this.notes.close();
+    this.loadingNotes = true;
+    try {
+      const { FieldNotes } = await import('../ui/field-notes.js');
+      if (blocked()) return;
+      scene.releaseWorldInput();
+      this.kit.close();
+      this.wayfinder?.close();
+      this.notes ??= new FieldNotes(this);
+      this.notes.open();
+      if (stock) this.notes.track(stock);
+      if (route) this.notes.navigate(route.name, route.points);
+    } catch (error) {
+      console.warn('[Field notes]', error);
+    } finally {
+      this.loadingNotes = false;
     }
   }
   key(e) {
@@ -136,6 +195,14 @@ export class FieldMode {
       else return true;
     } else if (e.altKey && e.shiftKey && e.code === 'Digit2' && !e.ctrlKey && !e.metaKey) {
       if (!e.repeat) this.show();
+    } else if (e.altKey && e.shiftKey && e.code === 'KeyN' && !e.ctrlKey && !e.metaKey) {
+      if (!e.repeat) this.showNotes();
+    } else if (e.altKey && e.shiftKey && e.code === 'KeyY' && !e.ctrlKey && !e.metaKey) {
+      if (!e.repeat) this.showWayfinder();
+    } else if (e.key === 'Escape' && this.wayfinder?.panel) {
+      this.wayfinder.close();
+    } else if (e.key === 'Escape' && this.notes?.panel) {
+      this.notes.close();
     } else if (e.key === 'Escape' && this.kit.panel) this.kit.close();
     else return false;
     e.preventDefault();
@@ -186,6 +253,8 @@ export class FieldMode {
     }
     scene.releaseWorldInput();
     this.kit.close();
+    this.notes?.close();
+    this.wayfinder?.close();
     this.targets.reset();
     installFieldStyle();
     this.photo = true;
@@ -320,6 +389,8 @@ export class FieldMode {
       }
     }
     this.kit.update(now, suspended || this.photo, targetManager.active);
+    this.notes?.update(now, suspended || this.photo || !!this.closeFit, targetManager.active || !!this.wayfinder?.panel);
+    this.wayfinder?.update(now, suspended || this.photo || !!this.closeFit, targetManager.active);
   }
   destroy() {
     this.closeFit?.();
@@ -332,6 +403,8 @@ export class FieldMode {
     this.lights.destroy();
     this.magic.destroy();
     this.kit.destroy();
+    this.notes?.destroy();
+    this.wayfinder?.destroy();
     this.chrome(true);
   }
 }

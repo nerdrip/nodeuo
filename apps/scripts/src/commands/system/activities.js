@@ -2,6 +2,8 @@
 // Classic clients receive ordinary UO gumps and text. NodeUO peers receive
 // the richer JSON workbench; gameplay remains server-authoritative in both.
 
+import { enabled } from './_venture-page.js';
+
 const GUMP_ID = 0x4E554F47;
 const PAGE_SIZE = 8;
 
@@ -82,38 +84,93 @@ function openLeaderboard(api, state, systemId, returnPage = 0, category = '') {
     openDetail(api, state, systemId, returnPage, category));
 }
 
-function openDetail(api, state, systemId, returnPage = 0, category = '') {
+function openForecast(api, state, instance, back) {
+  const runtime = api.systems.gameSystems;
+  const who = state.mobile;
+  const forecast = runtime.forecast?.(who, instance.id);
+  if (!forecast || !enabled(state, 'tactics')) return back();
+  const stageIndex = instance.stageIndex;
+  const stage = runtime.definitionForInstance(instance).stages[stageIndex];
+  const texts = [];
+  const lines = ['{ page 0 }', '{ resizepic 0 0 5054 600 470 }', '{ checkertrans 12 12 576 446 }'];
+  const label = (x, y, w, value, hue = 1153) =>
+    lines.push(`{ croppedtext ${x} ${y} ${w} 24 ${hue} ${texts.push(value) - 1} }`);
+  label(25, 20, 545, stage.name + '   /   ' + instance.progress + ' of ' + stage.goal, 53);
+  label(25, 46, 545, stage.skill + '    Focus ' + forecast.focus + '/8    Streak ' + forecast.streak +
+    '/10    Momentum ' + forecast.momentum + '/20');
+  label(25, 72, 545, 'Stamina ' + who.stam + '    /    ' + (forecast.waitSeconds ? 'Wait ' + forecast.waitSeconds + 's then refresh' : 'Ready')
+    + '    /    Estimates change with party actions.', 70);
+  const start = state._ventureButton = ((state._ventureButton ?? 0) % 10000000) + 32;
+  forecast.actions.forEach((f, i) => {
+    const y = 110 + i * 36;
+    const tired = f.staminaCost > who.stam;
+    if (!forecast.waitSeconds && !tired) lines.push(`{ button 24 ${y} 4005 4007 1 0 ${start + i} }`);
+    label(57, y, 155, f.action);
+    label(213, y, 163, Math.round(f.chance * 100) + '%   +' + f.progress + '   ' + f.staminaCost + ' stam', tired ? 33 : 70);
+    const effect = { execute: 'spends focus', support: 'builds momentum', prepare: 'builds focus' }[f.tactic];
+    label(378, y, 195, f.branch ? 'Next: ' + f.branch : effect);
+  });
+  lines.push('{ button 24 420 4014 4016 1 0 9 }');
+  label(59, 420, 200, 'Back');
+  lines.push('{ button 410 420 4005 4007 1 0 10 }');
+  label(445, 420, 120, 'Refresh');
+  api.gumps.send(state, { gumpId: GUMP_ID, definitionId: 'server:ventures:forecast', layout: lines.join(' '), texts }, reply => {
+    if (!reply.buttonId || who.client !== state || state.mobile !== who || state._closed) return;
+    if (!enabled(state, 'tactics') || reply.buttonId === 9 || instance.stageIndex !== stageIndex
+        || runtime.instanceForPlayer(who, instance.id) !== instance) return back();
+    const f = forecast.actions[reply.buttonId - start];
+    if (f) {
+      const result = runtime.act(who, instance.id, f.action);
+      if (!result.ok) state.sendSystemMessage(result.error);
+    }
+    return openForecast(api, state, instance, back);
+  });
+}
+
+export function openDetail(api, state, systemId, returnPage = 0, category = '', stagePage) {
   const runtime = api.systems?.gameSystems;
   const system = runtime?.definition(systemId);
   if (!system) { state.sendSystemMessage('Activity not found.'); return openList(api, state, returnPage, category); }
   const player = state.mobile;
   const active = runtime.instanceForPlayer(player, system.id)
-    ?? runtime.joinableForSystem(system.id)
-    ?? runtime.activeForSystem(system.id);
+    ?? runtime.joinableForSystem(system.id);
   const liveSystem = active ? runtime.definitionForInstance(active) : system;
   const joined = active?.participants?.has(player?.serial);
   const stage = active ? liveSystem.stages[active.stageIndex] : liveSystem.stages[0];
   const texts = [];
   const lines = ['{ page 0 }', '{ resizepic 0 0 5054 600 500 }', '{ checkertrans 12 12 576 476 }'];
-  addText(lines, texts, 24, 16, 1153, system.name);
-  addText(lines, texts, 24, 40, 70, `${system.category} · ${system.archetype} · difficulty ${system.difficulty}/10 · ${system.durationMinutes} min`);
-  addText(lines, texts, 24, 68, 1152, system.summary);
-  addText(lines, texts, 24, 105, 1153, active ? `Current stage ${active.stageIndex + 1}/${system.stages.length}` : 'Activity stages');
-  liveSystem.stages.forEach((entry, index) => {
+  addText(lines, texts, 24, 16, 1153, liveSystem.name);
+  addText(lines, texts, 24, 40, 70, `${liveSystem.category} · ${liveSystem.archetype} · difficulty ${liveSystem.difficulty}/10 · ${liveSystem.durationMinutes} min`);
+  addText(lines, texts, 24, 68, 1152, liveSystem.summary);
+  const stages = liveSystem.stages;
+  const offset = stages.length > 6 && (stagePage ?? Math.floor((active?.stageIndex ?? 0) / 6)) ? 6 : 0;
+  addText(lines, texts, 24, 105, 1153, active ? `Current stage ${active.stageIndex + 1}/${stages.length}` : 'Activity stages');
+  if (stages.length > 6) {
+    lines.push('{ button 367 102 4005 4007 1 0 6 }');
+    addText(lines, texts, 401, 104, 1152, offset ? 'Earlier stages' : 'Later stages');
+  }
+  stages.slice(offset, offset + 6).forEach((entry, i) => {
+    const index = i + offset;
     const marker = active && index === active.stageIndex ? '▶' : index < (active?.stageIndex ?? 0) ? '✓' : '•';
-    addText(lines, texts, 34, 126 + index * 14, index === active?.stageIndex ? 68 : 1152,
+    addText(lines, texts, 34, 130 + i * 21, index === active?.stageIndex ? 68 : 1152,
       `${marker} ${entry.name}${index === active?.stageIndex ? ` — ${active.progress}/${entry.goal}` : ''}`);
   });
   const controlsY = 300;
-  if (system.clientMode === 'enhanced' && !supportsEnhanced(api, state)) {
+  if (liveSystem.clientMode === 'enhanced' && !supportsEnhanced(api, state)) {
     addText(lines, texts, 24, controlsY - 18, 33,
       'This system requires the NodeUO client. You can continue playing without it.');
   } else {
     if (!joined) {
+      if (liveSystem.entry && liveSystem.party) addText(lines, texts, 24, 265, 70, 'Entry: ' + liveSystem.entry.gold + ' gold, ' + liveSystem.entry.tokens
+        + ' tokens    /    ' + liveSystem.party.min + ' to ' + liveSystem.party.max + ' players');
       lines.push(`{ button 24 ${controlsY} 4005 4007 1 0 1 }`);
       addText(lines, texts, 58, controlsY + 2, 1152, 'Join / start');
     } else if (active.status === 'active') {
       if (stage?.allowManual) {
+        if (enabled(state, 'tactics') && runtime.forecast) {
+          lines.push('{ button 24 420 4005 4007 1 0 5 }');
+          addText(lines, texts, 58, 422, 70, 'Odds and costs');
+        }
         (stage.actions?.length ? stage.actions : ['attempt']).forEach((action, index) => {
           const column = index & 1, row = index >> 1;
           const x = 24 + column * 275, y = controlsY + row * 30;
@@ -128,7 +185,7 @@ function openDetail(api, state, systemId, returnPage = 0, category = '') {
       addText(lines, texts, 269, 422, 1152, 'Leave');
     } else {
       addText(lines, texts, 24, controlsY - 18, 68,
-        `Waiting for ${Math.max(0, system.party.min - active.participants.size)} more player(s).`);
+        `Waiting for ${Math.max(0, liveSystem.party.min - active.participants.size)} more player(s).`);
       lines.push(`{ button 235 ${controlsY} 4017 4019 1 0 3 }`);
       addText(lines, texts, 269, controlsY + 2, 1152, 'Leave');
     }
@@ -137,19 +194,37 @@ function openDetail(api, state, systemId, returnPage = 0, category = '') {
   addText(lines, texts, 424, 422, 1152, 'Leaderboard');
   lines.push('{ button 24 455 4014 4016 1 0 9 }');
   addText(lines, texts, 58, 457, 1152, 'Back to catalog');
+  const stageIndex = active?.stageIndex;
+  const quotedGold = liveSystem.entry?.gold, quotedTokens = liveSystem.entry?.tokens;
   api.gumps.send(state, {
     definitionId: 'server:commands-system-activities:open-detail-3',
     gumpId: GUMP_ID, layout: lines.join(' '), texts,
   }, (response) => {
+    if (state.mobile !== player || state._closed) return;
     if (response.buttonId === 9 || response.buttonId === 0) return openList(api, state, returnPage, category);
+    const back = () => openDetail(api, state, system.id, returnPage, category);
+    if (joined && (active.stageIndex !== stageIndex || runtime.instanceForPlayer(player, active.id) !== active)) return back();
+    if (response.buttonId === 6 && stages.length > 6) {
+      return openDetail(api, state, system.id, returnPage, category, offset ? 0 : 1);
+    }
+    if (response.buttonId === 5 && joined) return openForecast(api, state, active, back);
     if (response.buttonId === 4) return openLeaderboard(api, state, system.id, returnPage, category);
     let result = null;
-    if (response.buttonId === 1) result = runtime.join(player, system.id, { allowEnhanced: supportsEnhanced(api, state) });
-    if (response.buttonId === 2) result = runtime.act(player, active?.id || system.id, stage?.actions?.[0]);
-    if (response.buttonId >= 20 && response.buttonId < 28) {
-      result = runtime.act(player, active?.id || system.id, stage?.actions?.[response.buttonId - 20]);
+    if (!joined && response.buttonId === 1) {
+      const offer = runtime.joinableForSystem(system.id);
+      const current = offer ? runtime.definitionForInstance(offer) : runtime.definition(system.id);
+      if ((offer ?? null) !== (active ?? null) || current?.entry?.gold !== quotedGold || current?.entry?.tokens !== quotedTokens) {
+        state.sendSystemMessage('The group or entry cost changed. Review the current offer before joining.');
+        return back();
+      }
+      result = runtime.join(player, system.id, { allowEnhanced: supportsEnhanced(api, state) });
     }
-    if (response.buttonId === 3) result = runtime.leave(player, active?.id || system.id);
+    if (joined && active.status === 'active' && stage?.allowManual) {
+      const index = response.buttonId === 2 ? 0 : response.buttonId - 20;
+      const action = stage.actions?.[index];
+      if (action) result = runtime.act(player, active.id, action);
+    }
+    if (joined && response.buttonId === 3) result = runtime.leave(player, active.id);
     if (result && !result.ok) state.sendSystemMessage(result.error);
     openDetail(api, state, system.id, returnPage, category);
   });

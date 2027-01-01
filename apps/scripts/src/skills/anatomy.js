@@ -58,6 +58,7 @@ export default function register(api) {
           line += ` intelligence${describeStat(target.int ?? 0, skill)}.`;
         }
         ctx.state.sendSystemMessage(line);
+        api.events?.emit?.('creature:studied', { actor: mob, target, skill: SKILL_ANATOMY });
         try { api.combat?.awardSkill?.(mob, SKILL_ANATOMY, difficulty); }
         catch { /* skill gain advisory */ }
       }, { kind: 0 });
