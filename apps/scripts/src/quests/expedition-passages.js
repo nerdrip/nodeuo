@@ -73,8 +73,16 @@ export default function register(api) {
             || !api.game.mobile.teleport(user,{ map,x,y,z },{ state,refresh:true })) {
             return say('The landing is blocked. Passage cancelled.');
           }
-          if (key === 'fire') say('Walk two steps north to enter the Underworld. Return by the same passage.');
-          else if (key === 'eodon') say('Travel west to Kurak. Use [chronicles pride-of-the-ambush to find a free cage.');
+          if (key === 'fire') {
+            api.systems.expeditionTruce?.visitDugan?.(user);
+            say('Walk two steps north to enter the Underworld. Return by the same passage.');
+            say('You have 15 minutes of safe passage on the trail to Dugan. Avoid attacking wildlife.');
+          }
+          else if (key === 'eodon') {
+            api.systems.expeditionTruce?.visitKurak?.(user);
+            say('Travel west to Kurak. Use [chronicles pride-of-the-ambush to find a free cage.');
+            say('Kurak grants 15 minutes of safe passage on the rescue trail. Do not attack the wildlife.');
+          }
           else say('You arrive at ' + posts.get(key).label + '.');
         },
       });

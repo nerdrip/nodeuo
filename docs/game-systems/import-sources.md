@@ -24,6 +24,18 @@ Osobny wpis `expedition-passages` umieszcza **Expedition compass** w Britain na 
 
 Kompas pokazuje dostępne przystanki. Dla Fire Island sprawdza też obecność obu końców przejścia z katalogu teleportów. Przed każdą podróżą kontroluje dostępność lądowiska, zakazy podróży, stan walki, przedmiot trzymany kursorem i trwającą eskortę Night Post.
 
+## Polowania na echa
+
+Na łowiskach zleceń pojawiają się **echa** oznaczone nazwą `Echo of …`. Zachowują wygląd pierwowzorów. Mają osobne identyfikatory w rodzaju `expedition-t-rex`, własną pulę życia i odpowiadają na atak zwykłą walką wręcz. Najsilniejsze mają do 98 punktów życia, żeby naturalna regeneracja potwora nie przewyższała obrażeń jednego poszukiwacza przygód. Cechy pierwotnych bossów na pozostałych obszarach pozostają bez zmian.
+
+Zabicie echa zalicza się tylko do aktywnych celów, które jawnie uwzględniają ten wariant. Dotyczy to 49 gatunków z importu oraz krwawych i kwasowych żywiołaków Night Post. Nadal można upolować oryginalnego przeciwnika. Echa nie służą do zdobywania łupów z bossów.
+
+Własna broń wystarczy. Jeśli jej potrzebujesz, podejdź do tablicy w Britain (1495, 1628, 10 na Trammel), wpisz `[huntgear` i potwierdź zakup. Kwatermistrz pobiera 95 złotych monet z plecaka za jednoręczny pałasz. Wymaga on 25 siły. Kupiony miecz trzeba wyposażyć w prawą dłoń. Kwatermistrz sprzedaje też mocną miksturę leczenia za 80 złotych monet. Działa standardowy czas odnowienia mikstury. Komendę udostępnia też karta polowania w `[chronicles`.
+
+Przy aktywnym stanowisku i na łowisku dzikie stworzenia z katalogu XML, sąsiednich przygód oraz pięciu nakładających się obszarów dziczy zostawiają w spokoju gracza, który nie zaczepił ich ani nie wysłał przeciw nim zwierzęcia. Na drogach do Kurak i Dugana podróż kompasem daje 15 minut na dojście. Ochrona obejmuje też właściwe zadanie i 15 minut na powrót po wypłacie. Walka z echem nadal działa.
+
+Gdy kolejka odrodzeń jest przeciążona, zajęte łowiska mogą wykorzystać do jednej czwartej budżetu sprawdzeń. Obowiązują te same terminy odrodzeń i limity populacji. [Próba całego katalogu](quest-journey.md) sprawdza te źródła na zwykłej postaci.
+
 ## Próba gracza
 
 1. Otwórz `[chronicles token-of-love`, przyjmij zadanie i wybierz cel. Podejdź do **Cutpurse's cache** na Trammel (1367, 1996, 0), maksymalnie na dwa pola.
@@ -34,7 +46,7 @@ Kompas pokazuje dostępne przystanki. Dla Fire Island sprawdza też obecność o
 ## Trwałość i granice
 
 - `[createworld` z Trammel obejmuje dwa wpisy w RuntimeLandmarks. `import-sources` wystawia 88 nieruchomych obiektów, a `import-hunts` uruchamia 49 grup potworów. Na pustym świecie sam start skryptów nie stawia obiektów. Na wypełnionym odtwarza sterowniki grup z zachowaniem żyjących stworzeń.
-- Zawartość atlasu i współrzędne są w [`_import-atlas.js`](../../apps/scripts/src/quests/_import-atlas.js). [`import-sources.js`](../../apps/scripts/src/quests/import-sources.js) udostępnia `api.systems.importSources.locations(id)` w kolejności celów. Pola `target` i `kind` rozdzielają oryginalną nazwę celu i identyfikator potwora używany na serwerze.
+- Zawartość atlasu i współrzędne są w [`_import-atlas.js`](../../apps/scripts/src/quests/_import-atlas.js). [`import-sources.js`](../../apps/scripts/src/quests/import-sources.js) udostępnia `api.systems.importSources.locations(id)` w kolejności celów. Pola `target` i `kind` rozdzielają oryginalną nazwę celu i identyfikator potwora. [`_expedition.js`](../../apps/scripts/src/quests/_expedition.js) wyprowadza z niego identyfikator echa.
 - Próby terenowe obsługuje [`_import-fieldwork.js`](../../apps/scripts/src/quests/_import-fieldwork.js) przez standardową listę gump. Serwer przy odpowiedzi sprawdza sesję, obecność gracza i obiektu, dystans, bieżące zlecenie oraz zawartość plecaka. Dwie sekundy przerwy obowiązują daną postać w bieżącym procesie skryptów.
 - Znaleziska trafiają wyłącznie do `importFinds[definitionId]` aktywnego zlecenia w `activeQuests` albo `mlQuests`. Nie powstaje przedmiot do sprzedaży. Obowiązuje limit brakującej ilości. Jeżeli gracz przynosi część materiałów w plecaku, przy rozliczeniu oddaje tylko faktycznie potrzebną resztę. Rezygnacja usuwa postęp danego podejścia.
 - Grupy `import-hunt:<kind>` aktywują się do 22 pól od prostokąta łowiska. Wykorzystują zwykłe AI, walkę i powiadomienia o śmierci. Dodatkowe stwory mają wyłączone oswajanie, złoto, tabelę łupów i skrzynie paragona. Pojedynczy przeciwnik ma blokadę odrodzenia przez 150 sekund.

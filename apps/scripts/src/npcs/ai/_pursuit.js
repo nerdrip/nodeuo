@@ -83,6 +83,7 @@ export function retreat(api, ctx, mob, state, threat) {
 
 export function eligible(api, mob, other) {
   if (!other) return false;
+  if (api.systems?.expeditionTruce?.(mob,other)) return false;
   if (api.ai.canTarget) return api.ai.canTarget(mob, other);
   // Lightweight script hosts and tests may not expose scheduler queries.
   return (

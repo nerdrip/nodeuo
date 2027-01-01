@@ -61,6 +61,20 @@ function fixture(snapshot) {
   return {api,player,world,state,cages,use,tick,solve,choose,result};
 }
 
+it('keeps the occupants inside locked pens even after a script reload',()=>{
+  const {api,cages,tick}=fixture();
+  for (const door of cages()) {
+    const cub=api.game.mobileBySerial(door.cage.cub);
+    const inside={x:door.x,y:door.y-1,z:door.z,map:door.map};
+    expect(api.ai.bindings.get(cub.serial)?.behavior).toBe('kurak-rescue');
+    api.ai.detach(cub);
+    tick(door);
+    expect(api.ai.bindings.get(cub.serial)?.behavior).toBe('kurak-rescue');
+    for (let i=0;i<30;i++) tick(door);
+    expect(cub).toMatchObject(inside);
+  }
+});
+
 it('opens real cages and credits five cubs only after they arrive alive with their protector',()=>{
   vi.spyOn(Math,'random').mockReturnValue(0);
   const {api,player,world,state,cages,use,tick,solve,choose,result}=fixture();

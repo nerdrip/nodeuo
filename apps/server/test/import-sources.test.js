@@ -174,6 +174,68 @@ it('completes all 60 imported orders by interacting with world objects through b
   expect(covered.size).toBe(FIND_SITES.length);
 },30_000);
 
+it('sells the ordinary broadsword only once per confirmation, with the player and gold at the board', () => {
+  const api = setup();
+  const {world} = api;
+  expect(api.systems.worldContentSeeds.get('quest-ledger').apply().added).toBe(1);
+  const player = playerAt(api,{map:1,x:1495,y:1628,z:10});
+  const state = player.client;
+  const pack = [...world.items.values()].find(i=>i.parent===player.serial);
+  const order = () => {
+    api.commands.dispatch('huntgear',{sender:player,state,world});
+    const reply = state.gump.reply;
+    return () => reply({buttonId:100});
+  };
+  const weapons = () => [...world.items.values()].filter(i=>i.definitionId==='expedition-broadsword');
+  const gold = createItem(world,{itemId:0x0eed,amount:90,parent:pack.serial});
+  order()();
+  expect(weapons()).toHaveLength(0);
+  expect(gold.amount).toBe(90);
+  const extra = createItem(world,{itemId:0x0eed,amount:120,parent:pack.serial});
+  const stale = order();
+  player.x+=3;
+  stale();
+  expect(weapons()).toHaveLength(0);
+  player.x-=3;
+  const accept = order();
+  accept();
+  accept();
+  expect(weapons()).toHaveLength(1);
+  expect(weapons()[0]).toMatchObject({parent:pack.serial,equipLayer:1,weapon:{skill:41,minDamage:14,maxDamage:16}});
+  expect(world.items.has(gold.serial)).toBe(false);
+  expect(extra.amount).toBe(115);
+  order();
+  const confirm=state.gump.reply;
+  confirm({buttonId:101});
+  confirm({buttonId:101});
+  expect(extra.amount).toBe(35);
+  const tonic=[...world.items.values()].filter(i=>i.definitionId==='potion-greater-heal');
+  expect(tonic).toHaveLength(1);
+  expect(tonic[0]).toMatchObject({parent:pack.serial,amount:1,script:'potion-heal'});
+});
+
+it('keeps ordinary targets and unrelated kill objectives distinct from their expedition echoes', () => {
+  const api = setup();
+  const rat = api.monsters.get('rat');
+  hunts(api).apply();
+  const echo = api.monsters.get('expedition-rat');
+  expect(echo).toMatchObject({aggroRange:0,bodyId:rat.bodyId,loot:[],tameable:false});
+  expect(api.monsters.get('rat')).toBe(rat);
+  const ordinary = {id:'ordinary-rat',objectives:[{kind:'kill',target:'rat',count:3}]};
+  classic.registerQuest(ordinary);
+  cleanup.push(()=>classic.unregisterQuest(ordinary.id,ordinary));
+  const player = {};
+  classic.acceptQuest(player,'discipline');
+  classic.acceptQuest(player,ordinary.id);
+  classic.notifyEvent(player,{kind:'kill',target:echo.definitionId});
+  expect(player.activeQuests.map(q=>q.progress[0] ?? 0)).toEqual([1,0]);
+  classic.notifyEvent(player,{kind:'kill',target:'rat'});
+  expect(player.activeQuests.map(q=>q.progress[0] ?? 0)).toEqual([2,1]);
+  hunts(api).remove();
+  expect(api.monsters.get('expedition-rat')).toBeUndefined();
+  expect(api.monsters.get('rat')).toBe(rat);
+});
+
 it('kills every required encounter through the stock factory and both real quest hooks', () => {
   const api = setup();
   const atlas = existsSync(assets('mobiles-atlas.json'))
@@ -212,7 +274,7 @@ it('kills every required encounter through the stock factory and both real quest
           }
           const [serial] = group.spawnedSerials;
           const mob = api.world.mobiles.get(serial);
-          expect(mob,kind).toMatchObject({kind,body,map:point.map,spawnerId:group.id,gold:0,lootTable:[],tameable:false});
+          expect(mob,kind).toMatchObject({kind:'expedition-'+kind,body,map:point.map,spawnerId:group.id,gold:0,lootTable:[],tameable:false});
           expect(api.ai.bindings.has(serial),kind).toBe(true);
           expect(resolveStep(point.map,mob.x,mob.y,mob.z,mob.x,mob.y),kind).toBe(mob.z);
           corpse.killMobile(api.world,mob,player);

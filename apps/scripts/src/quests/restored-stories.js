@@ -157,11 +157,13 @@ export default function register(api) {
         const order = s => { const q = record(who,s.id); return !q ? 1 : q.turnedIn ? 2 : 0; };
         return order(a) - order(b);
       });
-      const n = Math.max(1, Math.ceil(routes.length / 6));
+      const boats = ferries.get(post?.id) ?? [];
+      const size = Math.min(6, Math.max(1, Math.floor((330 - 32*boats.length) / 44)));
+      const n = Math.max(1, Math.ceil(routes.length / size));
       const i = Math.max(0, Math.min(n-1, context.page ?? 0));
       const p = page('REGISTER', post?.name ?? (role ? role + ' assignments' : 'Letters in the lamplight'),
         routes.length + ' stories   /   Page ' + (i+1) + ' of ' + n + '   /   Active first');
-      routes.slice(i*6, i*6+6).forEach((story,j) => {
+      routes.slice(i*size, i*size+size).forEach((story,j) => {
         const q = record(who,story.id);
         const y = 116 + 44*j;
         p.button(28,y,ml.getQuest(story.id).title,()=>open(state,story.id,{back:context}),428);
@@ -174,9 +176,9 @@ export default function register(api) {
           p.button(28+182*(j%3),393+31*Math.floor(j/3),r,()=>index({role: j ? r : undefined}),176);
         });
       } else {
-        for (const [j,key] of (ferries.get(post.id) ?? []).entries()) {
+        for (const [j,key] of boats.entries()) {
           const dest = posts.get(key);
-          p.button(28,391+j*31,'Packet boat to ' + dest.name,()=>{
+          p.button(28,450-(boats.length-j)*32,'Packet boat to ' + dest.name,()=>{
             if (playing(state,who)) world.ferry(state,post,dest);
           });
         }
@@ -240,7 +242,7 @@ export default function register(api) {
           ()=>begin(who,story,q));
       } else {
         p.paragraph(302,'Go within two tiles of dispatch, then double-click the post or refresh this page.');
-        if (point.id === 'nujelm' || point.id === 'serpents-hold') {
+        if (ferries.get('britain').includes(point.id)) {
           p.text(28,373,'Packet boat from Britain dispatch (1491, 1626).',70);
           if (who.map === 1) p.nav(2,'Britain',()=>{
             const port = posts.get('britain');

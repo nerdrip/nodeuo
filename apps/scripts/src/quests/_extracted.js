@@ -1,5 +1,6 @@
 import { readContentJSON } from '../_content-layers.js';
 import { rewardAmount } from './_reward.js';
+import { expeditionKind } from './_expedition.js';
 
 export const extractedSource = 'world/quests-extracted.json';
 const catalog = new URL('../data/' + extractedSource, import.meta.url);
@@ -55,6 +56,7 @@ export function buildExtractedQuest(entry) {
     if (o.kind === 'ObtainObjective') return { ...goal, type: 'collect', itemType: key, definitionId: o.type };
     // Persist the original ML key even when XML or a mobile alias emits a different kind.
     const variants = o.type === 'TRex' ? ['t-rex'] : o.type === 'MyrmidexLarvae' ? ['myrmidex-larva'] : [];
+    variants.push(expeditionKind(variants[0] ?? key));
     return { ...goal, type: 'slay', kind: key, variants };
   });
   const rewards = (Array.isArray(entry.rewards) ? entry.rewards : []).filter(hasType).map(r => ({

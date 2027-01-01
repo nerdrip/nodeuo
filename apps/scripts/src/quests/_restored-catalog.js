@@ -2,6 +2,7 @@
 // event producer. Names and routes below are original scenario content.
 import { readContentJSON } from '../_content-layers.js';
 import { buildExtractedQuest } from './_extracted.js';
+import { expeditionKind } from './_expedition.js';
 
 export const seedId = 'restored-stories';
 export const sourcePath = 'quests/restored-stories.js';
@@ -207,7 +208,8 @@ export function readStories() {
       rewards.push({ type: 'gold', amount }, { type: 'fame', amount: amount === 400 ? 75 : 25 });
     }
     const objectives = [{ type: 'story', kind: story.role, destination: story.route.at(-1).id }];
-    if (story.hunt) objectives.push({ type: 'slay', kind: story.hunt.kind, count: 12 });
+    if (story.hunt) objectives.push({ type: 'slay', kind: story.hunt.kind,
+      variants: [expeditionKind(story.hunt.kind)], count: 12 });
     const definition = {
       id: def.id, title: def.title, servuoClass: def.className, sourcePath,
       giverKind: 'night-post', description: story.brief, objectives, rewards,

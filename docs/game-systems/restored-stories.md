@@ -38,9 +38,9 @@ Współrzędne w tabeli są podane w kolejności X, Y, Z. Pierwszych 12 tras le�
 | Serpent's Hold | 2896, 3472, 15 | 2896, 3496, 10 |
 | Underworld, Ter Mur | 1098, 1158, -33 | 1098, 1134, -47 |
 
-Z kuli w Britain dostępne są dwukierunkowe rejsy do Nujel'm i Serpent's Hold. Przeprawa sprawdza ograniczenia podróży, wolne ręce, stan walki, obciążenie i lądowisko. Najpierw zakończ eskortę. Do Underworld prowadzi kompas ekspedycji w Britain (1493, 1628). Wybierz Fire Island i przejdź dwa pola na północ do przejścia (4194, 3260).
+Z kuli w Britain dostępne są dwukierunkowe rejsy do Nujel'm, Serpent's Hold, New Magincia i Cove. Przeprawa sprawdza ograniczenia podróży, wolne ręce, stan walki, obciążenie i lądowisko. Najpierw zakończ eskortę. Do Underworld prowadzi kompas ekspedycji w Britain (1493, 1628). Wybierz Fire Island i przejdź dwa pola na północ do przejścia (4194, 3260).
 
-Na polowanie w `atangled-web` wyrusz z Britain w okolice (1280, 1280). W `untangling-the-web` startuj z Cove i szukaj polany przy (1970, 974). W obu miejscach pojawiają się do trzech przeciwników. Zalicza się też zabicie dzikich żywiołaków tego samego gatunku w innych miejscach.
+Na polowanie w `atangled-web` wyrusz z Britain w okolice (1280, 1280). W `untangling-the-web` startuj z Cove i szukaj polany przy (1970, 974). W obu miejscach pojawiają się do trzech ech żywiołaków. Są przeznaczone do walki w pojedynkę i nie dają dodatkowego łupu. Do wymaganej dwunastki zaliczają się także dzikie żywiołaki tego samego gatunku z innych miejsc.
 
 ## Pochodzenie, wypłaty i zapis
 

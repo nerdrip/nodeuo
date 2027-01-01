@@ -72,6 +72,7 @@ export const SERVUO_SPAWNER_CLASSES = Object.freeze(['Spawner', 'SpawnerPersiste
  *  @property {number} [recoveryMs]      cooldown after an occupant is released
  *  @property {[number, number]} respawnMs           min..max ms between respawns
  *  @property {(string | [string, number])[]} kinds   uniform OR weighted
+ *  @property {boolean} [foreground] prioritise due refills with a player at the site
  *  @property {number} [proximityRange]              0 = always; >0 = require player within N tiles
  *  @property {number} [homeRange]                    distance the mob may wander from its spawn point
  *  @property {number} [team]                         team id stamped on every mob (default 0)
@@ -128,6 +129,7 @@ export class Spawner {
       serials.add(mobile.serial >>> 0);
       this._restoredByGroup.set(groupId, serials);
     }
+    this._foreground = new Set();
     this._densityFactor = 1;
     this.maxGroupsPerTick = 256;
     this.diagnostics = {
@@ -282,6 +284,8 @@ export class Spawner {
       nextSpawnAt = Date.now() + lo + Math.floor(Math.random() * Math.max(1, hi - lo + 1));
     }
     this.groups.set(g.id, g);
+    if (g.foreground && g.proximityRange > 0) this._foreground.add(g.id);
+    else this._foreground.delete(g.id);
     this._installDeadline(g, nextSpawnAt);
     for (const serial of g.spawnedSerials) this._mobileToGroup.set(serial >>> 0, g.id);
     this._indexGroup(g);
@@ -300,6 +304,7 @@ export class Spawner {
     } else this._detachedRuntime.delete(id);
     this._unindexGroup(id);
     this.groups.delete(id);
+    this._foreground.delete(id);
     this._dueVersions.set(id, (this._dueVersions.get(id) ?? 0) + 1);
     if (!preserveRuntime && group) {
       for (const serial of group.spawnedSerials ?? []) {
@@ -475,6 +480,7 @@ export class Spawner {
       this.clearAll();
     }
     this.groups.clear();
+    this._foreground.clear();
     this._groupsBySector.clear();
     this._sectorsByGroup.clear();
     this._globalGroups.clear();
@@ -586,9 +592,26 @@ export class Spawner {
     // immediate re-check semantics without penalising the real server, whose
     // authoritative online index wakes nearby groups on sector/login events.
     const deferred = [];
-    while (checked < budget && this._dueHeap.length) {
-      if (this._dueHeap[0].due > now) break;
-      const deadline = this._heapPop();
+    // A mature world can have thousands of idle XML checks ahead of a
+    // hunt with a player waiting. Reserve at most a quarter of this tick
+    // for occupied, explicitly marked grounds. Use the same versioned
+    // deadlines, caps, cooldowns and factory as the ordinary queue.
+    const priority = [];
+    if (budget >= 4 && this._dueHeap.length > budget && this._dueHeap[0].due <= now) {
+      for (const id of this._foreground) {
+        const g = this.groups.get(id);
+        if (!g || g.enabled === false || g.nextSpawnAt > now || g.recoverUntil > now ||
+            !(g.respawnMs[0] > 0) || g.spawnedSerials.size >= spawnCap(g, this._densityFactor) ||
+            !this._playerNear(g)) continue;
+        priority.push({ id, due: g.nextSpawnAt, version: this._dueVersions.get(id) });
+      }
+      priority.sort((a, b) => a.due - b.due);
+    }
+    const reserved = Math.min(priority.length, Math.floor(budget / 4));
+    let index = 0;
+    while (checked < budget && (index < reserved || this._dueHeap.length)) {
+      if (index >= reserved && this._dueHeap[0].due > now) break;
+      const deadline = index < reserved ? priority[index++] : this._heapPop();
       const g = this._validDeadline(deadline);
       if (!g) { this.diagnostics.staleDeadlines++; continue; }
       checked++;

@@ -82,19 +82,24 @@ function fixture(world = new World(), actor, override) {
   const press = (...labels) => labels.forEach(label => reply(packet(label)));
   const start = s => { stand(s.route[0]); open(s.id); press('Accept assignment'); };
   const kill = victim => { for (const hook of hooks) hook(world, victim, who); };
-  function walk(s) {
-    const [a,b] = s.route;
+  function follow(s,now) {
     const npc = world.mobiles.get(q(s.id).story.guestSerial);
     const binding = bindings.get(npc.serial);
     expect(binding?.behaviour).toBe('night-post-escort');
+    behaviours.get(binding.behaviour).tick({now},npc,binding.state);
+    return npc;
+  }
+  function walk(s) {
+    const [a,b] = s.route;
+    let npc;
     let now = Date.now();
     for (let i=1;i<=24;i++) {
       stand({map:a.map,x:a.x+Math.sign(b.x-a.x)*i,y:a.y+Math.sign(b.y-a.y)*i,z:Math.round(a.z+(b.z-a.z)*i/24)});
-      behaviours.get(binding.behaviour).tick({now:now+=500},npc,binding.state);
+      npc = follow(s,now+=500);
     }
     return npc;
   }
-  return { api, ctrl, seed, world, who, state, stand, station, send, open, use, q, packet, reply, press, walk, start, kill, stop,
+  return { api, ctrl, seed, world, who, state, stand, station, send, open, use, q, packet, reply, press, walk, follow, start, kill, stop,
     text:()=>panel?.texts.join(' ') ?? '' };
 }
 
@@ -128,6 +133,47 @@ it('installs only once per selected facet, restores controllers and leaves unrel
   expect(h.text()).toContain('route is closed');
 });
 
+it('keeps following down Dugan’s steep entrance but never pursues across facets or layers', () => {
+  const f = fixture();
+  const s = stories.get('escort-to-dugan');
+  f.seed.apply();
+  f.start(s);
+  const descent = {map:5,x:1098,y:1155,z:-42};
+  const now = Date.now();
+  f.stand({...descent,map:1});
+  expect(f.follow(s,now)).toMatchObject({map:5,x:1098,y:1158,z:-33});
+  f.stand(descent);
+  f.who.nodeUOWorldLayer = 'private';
+  expect(f.follow(s,now+500).y).toBe(1158);
+  delete f.who.nodeUOWorldLayer;
+  expect(f.follow(s,now+1000).y).toBe(1157);
+  expect(f.follow(s,now+1500).y).toBe(1156);
+});
+
+it('owns two solo hunting groups and releases their templates on facet removal and reload', () => {
+  const f = fixture();
+  const registry = Object.assign(new Map(monsters), {
+    register(def) { this.set(def.definitionId,def); },
+    unregister(id) { return this.delete(id); },
+  });
+  f.api.monsters = registry;
+  expect(f.seed.apply().failed).toBe(0);
+  for (const kind of ['acid-elemental','blood-elemental']) {
+    const group = f.api.spawner.groups.get(seedId+':'+kind);
+    const echo = 'expedition-'+kind;
+    expect(group.kinds[0].kind).toBe(echo);
+    expect(registry.get(echo)).toMatchObject({tameable:false,loot:[],gold:[0,0]});
+    expect(registry.get(kind)).toBe(monsters.get(kind));
+  }
+  f.seed.remove({facets:[5]});
+  expect(registry.size).toBe(monsters.size+2);
+  f.seed.remove({facets:[1]});
+  expect(registry.size).toBe(monsters.size);
+  expect(f.seed.apply().failed).toBe(0);
+  f.stop();
+  expect(registry.size).toBe(monsters.size);
+});
+
 it('plays all 52 restored stories and Dugan with native buttons, server kill hooks, escort AI and real reward hand-ins', () => {
   const f = fixture();
   expect(f.seed.apply().failed).toBe(0);
@@ -143,8 +189,10 @@ it('plays all 52 restored stories and Dugan with native buttons, server kill hoo
     expect(row.story.owner,s.id).toBe(f.who.serial);
     if (s.hunt) {
       f.kill({kind:s.hunt.kind,controlled:true});
+      f.kill({kind:'expedition-unknown'});
       expect(row.progress['slay:'+s.hunt.kind]).toBe(0);
-      for (let n=0;n<12;n++) f.kill({kind:s.hunt.kind});
+      for (let n=0;n<12;n++) f.kill({kind:n%2 ? 'expedition-'+s.hunt.kind : s.hunt.kind});
+      expect(row.progress['slay:'+s.hunt.kind]).toBe(12);
       expect(row.completed).toBe(false);
     }
     let guest;
@@ -260,6 +308,13 @@ it('requires a valid landing and disallows packet boat passage while busy or awa
   expect(f.who.x).toBe(3763);
   f.use('nujelm'); f.press('Packet boat to Britain dispatch');
   expect(f.who.x).toBe(1491);
+  for (const name of ['magincia', 'cove', 'serpents-hold']) {
+    const port = posts.get(name);
+    board(); f.press('Packet boat to ' + port.name);
+    expect(f.who).toMatchObject({map:port.map,x:port.x,y:port.y,z:port.z});
+    f.use(name); f.press('Packet boat to Britain dispatch');
+    expect(f.who.x).toBe(1491);
+  }
   const s = stories.get('escort-to-britain');
   f.start(s);
   const guest = f.q(s.id).story.guestSerial;

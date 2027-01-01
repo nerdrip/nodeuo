@@ -6,6 +6,7 @@ import { allItems, allMobiles, nearbyItems } from '../_spatial.js';
 import { approach, distance } from '../npcs/ai/_pursuit.js';
 import { checkRecallCast, travelAllowed } from '../spells/rune-helpers.js';
 import { hunts, posts, seedId } from './_restored-catalog.js';
+import { expeditionGroup, restoreExpedition } from './_expedition.js';
 
 export const scriptName = 'night-post';
 const behaviour = 'night-post-escort';
@@ -23,13 +24,13 @@ const art = p => p.hall ? 0x0fbd : 0x0e2d;
 const label = p => 'Night Post - ' + p.name;
 const matches = (i,p) => p && managed(i) && i.data.post === p.id && i.itemId === art(p) &&
   i.name === label(p) && i.x === p.x && i.y === p.y && i.z === p.z && i.map === p.map;
-export const ferries = new Map([
-  ['britain', ['nujelm', 'serpents-hold']], ['nujelm', ['britain']], ['serpents-hold', ['britain']],
-]);
+const ports = ['nujelm', 'serpents-hold', 'magincia', 'cove'];
+export const ferries = new Map([['britain', ports], ...ports.map(id => [id, ['britain']])]);
 
 export function storyWorld(api) {
   const { ai, spawner } = api;
   const controllers = new Map();
+  const disposers = new Map();
   function find(site) {
     if (site) for (const prop of nearbyItems(api, site, 0)) if (matches(prop, site)) return prop;
     return null;
@@ -108,7 +109,10 @@ export function storyWorld(api) {
       who.client?.sendSystemMessage?.('Meet your guest again at the dispatch post.');
       return;
     }
-    if (who.client && !who.ghost && who.hp > 0 && near(who, npc, 18)) approach(api, ctx, npc, state, who, 320);
+    // At Dugan's descent, just three walkable steps change Z by nine.
+    // Movement validates each step. Only sign-in requires sharing a floor.
+    if (who.client && !who.ghost && who.hp > 0 && who.map === npc.map &&
+        sameLayer(who,npc) && distance(who,npc) <= 18) approach(api, ctx, npc, state, who, 320);
   }
   ai?.registerBehavior?.({ name: behaviour, tick: follow });
   if (ai?.attach) for (const npc of allMobiles(api, owned)) if (owned(npc)) ai.attach(npc, behaviour);
@@ -122,7 +126,10 @@ export function storyWorld(api) {
     const group = { id, map, rect: { x1:x-4, x2:x+4, y1:y-4, y2:y+4 }, kinds: [{kind,z}],
       maxCount: 3, fixedCount: true, walkable: true, proximityRange: 32, homeRange: 6,
       respawnMs: [20_000, 30_000] };
+    disposers.get(id)?.();
+    disposers.set(id, expeditionGroup(api, group));
     spawner.add(group);
+    restoreExpedition(api, group);
     controllers.set(id, group);
     return 'added';
   }
@@ -154,6 +161,8 @@ export function storyWorld(api) {
       const id = groupId(hunt);
       if (remove) {
         if (installed(hunt)) { spawner.remove(id, {despawn:true}); removed++; }
+        disposers.get(id)?.();
+        disposers.delete(id);
         controllers.delete(id);
       } else {
         const status = startGroup(hunt);
@@ -177,6 +186,8 @@ export function storyWorld(api) {
   function dispose() {
     unseed();
     for (const hunt of hunts) if (installed(hunt)) spawner.remove(groupId(hunt), {preserveRuntime:true});
+    for (const release of disposers.values()) release();
+    disposers.clear();
     ai?.unregisterBehavior?.(behaviour, {detach:false});
   }
   return { at, find, guest, enlist, close, dismiss, ferry, installed, dispose };

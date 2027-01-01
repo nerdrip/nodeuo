@@ -6,6 +6,9 @@ import { readExtractedQuests } from './_extracted.js';
 import { registerQuestSites } from './_quest-sites.js';
 import { FIND_SITES, HUNT_SITES } from './_import-atlas.js';
 import { fieldwork } from './_import-fieldwork.js';
+import { expeditionGroup, restoreExpedition } from './_expedition.js';
+import { questTruce } from './_quest-truce.js';
+import { quartermaster } from './_quartermaster.js';
 
 const finds = new Map(FIND_SITES.map(row => [row.target, row]));
 const hunts = new Map(HUNT_SITES.map(row => [row.kind, row]));
@@ -13,6 +16,7 @@ const groupId = kind => 'import-hunt:' + kind;
 
 function huntGroups(api) {
   const { monsters, spawner } = api;
+  const disposers = new Map();
   function apply({ facets } = {}) {
     let added = 0, failed = 0;
     for (const { kind, map, x, y, z, pack } of HUNT_SITES) {
@@ -25,21 +29,16 @@ function huntGroups(api) {
         failed++;
         continue;
       }
-      spawner.add({
+      const group = {
         id, map, maxCount:pack, fixedCount:true, walkable:true,
         rect:{ x1:x-3, y1:y-3, x2:x+3, y2:y+3 },
         kinds:[{ kind, z, displayName:template.name, spawnAs:'monster' }],
         proximityRange:22, homeRange:4, roaming:'home',
         respawnMs:[10_000,16_000], recoveryMs:pack === 1 ? 150_000 : 0,
-        // Extra spawns have no gold, loot table, paragon chest or tameable
-        // pet. Ordinary spawns of the same kinds keep their stock drops.
-        onSpawn(world, mob) {
-          mob.gold = 0;
-          mob.lootTable = [];
-          mob.paragon = false;
-          mob.tameable = false;
-        },
-      });
+      };
+      disposers.set(id,expeditionGroup(api,group));
+      spawner.add(group);
+      restoreExpedition(api,group);
       added++;
     }
     return { added, failed };
@@ -50,6 +49,8 @@ function huntGroups(api) {
       if (facets && !facets.includes(map)) continue;
       if (!spawner?.groups.has(groupId(kind))) continue;
       spawner.remove(groupId(kind), { despawn:true });
+      disposers.get(groupId(kind))?.();
+      disposers.delete(groupId(kind));
       removed++;
     }
     return { removed };
@@ -67,11 +68,13 @@ function huntGroups(api) {
   return () => {
     unseed();
     for (const kind of hunts.keys()) spawner?.remove?.(groupId(kind), { preserveRuntime:true });
+    for (const dispose of disposers.values()) dispose();
   };
 }
 
 export default function register(api) {
   const unbindHunts = huntGroups(api);
+  const offGear = quartermaster(api);
   const unbindFinds = api.itemScripts?.register && registerQuestSites(api, {
     seed:'import-sources', script:'import-source', rows:finds, onUse:fieldwork(api),
     appearance:site => ({ name:site.name, itemId:site.itemId, hue:0x08a5 }),
@@ -87,7 +90,7 @@ export default function register(api) {
       const site = kill ? (hunts.get(o.kind) ?? hunts.get(o.variants[0])) : finds.get(o.definitionId);
       if (!site) continue;
       const { gate, map, x, y, z, target } = site;
-      const name = gate + ' · ' + (kill ? 'Hunt ' + site.kind.replaceAll('-', ' ') : 'Inspect ' + site.name);
+      const name = gate + ' · ' + (kill ? 'Hunt the echo of ' + site.kind.replaceAll('-', ' ') : 'Inspect ' + site.name);
       points.push({ name, gate, map, x, y, z, target, type:kill ? 'kill' : 'item', count:o.count,
         ...(kill ? {kind:site.kind} : {}) });
     }
@@ -95,7 +98,10 @@ export default function register(api) {
   }
   const sources = { locations:id => (routes.get(id) ?? []).map(point => ({ ...point })) };
   api.systems.importSources = sources;
+  const offTruce = questTruce(api,routes);
   return () => {
+    offGear();
+    offTruce();
     unbindFinds?.();
     unbindHunts();
     if (api.systems.importSources === sources) delete api.systems.importSources;

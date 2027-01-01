@@ -70,6 +70,9 @@ export function fillCage(api,door) {
     cub._xmlData={enclosure:door.serial};
     cub.invulnerable=true;
     cub.notoriety=7;
+    // The global wander AI can otherwise lead a locked cub out of the
+    // pen before a rescuer arrives. This behaviour waits for a real owner.
+    ensureFollower(api,cub);
     if (api.protocol?.mobileIncoming) api.game.sendToClientsNear(cub,api.protocol.mobileIncoming(cub));
     return true;
   } catch (error) {
@@ -151,6 +154,7 @@ export function enclosure(api) {
       const cub=mobileBySerial(api,c.cub);
       const clear=()=>{removeCage(api,door);forgetItem(api,door);};
       if (!cub || cub._xmlData?.enclosure!==door.serial || cub.hp<=0 || cub.ghost) return clear();
+      ensureFollower(api,cub);
       if (!c.owner) return;
       const user=mobileBySerial(api,c.owner);
       const q=progressOf(user);
@@ -164,7 +168,6 @@ export function enclosure(api) {
           :'The cub is safe in Kurak ('+q.progress['rescue:tiger-cub']+'/5).');
         return;
       }
-      ensureFollower(api,cub);
     },
   };
 }

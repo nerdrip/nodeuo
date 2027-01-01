@@ -1723,3 +1723,7 @@ async function shutdown(sig) {
 }
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+// Expose the booted shard to in-process integration tests. Importing this
+// entry point still performs the normal startup and creates its listeners.
+export { sharedCtx };

@@ -494,7 +494,7 @@ export class AIScheduler {
     }
   }
 
-  _tickAll() {
+  _tickAll(sweepSerials) {
     const pulseStarted = performance.now();
     const now = Date.now();
     simulationReplay.beginTick('ai', now);
@@ -531,7 +531,11 @@ export class AIScheduler {
     }
     const hibernateEnabled = anyOnline && !!sectors?.mobileSerialsNear;
     const total = this.bindings.size;
-    const slots = this._bindingOrder;
+    // Headless journeys can scope the fallback sweep to the simulated
+    // sectors. The priority queue still services every awake combatant.
+    const slots = sweepSerials
+      ? Array.from(sweepSerials, serial => this._bindingOrder[this._bindingSlots.get(serial)]).filter(Boolean)
+      : this._bindingOrder;
     const slotCount = slots.length;
     const adaptiveBudget = runtimeGovernor.budgets.ai;
     const mobileBudget = Math.max(1, Math.min(this.maxTicksPerPulse, adaptiveBudget.current | 0));

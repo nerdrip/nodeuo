@@ -135,6 +135,7 @@ export function registerChronicles(api,catalog,ml) {
         rows.push({label:entry?'Continue story · show next step':'Read the story and find the starting post',
           run:()=>api.systems.restoredStories?.open(state,id)});
       } else if (isRescue(def)) {
+        api.systems.expeditionTruce?.visitKurak?.(player);
         const saved=mlEntry?.progress?.['rescue:tiger-cub'] ?? 0;
         rows.push({label:saved+'/5 · Free the cubs and guide them to Kurak',run:()=>{say(def.description);again();}});
       } else if (!generic) {
@@ -161,6 +162,10 @@ export function registerChronicles(api,catalog,ml) {
         const label=generic ? (amount??0)+'/'+o.count+' '+pretty(o.definitionId ?? o.kind) : s.name;
         rows.push({label:trim(label+' · '+facets[s.map]+' '+s.x+', '+s.y),run:()=>{locate(s);again();}});
       });
+      if (def.objectives.some(o=>o.type==='slay' && o.variants?.some(v=>v.startsWith('expedition-')))
+        && api.commands.commands?.has?.('huntgear')) {
+        rows.push({label:'Sword and potions · Britain board · [huntgear',run:()=>command('huntgear')});
+      }
       const reward=payout(def);
       if (reward) rows.push({label:trim('Reward · '+reward),run:()=>{say(reward);again();}});
       rows.push({label:'Back',run:back});
