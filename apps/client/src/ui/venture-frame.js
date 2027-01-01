@@ -1,4 +1,5 @@
 import { Assets, Container, FillGradient, Graphics, Sprite } from 'pixi.js';
+import { paintPuzzleGrid } from './puzzle-tiles.js';
 import { Button } from './controls/button.js';
 import { CheckerTrans } from './controls/checker-trans.js';
 import { CroppedText } from './controls/cropped-text.js';
@@ -15,6 +16,7 @@ import { themeFor } from './voyage.js';
 const secondAtlas = ['prospect','orchard','convoy','masque','lifeline','fair','orrery','deepways','vigil'];
 const volumes = new Map([
   ...secondAtlas.map((name, i) => [0x56a50101 + i, [600, 496, 133, name]]),
+  [0x50555a4c, [600, 496, 133, 'puzzles']],
   [0x42454c4c, [600, 496, 133, 'bell']],
   [0x56454e54, [600, 496, 133, 'atlas']],
   [0x4f415448, [600, 496, 133, 'oaths']],
@@ -29,12 +31,14 @@ export function ventureArt(info) {
   if (!volume) return null;
   const [width, height, header, base] = volume;
   const [heading = '', title = ''] = info.textLines ?? [];
+  if (base === 'puzzles' && !heading.startsWith('PUZZLE TRAILS   /   ')) return null;
   if (base === 'bell' && !heading.startsWith('THE BELL BELOW   /   ')) return null;
   if (base === 'atlas' && !heading.startsWith('VENTURE ATLAS   /   ')) return null;
   if (base === 'oaths' && !heading.startsWith('OATHS   /   ')) return null;
   if (base === 'heirlooms' && !heading.startsWith('HEIRLOOMS   /   ')) return null;
   if (secondAtlas.includes(base) && !heading.startsWith(base.toUpperCase() + '   /   ')) return null;
   let art = base, cue;
+  if (base === 'puzzles' && heading.endsWith('ENDING')) cue = 'spark';
   if (base === 'atlas' && heading.endsWith('SKY HARBOUR')) art = 'skyship';
   if (base === 'atlas' && heading.endsWith('PASSPORT')) art = 'ledger';
   if (base === 'bell') {
@@ -122,8 +126,9 @@ export function decorateVenture(gump, info) {
     else if (c.y < header) typeset(c, c.y === 26 ? 0xffd185 : 0xbcf9ed, 14, 600);
     else typeset(c, c.y === 149 || c.y === 448 ? 0xffda96 : 0xebf1ef, 14, 500);
   }
+  const tiles = art === 'puzzles' ? paintPuzzleGrid(gump,labels,base,typeset) : null;
   for (const c of gump.children) {
-    if (!(c instanceof Button) || !c.buttonId) continue;
+    if (!(c instanceof Button) || !c.buttonId || tiles?.has(c)) continue;
     const label = labels.get((c.x + 34) + ':' + c.y) ?? labels.get((c.x + 33) + ':' + c.y);
     if (label) buttonFace(c, label, base, brass, accent, c.y >= h - 60);
   }

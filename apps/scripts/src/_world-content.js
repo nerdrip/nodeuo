@@ -20,6 +20,7 @@ export function registerWorldContentSeed(api, id, handlers) {
   const seeds = registry(api);
   const entry = {
     id: String(id),
+    preview: typeof handlers?.preview === 'function' ? handlers.preview : null,
     apply: typeof handlers?.apply === 'function' ? handlers.apply : () => ({ added: 0 }),
     remove: typeof handlers?.remove === 'function' ? handlers.remove : () => ({ removed: 0 }),
   };
@@ -27,6 +28,20 @@ export function registerWorldContentSeed(api, id, handlers) {
   return () => {
     if (seeds.get(entry.id) === entry) seeds.delete(entry.id);
   };
+}
+
+// Only expose identifiers and source counts to the world planner. Never
+// run a placement handler or include player data in a preview.
+export function previewRegisteredWorldContent(api) {
+  return [...registry(api).values()].sort((a,b) => a.id.localeCompare(b.id)).map(entry => {
+    try {
+      const counts=entry.preview?.()?.counts;
+      if (counts == null) return { id:entry.id };
+      if (!Array.isArray(counts) || counts.length!==6 || !counts.every(n=>Number.isSafeInteger(n) && n>=0))
+        throw Error('Expected six nonnegative source counts.');
+      return {id:entry.id,counts};
+    } catch (error) { return {id:entry.id,error:error.message}; }
+  });
 }
 
 function run(api, operation, opts) {

@@ -5,6 +5,7 @@
 import { readContentJSON } from '../../_content-layers.js';
 import path from 'node:path';
 import url from 'node:url';
+import { actorId } from '../../quests/_quest-places.js';
 import { offerExchange } from '../../quests/_chain-handins.js';
 
 const HERE = path.dirname(url.fileURLToPath(import.meta.url));
@@ -56,9 +57,10 @@ export default function register(api) {
     const npc = ev.target;
     if (!player?.client || !npc || npc.isPlayer || npc.client || npc.hidden || npc.controlMaster
       || (player.nodeUOWorldLayer || 'base') !== (npc.nodeUOWorldLayer || 'base')
+      || player.ghost || Math.abs((player.z ?? 0) - (npc.z ?? 0)) > 16
       || player.map !== npc.map || Math.max(Math.abs(npc.x-player.x),Math.abs(npc.y-player.y)) > 2) return;
     const tag = npc.definitionId ?? npc.kind;
-    const giverTag = NAME_TO_GIVER[npc.name] ?? tag;
+    const giverTag = actorId(npc) ?? NAME_TO_GIVER[npc.name] ?? tag;
     const sys = api.systems?.questChains;
     if (giverTag) sys?.recordTalk?.(player, giverTag);
     if (npc.kind && npc.kind !== giverTag) sys?.recordTalk?.(player, npc.kind);

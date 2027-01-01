@@ -1,0 +1,4388 @@
+{
+  "scope": "Static shipped evidence only. No live NPC, spawn, pickup, quest access or item identity guarantee.",
+  "matching": "Case insensitive. Spaces, hyphens and underscores ignored. XML references include the first matching rectangle and total number of entries.",
+  "pathsRelativeTo": "apps/scripts/src/",
+  "summary": {
+    "item": {
+      "quests": 60,
+      "objectives": 108,
+      "uniqueTargets": 88,
+      "byTarget": {
+        "source": 88,
+        "review": 0,
+        "unknown": 0
+      },
+      "allTargetsSourced": 60,
+      "followUp": []
+    },
+    "kill": {
+      "quests": 40,
+      "objectives": 50,
+      "uniqueTargets": 49,
+      "byTarget": {
+        "source": 49,
+        "review": 0,
+        "unknown": 0
+      },
+      "allTargetsSourced": 40,
+      "followUp": []
+    }
+  },
+  "quests": [
+    {
+      "id": "alittle-something",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "BrilliantAmber",
+          "qty": 1,
+          "key": "item:brilliantamber"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "bad-company",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "GreenGoblin",
+          "qty": 10,
+          "key": "kill:greengoblin"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "you-scratch-my-back",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "UnicornRibs",
+          "qty": 1,
+          "key": "item:unicornribs"
+        },
+        {
+          "type": "KirinBrains",
+          "qty": 2,
+          "key": "item:kirinbrains"
+        },
+        {
+          "type": "PixieLeg",
+          "qty": 5,
+          "key": "item:pixieleg"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "convince-me",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "RedDeath",
+          "qty": 1,
+          "key": "kill:reddeath"
+        },
+        {
+          "type": "GoreFiend",
+          "qty": 10,
+          "key": "kill:gorefiend"
+        },
+        {
+          "type": "RottingCorpse",
+          "qty": 8,
+          "key": "kill:rottingcorpse"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "rock-and-hard-place",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "Granite",
+          "qty": 4,
+          "key": "item:granite"
+        },
+        {
+          "type": "BlueDiamond",
+          "qty": 2,
+          "key": "item:bluediamond"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "sympathetic-magic",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "BarkFragment",
+          "qty": 10,
+          "key": "item:barkfragment"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "already-dead",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "Bone",
+          "qty": 10,
+          "key": "item:bone"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "sub-contracting",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "SamplesOfCorruptedWater",
+          "qty": 3,
+          "key": "item:samplesofcorruptedwater"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "whos-most-humble",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "IronChain",
+          "qty": 1,
+          "key": "item:ironchain"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "discipline",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Rat",
+          "qty": 50,
+          "key": "kill:rat"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "needs-of-the-many-sanctuary",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "Cotton",
+          "qty": 10,
+          "key": "item:cotton"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "making-contribution-sanctuary",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "Board",
+          "qty": 250,
+          "key": "item:board"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "supplies-for-sanctuary",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "SackFlour",
+          "qty": 1,
+          "key": "item:sackflour"
+        },
+        {
+          "type": "JarHoney",
+          "qty": 10,
+          "key": "item:jarhoney"
+        },
+        {
+          "type": "FishSteak",
+          "qty": 20,
+          "key": "item:fishsteak"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-human-blight",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "SeveredHumanEars",
+          "qty": 30,
+          "key": "item:severedhumanears"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "doughty-warriors",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Mongbat",
+          "qty": 10,
+          "key": "kill:mongbat"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "doughty-warriors2",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Imp",
+          "qty": 10,
+          "key": "kill:imp"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "doughty-warriors3",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Daemon",
+          "qty": 10,
+          "key": "kill:daemon"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-joys-of-life",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "AriellesBauble",
+          "qty": 3,
+          "key": "item:ariellesbauble"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "caretaker-of-the-land",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "SosariaSap",
+          "qty": 1,
+          "key": "item:sosariasap"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "seasons",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "RawFishSteak",
+          "qty": 20,
+          "key": "item:rawfishsteak"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-balance-of-nature",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "TimberWolf",
+          "qty": 15,
+          "key": "kill:timberwolf"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "endingthe-threat",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "GrayGoblin",
+          "qty": 10,
+          "key": "kill:graygoblin"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-zealotry-of-zipactriotl",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "StasisChamberPowerCore",
+          "qty": 1,
+          "key": "item:stasischamberpowercore"
+        },
+        {
+          "type": "StasisChamberActivator",
+          "qty": 1,
+          "key": "item:stasischamberactivator"
+        },
+        {
+          "type": "StasisChamberRegulator",
+          "qty": 1,
+          "key": "item:stasischamberregulator"
+        },
+        {
+          "type": "StasisChamberStator",
+          "qty": 1,
+          "key": "item:stasischamberstator"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "destruction-of-zipactriotl",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Zipactriotl",
+          "qty": 1,
+          "key": "kill:zipactriotl"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "hidden-treasures",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "PerfectEmerald",
+          "qty": 1,
+          "key": "item:perfectemerald"
+        },
+        {
+          "type": "WhitePearl",
+          "qty": 1,
+          "key": "item:whitepearl"
+        },
+        {
+          "type": "BrilliantAmber",
+          "qty": 1,
+          "key": "item:brilliantamber"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-salty-sea",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "WaterElemental",
+          "qty": 10,
+          "key": "kill:waterelemental"
+        },
+        {
+          "type": "SeaSerpent",
+          "qty": 10,
+          "key": "kill:seaserpent"
+        },
+        {
+          "type": "DeepSeaSerpent",
+          "qty": 10,
+          "key": "kill:deepseaserpent"
+        },
+        {
+          "type": "Kraken",
+          "qty": 5,
+          "key": "kill:kraken"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "atinkers-task",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "IronIngot",
+          "qty": 500,
+          "key": "item:ironingot"
+        },
+        {
+          "type": "Gears",
+          "qty": 25,
+          "key": "item:gears"
+        },
+        {
+          "type": "PowerCrystal",
+          "qty": 5,
+          "key": "item:powercrystal"
+        },
+        {
+          "type": "ClockworkAssembly",
+          "qty": 2,
+          "key": "item:clockworkassembly"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "exterminating-the-infestation",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "BottledMyrmidexPheromone",
+          "qty": 1,
+          "key": "item:bottledmyrmidexpheromone"
+        },
+        {
+          "type": "BottleOfConcentratedInsecticide",
+          "qty": 1,
+          "key": "item:bottleofconcentratedinsecticide"
+        },
+        {
+          "type": "MyrmidexPopulationReport",
+          "qty": 1,
+          "key": "item:myrmidexpopulationreport"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "insecticide-and-regicide",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "MyrmidexQueen",
+          "qty": 1,
+          "key": "kill:myrmidexqueen"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "pest-control",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "MyrmidexLarvae",
+          "qty": 20,
+          "key": "kill:myrmidexlarvae"
+        },
+        {
+          "type": "MyrmidexDrone",
+          "qty": 15,
+          "key": "kill:myrmidexdrone"
+        },
+        {
+          "type": "MyrmidexWarrior",
+          "qty": 10,
+          "key": "kill:myrmidexwarrior"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "of-vorpals-and-lettaces-the-gardner",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "VorpalBunny",
+          "qty": 1,
+          "key": "kill:vorpalbunny"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "uniting-the-tribes",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "MosaicOfHeluzz",
+          "qty": 1,
+          "key": "item:mosaicofheluzz"
+        },
+        {
+          "type": "TotemOfFabozz",
+          "qty": 1,
+          "key": "item:totemoffabozz"
+        },
+        {
+          "type": "FiresOfKukuzz",
+          "qty": 1,
+          "key": "item:firesofkukuzz"
+        },
+        {
+          "type": "SkullOfMotazz",
+          "qty": 1,
+          "key": "item:skullofmotazz"
+        },
+        {
+          "type": "SkullOfAphazz",
+          "qty": 1,
+          "key": "item:skullofaphazz"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-great-hunt",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "TRex",
+          "qty": 1,
+          "key": "kill:trex"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-great-volcano",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "LavaStone",
+          "qty": 5,
+          "key": "item:lavastone"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-great-ape",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "GreatApe",
+          "qty": 1,
+          "key": "kill:greatape"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-secret-ingredient",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "SpeckledPoisonSac",
+          "qty": 5,
+          "key": "item:speckledpoisonsac"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "gathering-of-evidence",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "VoidCrystalOfCorruptedArcaneEssence",
+          "qty": 1,
+          "key": "item:voidcrystalofcorruptedarcaneessence"
+        },
+        {
+          "type": "VoidCrystalOfCorruptedSpiritualEssence",
+          "qty": 1,
+          "key": "item:voidcrystalofcorruptedspiritualessence"
+        },
+        {
+          "type": "VoidCrystalOfCorruptedMysticalEssence",
+          "qty": 1,
+          "key": "item:voidcrystalofcorruptedmysticalessence"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "gathering-proof",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "VoidCrystalOfCorruptedArcaneEssence",
+          "qty": 1,
+          "key": "item:voidcrystalofcorruptedarcaneessence"
+        },
+        {
+          "type": "VoidCrystalOfCorruptedSpiritualEssence",
+          "qty": 1,
+          "key": "item:voidcrystalofcorruptedspiritualessence"
+        },
+        {
+          "type": "VoidCrystalOfCorruptedMysticalEssence",
+          "qty": 1,
+          "key": "item:voidcrystalofcorruptedmysticalessence"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "warriors-of-the-gemkeeper",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "MapFragment",
+          "qty": 1,
+          "key": "item:mapfragment"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "taking-the-bull-by-the-horns",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "GamanHorns",
+          "qty": 20,
+          "key": "item:gamanhorns"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "emissary-to-the-minotaur",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "MinotaurArtifact",
+          "qty": 3,
+          "key": "item:minotaurartifact"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "honor-of-de-boors",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "Diamond",
+          "qty": 10,
+          "key": "item:diamond"
+        },
+        {
+          "type": "Ruby",
+          "qty": 10,
+          "key": "item:ruby"
+        },
+        {
+          "type": "Emerald",
+          "qty": 10,
+          "key": "item:emerald"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "ingenuity",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "PowerCrystal",
+          "qty": 10,
+          "key": "item:powercrystal"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "all-season-adventurer",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Efreet",
+          "qty": 5,
+          "key": "kill:efreet"
+        },
+        {
+          "type": "IceFiend",
+          "qty": 5,
+          "key": "kill:icefiend"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "knowledgeofthe-soulforge",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "EnchantedEssence",
+          "qty": 50,
+          "key": "item:enchantedessence"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "perfect-timing",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "CompletedClockworkAssembly",
+          "qty": 1,
+          "key": "item:completedclockworkassembly"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "marauders",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Ogre",
+          "qty": 10,
+          "key": "kill:ogre"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-brains-of-the-operation",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "OgreLord",
+          "qty": 10,
+          "key": "kill:ogrelord"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-brawn",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Cyclops",
+          "qty": 6,
+          "key": "kill:cyclops"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-bigger-they-are",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Titan",
+          "qty": 3,
+          "key": "kill:titan"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "masteringthe-soulforge",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "RelicFragment",
+          "qty": 50,
+          "key": "item:relicfragment"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "missing",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "ArielHavenWritofMembership",
+          "qty": 4,
+          "key": "item:arielhavenwritofmembership"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "moug-guur-must-die",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "MougGuur",
+          "qty": 1,
+          "key": "kill:mougguur"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "leader-of-the-pack",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Chiikkaha",
+          "qty": 1,
+          "key": "kill:chiikkaha"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "sayonara-szavetra",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Szavetra",
+          "qty": 1,
+          "key": "kill:szavetra"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "mystics-journey",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "DragonBlood",
+          "qty": 100,
+          "key": "item:dragonblood"
+        },
+        {
+          "type": "DaemonBone",
+          "qty": 100,
+          "key": "item:daemonbone"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "pepta",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "FreshGinger",
+          "qty": 1,
+          "key": "item:freshginger"
+        },
+        {
+          "type": "TribalBerry",
+          "qty": 2,
+          "key": "item:tribalberry"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "spring-cleaning",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Ratman",
+          "qty": 15,
+          "key": "kill:ratman"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "cowards",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "RatmanArcher",
+          "qty": 10,
+          "key": "kill:ratmanarcher"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "token-of-love",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "StolenRing",
+          "qty": 1,
+          "key": "item:stolenring"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "secretsofthe-soulforge",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "MagicalResidue",
+          "qty": 50,
+          "key": "item:magicalresidue"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "patience",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "MiniatureMushroom",
+          "qty": 20,
+          "key": "item:miniaturemushroom"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "needs-of-many-heartwood",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "Cotton",
+          "qty": 10,
+          "key": "item:cotton"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "needs-of-many-part-heartwood",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "Board",
+          "qty": 250,
+          "key": "item:board"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "making-contribution-heartwood",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "SackFlour",
+          "qty": 1,
+          "key": "item:sackflour"
+        },
+        {
+          "type": "JarHoney",
+          "qty": 10,
+          "key": "item:jarhoney"
+        },
+        {
+          "type": "FishSteak",
+          "qty": 20,
+          "key": "item:fishsteak"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "unnatural-creations",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "ExodusOverseer",
+          "qty": 5,
+          "key": "kill:exodusoverseer"
+        },
+        {
+          "type": "ExodusMinion",
+          "qty": 2,
+          "key": "kill:exodusminion"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "firend-of-the-fey",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "Beads",
+          "qty": 1,
+          "key": "item:beads"
+        },
+        {
+          "type": "JarHoney",
+          "qty": 1,
+          "key": "item:jarhoney"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "alliance",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Reaper",
+          "qty": 20,
+          "key": "kill:reaper"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "fiendish-friends",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Imp",
+          "qty": 50,
+          "key": "kill:imp"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "cracking-the-whip",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "StoutWhip",
+          "qty": 1,
+          "key": "item:stoutwhip"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "iron-will",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "ArcaneDaemon",
+          "qty": 1,
+          "key": "kill:arcanedaemon"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "scales-of-adream-serpent",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "DreamSerpentScale",
+          "qty": 1,
+          "key": "item:dreamserpentscale"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "tears-of-asoulbinder",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "SoulbinderTear",
+          "qty": 1,
+          "key": "item:soulbindertear"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "pristine-crystal-lotus",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "PristineCrystalLotus",
+          "qty": 1,
+          "key": "item:pristinecrystallotus"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "filthy-life-stealers",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Lifestealer",
+          "qty": 10,
+          "key": "kill:lifestealer"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-ancient-world",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "MapFragment",
+          "qty": 1,
+          "key": "item:mapfragment"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "bullish",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "GamanHorns",
+          "qty": 20,
+          "key": "item:gamanhorns"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "lost-civilization",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "MinotaurArtifact",
+          "qty": 3,
+          "key": "item:minotaurartifact"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "boura-boura",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "LowlandBoura",
+          "qty": 15,
+          "key": "kill:lowlandboura"
+        },
+        {
+          "type": "RuddyBoura",
+          "qty": 20,
+          "key": "kill:ruddyboura"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "raptorlicious",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Raptor",
+          "qty": 20,
+          "key": "kill:raptor"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-slith-wars",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "Slith",
+          "qty": 20,
+          "key": "kill:slith"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "boura-boura-and-more-boura",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "HighPlainsBoura",
+          "qty": 20,
+          "key": "kill:highplainsboura"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "revenge-of-the-slith",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "ToxicSlith",
+          "qty": 20,
+          "key": "kill:toxicslith"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "weve-got-an-ant-problem",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "FireAnt",
+          "qty": 20,
+          "key": "kill:fireant"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "ambushing-the-ambushers",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "KepetchAmbusher",
+          "qty": 20,
+          "key": "kill:kepetchambusher"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "it-makes-me-sick",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "PutridUndeadGargoyle",
+          "qty": 20,
+          "key": "kill:putridundeadgargoyle"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "its-amad-mad-world",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "MaddeningHorror",
+          "qty": 20,
+          "key": "kill:maddeninghorror"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-dreamers",
+      "kind": "kill",
+      "objectives": [
+        {
+          "type": "DreamWraith",
+          "qty": 20,
+          "key": "kill:dreamwraith"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "all-that-glitters",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "CongealedSlugAcid",
+          "qty": 5,
+          "key": "item:congealedslugacid"
+        },
+        {
+          "type": "PileofInspectedGoldIngots",
+          "qty": 1,
+          "key": "item:pileofinspectedgoldingots"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "tasty-treats",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "BouraSkin",
+          "qty": 5,
+          "key": "item:bouraskin"
+        },
+        {
+          "type": "Dough",
+          "qty": 1,
+          "key": "item:dough"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "metal-head",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "UndamagedIronBeetleScale",
+          "qty": 10,
+          "key": "item:undamagedironbeetlescale"
+        },
+        {
+          "type": "PileofInspectedDullCopperIngots",
+          "qty": 1,
+          "key": "item:pileofinspecteddullcopperingots"
+        },
+        {
+          "type": "PileofInspectedShadowIronIngots",
+          "qty": 1,
+          "key": "item:pileofinspectedshadowironingots"
+        },
+        {
+          "type": "PileofInspectedCopperIngots",
+          "qty": 1,
+          "key": "item:pileofinspectedcopperingots"
+        },
+        {
+          "type": "PileofInspectedBronzeIngots",
+          "qty": 1,
+          "key": "item:pileofinspectedbronzeingots"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "pinkisthe-new-black",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "SearedFireAntGoo",
+          "qty": 5,
+          "key": "item:searedfireantgoo"
+        },
+        {
+          "type": "PileofInspectedAgapiteIngots",
+          "qty": 1,
+          "key": "item:pileofinspectedagapiteingots"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "dabblingonthe-dark-side",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "BouraSkin",
+          "qty": 5,
+          "key": "item:bouraskin"
+        },
+        {
+          "type": "FairyDragonWing",
+          "qty": 10,
+          "key": "item:fairydragonwing"
+        },
+        {
+          "type": "Dough",
+          "qty": 1,
+          "key": "item:dough"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-brainy-alchemist",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "ArcaneGem",
+          "qty": 1,
+          "key": "item:arcanegem"
+        },
+        {
+          "type": "UndeadGargHorn",
+          "qty": 10,
+          "key": "item:undeadgarghorn"
+        },
+        {
+          "type": "InspectedKegofTotalRefreshment",
+          "qty": 1,
+          "key": "item:inspectedkegoftotalrefreshment"
+        },
+        {
+          "type": "InspectedKegofGreaterPoison",
+          "qty": 1,
+          "key": "item:inspectedkegofgreaterpoison"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "armor-up",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "BouraSkin",
+          "qty": 5,
+          "key": "item:bouraskin"
+        },
+        {
+          "type": "LeatherWolfSkin",
+          "qty": 10,
+          "key": "item:leatherwolfskin"
+        },
+        {
+          "type": "UndamagedIronBeetleScale",
+          "qty": 10,
+          "key": "item:undamagedironbeetlescale"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "to-turn-base-metal-into-verite",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "UndeadGargoyleMedallions",
+          "qty": 5,
+          "key": "item:undeadgargoylemedallions"
+        },
+        {
+          "type": "PileofInspectedVeriteIngots",
+          "qty": 1,
+          "key": "item:pileofinspectedveriteingots"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "pure-valorite",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "InfusedGlassStave",
+          "qty": 5,
+          "key": "item:infusedglassstave"
+        },
+        {
+          "type": "PileofInspectedValoriteIngots",
+          "qty": 1,
+          "key": "item:pileofinspectedvaloriteingots"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "the-forbidden-fruit",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "BouraSkin",
+          "qty": 5,
+          "key": "item:bouraskin"
+        },
+        {
+          "type": "TreefellowWood",
+          "qty": 10,
+          "key": "item:treefellowwood"
+        },
+        {
+          "type": "Dough",
+          "qty": 1,
+          "key": "item:dough"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "unfading-memories-one",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "PrismaticAmber",
+          "qty": 1,
+          "key": "item:prismaticamber"
+        }
+      ],
+      "needsReview": []
+    },
+    {
+      "id": "green-with-envy",
+      "kind": "item",
+      "objectives": [
+        {
+          "type": "EyeOfNavrey",
+          "qty": 1,
+          "key": "item:eyeofnavrey"
+        }
+      ],
+      "needsReview": []
+    }
+  ],
+  "sources": {
+    "item:arcanegem": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#ArcaneGem",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4479,
+          "y": 1285,
+          "z": 0
+        }
+      ]
+    },
+    "item:arielhavenwritofmembership": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#ArielHavenWritofMembership",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1348,
+          "y": 1998,
+          "z": 0
+        }
+      ]
+    },
+    "item:ariellesbauble": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML item",
+          "ref": "data/world/xmlspawners.json#/1658/kinds/0",
+          "entries": 3,
+          "map": 0,
+          "x": 3390,
+          "y": 326,
+          "loader": "commands/admin/xmlload.js:585"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#AriellesBauble",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1324,
+          "y": 1998,
+          "z": 0
+        }
+      ]
+    },
+    "item:barkfragment": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#BarkFragment",
+          "gate": "Yew",
+          "map": 1,
+          "x": 759,
+          "y": 753,
+          "z": 0
+        }
+      ]
+    },
+    "item:beads": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/jewel/buy/4"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/vagabond/buy/4"
+        },
+        {
+          "via": "fillable container",
+          "ref": "items/scripts/functional/fillable-container.js:242"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#Beads",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1337,
+          "y": 1978,
+          "z": 0
+        }
+      ]
+    },
+    "item:bluediamond": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "decorative resource",
+          "ref": "items/scripts/functional/decorative-addons.js:1687",
+          "review": "verify produced definitionId"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#BlueDiamond",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2702,
+          "y": 680,
+          "z": 0
+        }
+      ]
+    },
+    "item:board": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/carpenter/buy/2"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/stonecrafter/buy/2"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/tinker/buy/16"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/vagabond/buy/7"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#Board",
+          "gate": "Yew",
+          "map": 1,
+          "x": 783,
+          "y": 750,
+          "z": 0
+        }
+      ]
+    },
+    "item:bone": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/mystic/buy/26"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/2/entries/2",
+          "table": "skeleton-common"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/4/entries/0",
+          "table": "lich-common"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/17/entries/0",
+          "table": "zombie-common"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/19/entries/2",
+          "table": "bone-knight-common"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#Bone",
+          "gate": "Jhelom",
+          "map": 1,
+          "x": 1487,
+          "y": 3771,
+          "z": 0
+        }
+      ]
+    },
+    "item:bottledmyrmidexpheromone": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "imported reward",
+          "ref": "data/world/quests-extracted.json#/47/rewards/0",
+          "quest": "of-vorpals-and-lettaces-the-gardner"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#BottledMyrmidexPheromone",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1825,
+          "y": 2936,
+          "z": -20
+        }
+      ]
+    },
+    "item:bottleofconcentratedinsecticide": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "imported reward",
+          "ref": "data/world/quests-extracted.json#/46/rewards/0",
+          "quest": "getting-even",
+          "review": "source quest has no generic handler"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#BottleOfConcentratedInsecticide",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1829,
+          "y": 2960,
+          "z": -23
+        }
+      ]
+    },
+    "item:bouraskin": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#BouraSkin",
+          "gate": "Skara Brae",
+          "map": 1,
+          "x": 656,
+          "y": 2066,
+          "z": 0
+        }
+      ]
+    },
+    "item:brilliantamber": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#BrilliantAmber",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2704,
+          "y": 704,
+          "z": 0
+        }
+      ]
+    },
+    "item:clockworkassembly": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#ClockworkAssembly",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1336,
+          "y": 2018,
+          "z": 0
+        }
+      ]
+    },
+    "item:completedclockworkassembly": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#CompletedClockworkAssembly",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1317,
+          "y": 1978,
+          "z": 0
+        }
+      ]
+    },
+    "item:congealedslugacid": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#CongealedSlugAcid",
+          "gate": "Jhelom",
+          "map": 1,
+          "x": 1483,
+          "y": 3791,
+          "z": 0
+        }
+      ]
+    },
+    "item:cotton": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/satailor/buy/0"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/tailor/buy/19"
+        },
+        {
+          "via": "fillable container",
+          "ref": "items/scripts/functional/fillable-container.js:191"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#Cotton",
+          "gate": "Yew",
+          "map": 1,
+          "x": 770,
+          "y": 775,
+          "z": 0
+        }
+      ]
+    },
+    "item:daemonbone": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#DaemonBone",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4455,
+          "y": 1282,
+          "z": 0
+        }
+      ]
+    },
+    "item:diamond": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/jewel/buy/19"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/vagabond/buy/17"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/3/entries/3",
+          "table": "dragon-hoard"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/22/entries/1",
+          "table": "balron-common"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/36/entries/3",
+          "table": "boss-hoard"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/37/entries/3",
+          "table": "champion-hoard"
+        },
+        {
+          "via": "decorative resource",
+          "ref": "items/scripts/functional/decorative-addons.js:1676",
+          "review": "verify produced definitionId"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#Diamond",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2680,
+          "y": 688,
+          "z": 0
+        }
+      ]
+    },
+    "item:dough": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "recipe",
+          "ref": "data/config/recipes.json#/cooking/1"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#Dough",
+          "gate": "Skara Brae",
+          "map": 1,
+          "x": 630,
+          "y": 2069,
+          "z": 0
+        }
+      ]
+    },
+    "item:dragonblood": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#DragonBlood",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4464,
+          "y": 1262,
+          "z": 0
+        }
+      ]
+    },
+    "item:dreamserpentscale": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "imported reward",
+          "ref": "data/world/quests-extracted.json#/123/rewards/0",
+          "quest": "catch-me-if-you-can",
+          "review": "source quest has no generic handler"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#DreamSerpentScale",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4468,
+          "y": 1305,
+          "z": 8
+        }
+      ]
+    },
+    "item:emerald": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/jewel/buy/12"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/vagabond/buy/10"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/3/entries/2",
+          "table": "dragon-hoard"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/6/entries/2",
+          "table": "gazer-common"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/25/entries/1",
+          "table": "elemental-earth-common"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/36/entries/2",
+          "table": "boss-hoard"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/37/entries/2",
+          "table": "champion-hoard"
+        },
+        {
+          "via": "decorative resource",
+          "ref": "items/scripts/functional/decorative-addons.js:1677",
+          "review": "verify produced definitionId"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#Emerald",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2724,
+          "y": 695,
+          "z": 0
+        }
+      ]
+    },
+    "item:enchantedessence": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "disenchant",
+          "ref": "commands/crafting/disenchant.js:39",
+          "review": "giveItem uses artwork without a definitionId"
+        },
+        {
+          "via": "unravel",
+          "ref": "commands/crafting/unravel.js:27",
+          "review": "verify produced definitionId"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#EnchantedEssence",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4484,
+          "y": 1265,
+          "z": 0
+        }
+      ]
+    },
+    "item:eyeofnavrey": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#EyeOfNavrey",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4448,
+          "y": 1303,
+          "z": 8
+        }
+      ]
+    },
+    "item:fairydragonwing": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#FairyDragonWing",
+          "gate": "Yew",
+          "map": 1,
+          "x": 770,
+          "y": 728,
+          "z": 0
+        }
+      ]
+    },
+    "item:firesofkukuzz": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "imported reward",
+          "ref": "data/world/quests-extracted.json#/52/rewards/0",
+          "quest": "the-great-volcano"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#FiresOfKukuzz",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1858,
+          "y": 2947,
+          "z": 0
+        }
+      ]
+    },
+    "item:fishsteak": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "recipe",
+          "ref": "data/config/recipes.json#/cooking/47"
+        },
+        {
+          "via": "fillable container",
+          "ref": "items/scripts/functional/fillable-container.js:176"
+        },
+        {
+          "via": "fillable container",
+          "ref": "items/scripts/functional/fillable-container.js:262"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#FishSteak",
+          "gate": "Jhelom",
+          "map": 1,
+          "x": 1468,
+          "y": 3771,
+          "z": 0
+        }
+      ]
+    },
+    "item:freshginger": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/baker/buy/0"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/farmer/buy/0"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#FreshGinger",
+          "gate": "Yew",
+          "map": 1,
+          "x": 790,
+          "y": 771,
+          "z": 0
+        }
+      ]
+    },
+    "item:gamanhorns": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#GamanHorns",
+          "gate": "Skara Brae",
+          "map": 1,
+          "x": 644,
+          "y": 2089,
+          "z": 0
+        }
+      ]
+    },
+    "item:gears": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "recipe",
+          "ref": "data/config/recipes.json#/tinkering/53"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/tinker/buy/4"
+        },
+        {
+          "via": "fillable container",
+          "ref": "items/scripts/functional/fillable-container.js:323"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#Gears",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1316,
+          "y": 2020,
+          "z": 0
+        }
+      ]
+    },
+    "item:granite": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "decorative resource",
+          "ref": "items/scripts/functional/decorative-addons.js:922",
+          "review": "verify produced definitionId"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#Granite",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2684,
+          "y": 709,
+          "z": 0
+        }
+      ]
+    },
+    "item:infusedglassstave": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#InfusedGlassStave",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4488,
+          "y": 1305,
+          "z": 8
+        }
+      ]
+    },
+    "item:inspectedkegofgreaterpoison": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#InspectedKegofGreaterPoison",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4436,
+          "y": 1282,
+          "z": 0
+        }
+      ]
+    },
+    "item:inspectedkegoftotalrefreshment": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#InspectedKegofTotalRefreshment",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4498,
+          "y": 1285,
+          "z": 0
+        }
+      ]
+    },
+    "item:ironchain": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#IronChain",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1356,
+          "y": 2018,
+          "z": 0
+        }
+      ]
+    },
+    "item:ironingot": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/blacksmith/buy/0"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/sablacksmith/buy/0"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/smithtools/buy/0"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/tinker/buy/17"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/vagabond/buy/8"
+        },
+        {
+          "via": "fillable container",
+          "ref": "items/scripts/functional/fillable-container.js:163"
+        },
+        {
+          "via": "fillable container",
+          "ref": "items/scripts/functional/fillable-container.js:277"
+        },
+        {
+          "via": "decorative resource",
+          "ref": "items/scripts/functional/decorative-addons.js:1662",
+          "review": "verify produced definitionId"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#IronIngot",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2722,
+          "y": 675,
+          "z": 0
+        }
+      ]
+    },
+    "item:jarhoney": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/baker/buy/10"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/beekeeper/buy/0"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/cook/buy/22"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#JarHoney",
+          "gate": "Yew",
+          "map": 1,
+          "x": 750,
+          "y": 773,
+          "z": 0
+        }
+      ]
+    },
+    "item:kirinbrains": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#KirinBrains",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4445,
+          "y": 1263,
+          "z": 0
+        }
+      ]
+    },
+    "item:lavastone": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#LavaStone",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2682,
+          "y": 668,
+          "z": 0
+        }
+      ]
+    },
+    "item:leatherwolfskin": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#LeatherWolfSkin",
+          "gate": "Skara Brae",
+          "map": 1,
+          "x": 664,
+          "y": 2086,
+          "z": 0
+        }
+      ]
+    },
+    "item:magicalresidue": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "unravel",
+          "ref": "commands/crafting/unravel.js:26",
+          "review": "verify produced definitionId"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#MagicalResidue",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4498,
+          "y": 1271,
+          "z": 0
+        }
+      ]
+    },
+    "item:mapfragment": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#MapFragment",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1357,
+          "y": 1976,
+          "z": 0
+        }
+      ]
+    },
+    "item:miniaturemushroom": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML item",
+          "ref": "data/world/xmlspawners.json#/244/kinds/0",
+          "entries": 20,
+          "map": 0,
+          "x": 7025,
+          "y": 377,
+          "loader": "commands/admin/xmlload.js:560",
+          "review": "check blessed hand-in flag"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#MiniatureMushroom",
+          "gate": "Yew",
+          "map": 1,
+          "x": 790,
+          "y": 728,
+          "z": 0
+        }
+      ]
+    },
+    "item:minotaurartifact": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML item",
+          "ref": "data/world/xmlspawners.json#/2976/kinds/0",
+          "entries": 1,
+          "map": 3,
+          "x": 401,
+          "y": 1902,
+          "loader": "commands/admin/xmlload.js:587"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#MinotaurArtifact",
+          "gate": "Jhelom",
+          "map": 1,
+          "x": 1503,
+          "y": 3759,
+          "z": 0
+        }
+      ]
+    },
+    "item:mosaicofheluzz": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "imported reward",
+          "ref": "data/world/quests-extracted.json#/50/rewards/0",
+          "quest": "the-great-hunt"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#MosaicOfHeluzz",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1849,
+          "y": 2969,
+          "z": 7
+        }
+      ]
+    },
+    "item:myrmidexpopulationreport": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "imported reward",
+          "ref": "data/world/quests-extracted.json#/45/rewards/0",
+          "quest": "pest-control"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#MyrmidexPopulationReport",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1809,
+          "y": 2971,
+          "z": -20
+        }
+      ]
+    },
+    "item:perfectemerald": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "decorative resource",
+          "ref": "items/scripts/functional/decorative-addons.js:1682",
+          "review": "verify produced definitionId"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#PerfectEmerald",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2704,
+          "y": 723,
+          "z": 0
+        }
+      ]
+    },
+    "item:pileofinspectedagapiteingots": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#PileofInspectedAgapiteIngots",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2701,
+          "y": 661,
+          "z": 0
+        }
+      ]
+    },
+    "item:pileofinspectedbronzeingots": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#PileofInspectedBronzeIngots",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2723,
+          "y": 713,
+          "z": 0
+        }
+      ]
+    },
+    "item:pileofinspectedcopperingots": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#PileofInspectedCopperIngots",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2690,
+          "y": 723,
+          "z": 0
+        }
+      ]
+    },
+    "item:pileofinspecteddullcopperingots": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#PileofInspectedDullCopperIngots",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2670,
+          "y": 703,
+          "z": 0
+        }
+      ]
+    },
+    "item:pileofinspectedgoldingots": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#PileofInspectedGoldIngots",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2714,
+          "y": 662,
+          "z": 0
+        }
+      ]
+    },
+    "item:pileofinspectedshadowironingots": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#PileofInspectedShadowIronIngots",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2713,
+          "y": 688,
+          "z": 0
+        }
+      ]
+    },
+    "item:pileofinspectedvaloriteingots": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#PileofInspectedValoriteIngots",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2691,
+          "y": 680,
+          "z": 0
+        }
+      ]
+    },
+    "item:pileofinspectedveriteingots": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#PileofInspectedVeriteIngots",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2689,
+          "y": 698,
+          "z": 0
+        }
+      ]
+    },
+    "item:pixieleg": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#PixieLeg",
+          "gate": "Yew",
+          "map": 1,
+          "x": 750,
+          "y": 731,
+          "z": 0
+        }
+      ]
+    },
+    "item:powercrystal": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#PowerCrystal",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4477,
+          "y": 1252,
+          "z": 0
+        }
+      ]
+    },
+    "item:prismaticamber": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "prismatic crystal",
+          "ref": "items/scripts/world/xml-objects.js:101",
+          "crystal": "data/world/xmlspawners.json#/2014/kinds/0"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#PrismaticAmber",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2714,
+          "y": 700,
+          "z": 0
+        }
+      ]
+    },
+    "item:pristinecrystallotus": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#PristineCrystalLotus",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4436,
+          "y": 1294,
+          "z": 0
+        }
+      ]
+    },
+    "item:rawfishsteak": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/fisherman/buy/0"
+        },
+        {
+          "via": "fillable container",
+          "ref": "items/scripts/functional/fillable-container.js:175"
+        },
+        {
+          "via": "fillable container",
+          "ref": "items/scripts/functional/fillable-container.js:262"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#RawFishSteak",
+          "gate": "Jhelom",
+          "map": 1,
+          "x": 1470,
+          "y": 3784,
+          "z": 0
+        }
+      ]
+    },
+    "item:relicfragment": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "disenchant",
+          "ref": "commands/crafting/disenchant.js:40",
+          "review": "giveItem uses artwork without a definitionId"
+        },
+        {
+          "via": "unravel",
+          "ref": "commands/crafting/unravel.js:28",
+          "review": "verify produced definitionId"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#RelicFragment",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4456,
+          "y": 1314,
+          "z": 8
+        }
+      ]
+    },
+    "item:ruby": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/jewel/buy/14"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/vagabond/buy/12"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/3/entries/0",
+          "table": "dragon-hoard"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/6/entries/1",
+          "table": "gazer-common"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/21/entries/1",
+          "table": "daemon-common"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/26/entries/1",
+          "table": "elemental-fire-common"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/27/entries/2",
+          "table": "drake-common"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/32/entries/0",
+          "table": "phoenix-common"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/36/entries/0",
+          "table": "boss-hoard"
+        },
+        {
+          "via": "loot table",
+          "ref": "data/config/loot-tables.json#/37/entries/0",
+          "table": "champion-hoard"
+        },
+        {
+          "via": "decorative resource",
+          "ref": "items/scripts/functional/decorative-addons.js:1678",
+          "review": "verify produced definitionId"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#Ruby",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2694,
+          "y": 712,
+          "z": 0
+        }
+      ]
+    },
+    "item:sackflour": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "recipe",
+          "ref": "data/config/recipes.json#/cooking/0"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/baker/buy/6"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/cook/buy/21"
+        },
+        {
+          "via": "vendor",
+          "ref": "data/config/vendor-inventory.json#/miller/buy/0"
+        },
+        {
+          "via": "fillable container",
+          "ref": "items/scripts/functional/fillable-container.js:153"
+        },
+        {
+          "via": "fillable container",
+          "ref": "items/scripts/functional/fillable-container.js:274"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#SackFlour",
+          "gate": "Skara Brae",
+          "map": 1,
+          "x": 624,
+          "y": 2089,
+          "z": 0
+        }
+      ]
+    },
+    "item:samplesofcorruptedwater": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML item",
+          "ref": "data/world/xmlspawners.json#/381/kinds/0",
+          "entries": 2,
+          "map": 0,
+          "x": 6501,
+          "y": 860,
+          "loader": "commands/admin/xmlload.js:586"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#SamplesOfCorruptedWater",
+          "gate": "Jhelom",
+          "map": 1,
+          "x": 1484,
+          "y": 3781,
+          "z": 0
+        }
+      ]
+    },
+    "item:searedfireantgoo": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#SearedFireAntGoo",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1828,
+          "y": 2979,
+          "z": -20
+        }
+      ]
+    },
+    "item:severedhumanears": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#SeveredHumanEars",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1841,
+          "y": 2943,
+          "z": -20
+        }
+      ]
+    },
+    "item:skullofaphazz": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "imported reward",
+          "ref": "data/world/quests-extracted.json#/54/rewards/0",
+          "quest": "the-great-ape"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#SkullOfAphazz",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1813,
+          "y": 2952,
+          "z": -20
+        }
+      ]
+    },
+    "item:skullofmotazz": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "scripted rescue",
+          "ref": "items/scripts/world/kurak.js:11",
+          "quest": "pride-of-the-ambush"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#SkullOfMotazz",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1812,
+          "y": 2939,
+          "z": -20
+        }
+      ]
+    },
+    "item:sosariasap": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML item",
+          "ref": "data/world/xmlspawners.json#/1002/kinds/0",
+          "entries": 2,
+          "map": 0,
+          "x": 743,
+          "y": 989,
+          "loader": "commands/admin/xmlload.js:584"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#SosariaSap",
+          "gate": "Yew",
+          "map": 1,
+          "x": 802,
+          "y": 751,
+          "z": 0
+        }
+      ]
+    },
+    "item:soulbindertear": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "imported reward",
+          "ref": "data/world/quests-extracted.json#/124/rewards/0",
+          "quest": "filthy-life-stealers"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#SoulbinderTear",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4464,
+          "y": 1295,
+          "z": 8
+        }
+      ]
+    },
+    "item:speckledpoisonsac": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#SpeckledPoisonSac",
+          "gate": "Jhelom",
+          "map": 1,
+          "x": 1486,
+          "y": 3801,
+          "z": 0
+        }
+      ]
+    },
+    "item:stasischamberactivator": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#StasisChamberActivator",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1837,
+          "y": 2931,
+          "z": -20
+        }
+      ]
+    },
+    "item:stasischamberpowercore": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#StasisChamberPowerCore",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1841,
+          "y": 2956,
+          "z": -20
+        }
+      ]
+    },
+    "item:stasischamberregulator": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#StasisChamberRegulator",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1856,
+          "y": 2958,
+          "z": 5
+        }
+      ]
+    },
+    "item:stasischamberstator": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "imported reward",
+          "ref": "data/world/quests-extracted.json#/42/rewards/0",
+          "quest": "atinkers-task"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#StasisChamberStator",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1819,
+          "y": 2967,
+          "z": -25
+        }
+      ]
+    },
+    "item:stolenring": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#StolenRing",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1367,
+          "y": 1996,
+          "z": 0
+        }
+      ]
+    },
+    "item:stoutwhip": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#StoutWhip",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1305,
+          "y": 1999,
+          "z": 0
+        }
+      ]
+    },
+    "item:totemoffabozz": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "imported reward",
+          "ref": "data/world/quests-extracted.json#/51/rewards/0",
+          "quest": "empty-nest",
+          "review": "source quest has no generic handler"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#TotemOfFabozz",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1838,
+          "y": 2970,
+          "z": -20
+        }
+      ]
+    },
+    "item:treefellowwood": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#TreefellowWood",
+          "gate": "Yew",
+          "map": 1,
+          "x": 740,
+          "y": 754,
+          "z": 0
+        }
+      ]
+    },
+    "item:tribalberry": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML item",
+          "ref": "data/world/xmlspawners.json#/2374/kinds/0",
+          "entries": 1,
+          "map": 2,
+          "x": 1028,
+          "y": 695,
+          "loader": "commands/admin/xmlload.js:583"
+        },
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#TribalBerry",
+          "gate": "Yew",
+          "map": 1,
+          "x": 770,
+          "y": 740,
+          "z": 0
+        }
+      ]
+    },
+    "item:undamagedironbeetlescale": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#UndamagedIronBeetleScale",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2712,
+          "y": 673,
+          "z": 0
+        }
+      ]
+    },
+    "item:undeadgarghorn": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#UndeadGargHorn",
+          "gate": "Skara Brae",
+          "map": 1,
+          "x": 638,
+          "y": 2055,
+          "z": 0
+        }
+      ]
+    },
+    "item:undeadgargoylemedallions": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#UndeadGargoyleMedallions",
+          "gate": "Skara Brae",
+          "map": 1,
+          "x": 655,
+          "y": 2098,
+          "z": 0
+        }
+      ]
+    },
+    "item:unicornribs": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#UnicornRibs",
+          "gate": "Yew",
+          "map": 1,
+          "x": 802,
+          "y": 763,
+          "z": 0
+        }
+      ]
+    },
+    "item:voidcrystalofcorruptedarcaneessence": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#VoidCrystalOfCorruptedArcaneEssence",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4474,
+          "y": 1295,
+          "z": 8
+        }
+      ]
+    },
+    "item:voidcrystalofcorruptedmysticalessence": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#VoidCrystalOfCorruptedMysticalEssence",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4480,
+          "y": 1275,
+          "z": 0
+        }
+      ]
+    },
+    "item:voidcrystalofcorruptedspiritualessence": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#VoidCrystalOfCorruptedSpiritualEssence",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4452,
+          "y": 1292,
+          "z": 6
+        }
+      ]
+    },
+    "item:whitepearl": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-sources",
+          "ref": "quests/_import-atlas.js#WhitePearl",
+          "gate": "Jhelom",
+          "map": 1,
+          "x": 1478,
+          "y": 3769,
+          "z": 0
+        }
+      ]
+    },
+    "kill:arcanedaemon": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "champion",
+          "ref": "data/world/spawns/champions.json#/7/tiers/2",
+          "site": "semidar"
+        },
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/2054/kinds/5",
+          "entries": 3,
+          "map": 0,
+          "x": 6248,
+          "y": 428
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#ArcaneDaemon",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2752,
+          "y": 607,
+          "z": 0
+        }
+      ]
+    },
+    "kill:chiikkaha": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/764/kinds/2",
+          "entries": 4,
+          "map": 0,
+          "x": 6279,
+          "y": 19
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Chiikkaha",
+          "gate": "Yew",
+          "map": 1,
+          "x": 724,
+          "y": 823,
+          "z": 0
+        }
+      ]
+    },
+    "kill:cyclops": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/402/kinds/0",
+          "entries": 20,
+          "map": 0,
+          "x": 5379,
+          "y": 2515
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Cyclops",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2772,
+          "y": 703,
+          "z": 0
+        }
+      ]
+    },
+    "kill:daemon": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "champion",
+          "ref": "data/world/spawns/champions.json#/7/tiers/1",
+          "site": "semidar"
+        },
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/136/kinds/0",
+          "entries": 64,
+          "map": 0,
+          "x": 4571,
+          "y": 3582
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:136"
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:229"
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Daemon",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2628,
+          "y": 610,
+          "z": 0
+        }
+      ]
+    },
+    "kill:deepseaserpent": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:218"
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#DeepSeaSerpent",
+          "gate": "Jhelom",
+          "map": 1,
+          "x": 1459,
+          "y": 3711,
+          "z": 0
+        }
+      ]
+    },
+    "kill:dreamwraith": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#DreamWraith",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4384,
+          "y": 1256,
+          "z": 0
+        }
+      ]
+    },
+    "kill:efreet": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "dungeon",
+          "ref": "data/world/revamped-dungeons.json#/8/rooms/0",
+          "area": "fire-temple"
+        },
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/119/kinds/3",
+          "entries": 19,
+          "map": 0,
+          "x": 5659,
+          "y": 2884
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Efreet",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2616,
+          "y": 700,
+          "z": 0
+        }
+      ]
+    },
+    "kill:exodusminion": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/2408/kinds/1",
+          "entries": 7,
+          "map": 2,
+          "x": 1964,
+          "y": 177
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#ExodusMinion",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2776,
+          "y": 655,
+          "z": 0
+        }
+      ]
+    },
+    "kill:exodusoverseer": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/2408/kinds/0",
+          "entries": 5,
+          "map": 2,
+          "x": 1964,
+          "y": 177
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#ExodusOverseer",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2756,
+          "y": 761,
+          "z": 0
+        }
+      ]
+    },
+    "kill:fireant": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/3202/kinds/2",
+          "entries": 3,
+          "map": 5,
+          "x": 556,
+          "y": 873
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#FireAnt",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2636,
+          "y": 751,
+          "z": 0
+        }
+      ]
+    },
+    "kill:gorefiend": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/2859/kinds/2",
+          "entries": 6,
+          "map": 3,
+          "x": 84,
+          "y": 1636
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#GoreFiend",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4548,
+          "y": 1286,
+          "z": 8
+        }
+      ]
+    },
+    "kill:graygoblin": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/6416/kinds/0",
+          "entries": 4,
+          "map": 5,
+          "x": 1170,
+          "y": 968
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#GrayGoblin",
+          "gate": "Yew",
+          "map": 1,
+          "x": 838,
+          "y": 703,
+          "z": 0
+        }
+      ]
+    },
+    "kill:greatape": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#GreatApe",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1889,
+          "y": 2998,
+          "z": 0
+        }
+      ]
+    },
+    "kill:greengoblin": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/6426/kinds/0",
+          "entries": 3,
+          "map": 5,
+          "x": 1024,
+          "y": 995
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#GreenGoblin",
+          "gate": "Yew",
+          "map": 1,
+          "x": 852,
+          "y": 751,
+          "z": 0
+        }
+      ]
+    },
+    "kill:highplainsboura": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/3229/kinds/0",
+          "entries": 1,
+          "map": 5,
+          "x": 566,
+          "y": 3263
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#HighPlainsBoura",
+          "gate": "Skara Brae",
+          "map": 1,
+          "x": 579,
+          "y": 2137,
+          "z": 0
+        }
+      ]
+    },
+    "kill:icefiend": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "dungeon",
+          "ref": "data/world/revamped-dungeons.json#/15/rooms/0",
+          "area": "ice-dungeon"
+        },
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/583/kinds/0",
+          "entries": 4,
+          "map": 0,
+          "x": 5670,
+          "y": 296
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:172"
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#IceFiend",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2632,
+          "y": 652,
+          "z": 0
+        }
+      ]
+    },
+    "kill:imp": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "dungeon",
+          "ref": "data/world/revamped-dungeons.json#/2/rooms/0",
+          "area": "despise"
+        },
+        {
+          "via": "champion",
+          "ref": "data/world/spawns/champions.json#/7/tiers/0",
+          "site": "semidar"
+        },
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/254/kinds/0",
+          "entries": 94,
+          "map": 0,
+          "x": 5936,
+          "y": 65
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:136"
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Imp",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1292,
+          "y": 1925,
+          "z": 0
+        }
+      ]
+    },
+    "kill:kepetchambusher": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/3231/kinds/2",
+          "entries": 6,
+          "map": 5,
+          "x": 1005,
+          "y": 2963
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#KepetchAmbusher",
+          "gate": "Skara Brae",
+          "map": 1,
+          "x": 675,
+          "y": 2137,
+          "z": 0
+        }
+      ]
+    },
+    "kill:kraken": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "dungeon",
+          "ref": "data/world/revamped-dungeons.json#/0/rooms/1",
+          "area": "shame"
+        },
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/586/kinds/0",
+          "entries": 26,
+          "map": 0,
+          "x": 5698,
+          "y": 33
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:218"
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Kraken",
+          "gate": "Jhelom",
+          "map": 1,
+          "x": 1420,
+          "y": 3763,
+          "z": 0
+        }
+      ]
+    },
+    "kill:lifestealer": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/3307/kinds/0",
+          "entries": 3,
+          "map": 5,
+          "x": 471,
+          "y": 3105
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Lifestealer",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4532,
+          "y": 1223,
+          "z": 0
+        }
+      ]
+    },
+    "kill:lowlandboura": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/3197/kinds/0",
+          "entries": 1,
+          "map": 5,
+          "x": 1113,
+          "y": 3464
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#LowlandBoura",
+          "gate": "Skara Brae",
+          "map": 1,
+          "x": 642,
+          "y": 2146,
+          "z": 0
+        }
+      ]
+    },
+    "kill:maddeninghorror": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#MaddeningHorror",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4419,
+          "y": 1208,
+          "z": 0
+        }
+      ]
+    },
+    "kill:mongbat": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/171/kinds/5",
+          "entries": 182,
+          "map": 0,
+          "x": 5574,
+          "y": 3925
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:163"
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:209"
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Mongbat",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1420,
+          "y": 1999,
+          "z": 0
+        }
+      ]
+    },
+    "kill:mougguur": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/230/kinds/3",
+          "entries": 4,
+          "map": 0,
+          "x": 6162,
+          "y": 76
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#MougGuur",
+          "gate": "Yew",
+          "map": 1,
+          "x": 821,
+          "y": 819,
+          "z": 0
+        }
+      ]
+    },
+    "kill:myrmidexdrone": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/5/kinds/3",
+          "entries": 4,
+          "map": 5,
+          "x": 155,
+          "y": 1841
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#MyrmidexDrone",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1826,
+          "y": 3027,
+          "z": 0
+        }
+      ]
+    },
+    "kill:myrmidexlarvae": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/5/kinds/2",
+          "entries": 4,
+          "map": 5,
+          "x": 155,
+          "y": 1841
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#MyrmidexLarvae",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1906,
+          "y": 2948,
+          "z": 15
+        }
+      ]
+    },
+    "kill:myrmidexqueen": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#MyrmidexQueen",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1903,
+          "y": 2903,
+          "z": 10
+        }
+      ]
+    },
+    "kill:myrmidexwarrior": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/5/kinds/4",
+          "entries": 4,
+          "map": 5,
+          "x": 155,
+          "y": 1841
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#MyrmidexWarrior",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1754,
+          "y": 2992,
+          "z": 0
+        }
+      ]
+    },
+    "kill:ogre": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "dungeon",
+          "ref": "data/world/revamped-dungeons.json#/7/rooms/0",
+          "area": "painted-caves"
+        },
+        {
+          "via": "champion",
+          "ref": "data/world/spawns/champions.json#/1/tiers/1",
+          "site": "destard"
+        },
+        {
+          "via": "champion",
+          "ref": "data/world/spawns/champions.json#/2/tiers/1",
+          "site": "despise"
+        },
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/71/kinds/5",
+          "entries": 241,
+          "map": 0,
+          "x": 763,
+          "y": 1058
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:60"
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:109"
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Ogre",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1289,
+          "y": 2068,
+          "z": 0
+        }
+      ]
+    },
+    "kill:ogrelord": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "dungeon",
+          "ref": "data/world/revamped-dungeons.json#/7/rooms/0",
+          "area": "painted-caves"
+        },
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/212/kinds/0",
+          "entries": 12,
+          "map": 0,
+          "x": 6179,
+          "y": 23
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:314"
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#OgreLord",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1404,
+          "y": 2050,
+          "z": 0
+        }
+      ]
+    },
+    "kill:putridundeadgargoyle": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#PutridUndeadGargoyle",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4536,
+          "y": 1340,
+          "z": 8
+        }
+      ]
+    },
+    "kill:raptor": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/3217/kinds/0",
+          "entries": 2,
+          "map": 5,
+          "x": 813,
+          "y": 3711
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Raptor",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1750,
+          "y": 3025,
+          "z": 0
+        }
+      ]
+    },
+    "kill:rat": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "champion",
+          "ref": "data/world/spawns/champions.json#/0/tiers/0",
+          "site": "shame"
+        },
+        {
+          "via": "champion",
+          "ref": "data/world/spawns/champions.json#/1/tiers/0",
+          "site": "destard"
+        },
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/66/kinds/0",
+          "entries": 160,
+          "map": 0,
+          "x": 5972,
+          "y": 3921
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:39"
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Rat",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1337,
+          "y": 2068,
+          "z": 5
+        }
+      ]
+    },
+    "kill:ratman": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "dungeon",
+          "ref": "data/world/revamped-dungeons.json#/26/rooms/0",
+          "area": "ratman-fortress"
+        },
+        {
+          "via": "champion",
+          "ref": "data/world/spawns/champions.json#/4/tiers/0",
+          "site": "barracoon"
+        },
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/66/kinds/1",
+          "entries": 271,
+          "map": 0,
+          "x": 5972,
+          "y": 3921
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:154"
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:250"
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Ratman",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1257,
+          "y": 1996,
+          "z": 0
+        }
+      ]
+    },
+    "kill:ratmanarcher": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "champion",
+          "ref": "data/world/spawns/champions.json#/4/tiers/1",
+          "site": "barracoon"
+        },
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/506/kinds/4",
+          "entries": 26,
+          "map": 0,
+          "x": 6166,
+          "y": 130
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#RatmanArcher",
+          "gate": "Britain",
+          "map": 1,
+          "x": 1340,
+          "y": 1928,
+          "z": 0
+        }
+      ]
+    },
+    "kill:reaper": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/66/kinds/2",
+          "entries": 209,
+          "map": 0,
+          "x": 5972,
+          "y": 3921
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Reaper",
+          "gate": "Yew",
+          "map": 1,
+          "x": 692,
+          "y": 754,
+          "z": 0
+        }
+      ]
+    },
+    "kill:reddeath": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/3066/kinds/0",
+          "entries": 1,
+          "map": 3,
+          "x": 106,
+          "y": 1639
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#RedDeath",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4472,
+          "y": 1202,
+          "z": 4
+        }
+      ]
+    },
+    "kill:rottingcorpse": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/680/kinds/0",
+          "entries": 18,
+          "map": 0,
+          "x": 4509,
+          "y": 1369
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#RottingCorpse",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4466,
+          "y": 1369,
+          "z": 8
+        }
+      ]
+    },
+    "kill:ruddyboura": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/3199/kinds/0",
+          "entries": 4,
+          "map": 5,
+          "x": 756,
+          "y": 3043
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#RuddyBoura",
+          "gate": "Skara Brae",
+          "map": 1,
+          "x": 576,
+          "y": 2087,
+          "z": 0
+        }
+      ]
+    },
+    "kill:seaserpent": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "dungeon",
+          "ref": "data/world/revamped-dungeons.json#/0/rooms/0",
+          "area": "shame"
+        },
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/78/kinds/0",
+          "entries": 485,
+          "map": 0,
+          "x": 4425,
+          "y": 1576
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:218"
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#SeaSerpent",
+          "gate": "Jhelom",
+          "map": 1,
+          "x": 1419,
+          "y": 3811,
+          "z": 0
+        }
+      ]
+    },
+    "kill:slith": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/3259/kinds/4",
+          "entries": 1,
+          "map": 5,
+          "x": 1150,
+          "y": 3351
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Slith",
+          "gate": "Jhelom",
+          "map": 1,
+          "x": 1417,
+          "y": 3723,
+          "z": 0
+        }
+      ]
+    },
+    "kill:szavetra": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/285/kinds/0",
+          "entries": 4,
+          "map": 0,
+          "x": 6235,
+          "y": 18
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Szavetra",
+          "gate": "Moonglow",
+          "map": 1,
+          "x": 4424,
+          "y": 1356,
+          "z": 0
+        }
+      ]
+    },
+    "kill:timberwolf": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/67/kinds/2",
+          "entries": 487,
+          "map": 0,
+          "x": 5471,
+          "y": 3725
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#TimberWolf",
+          "gate": "Yew",
+          "map": 1,
+          "x": 773,
+          "y": 823,
+          "z": 0
+        }
+      ]
+    },
+    "kill:titan": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/230/kinds/0",
+          "entries": 27,
+          "map": 0,
+          "x": 6162,
+          "y": 76
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Titan",
+          "gate": "Minoc",
+          "map": 1,
+          "x": 2708,
+          "y": 772,
+          "z": 0
+        }
+      ]
+    },
+    "kill:toxicslith": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/3219/kinds/0",
+          "entries": 10,
+          "map": 5,
+          "x": 1137,
+          "y": 3625
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#ToxicSlith",
+          "gate": "Jhelom",
+          "map": 1,
+          "x": 1430,
+          "y": 3857,
+          "z": 0
+        }
+      ]
+    },
+    "kill:trex": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/45/kinds/0",
+          "entries": 1,
+          "map": 5,
+          "x": 392,
+          "y": 1423
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#TRex",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1784,
+          "y": 3034,
+          "z": 0
+        }
+      ]
+    },
+    "kill:vorpalbunny": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#VorpalBunny",
+          "gate": "Yew",
+          "map": 1,
+          "x": 770,
+          "y": 680,
+          "z": 0
+        }
+      ]
+    },
+    "kill:waterelemental": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "dungeon",
+          "ref": "data/world/revamped-dungeons.json#/0/rooms/0",
+          "area": "shame"
+        },
+        {
+          "via": "XML spawn",
+          "ref": "data/world/xmlspawners.json#/75/kinds/6",
+          "entries": 341,
+          "map": 0,
+          "x": 2519,
+          "y": 106
+        },
+        {
+          "via": "default spawn",
+          "ref": "spawns/default.js:145"
+        },
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#WaterElemental",
+          "gate": "Jhelom",
+          "map": 1,
+          "x": 1467,
+          "y": 3849,
+          "z": 0
+        }
+      ]
+    },
+    "kill:zipactriotl": {
+      "status": "source",
+      "evidence": [
+        {
+          "via": "import-hunts",
+          "ref": "quests/_import-atlas.js#Zipactriotl",
+          "gate": "Trinsic",
+          "map": 1,
+          "x": 1763,
+          "y": 2946,
+          "z": 0
+        }
+      ]
+    }
+  }
+}

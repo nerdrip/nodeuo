@@ -49,7 +49,7 @@
 //     red-solen-queen-npc     — Red Solen final NPC
 //     black-solen-queen-npc   — Black Solen final NPC
 
-import { mobileBySerial } from '../_entities.js';
+import { actorKey, actorId, questActors } from './_quest-places.js';
 import { moveMobile } from '../_movement.js';
 import { addLandGroup } from '../spawns/_placement.js';
 import { destroyMobileBySerial } from '../_mobiles.js';
@@ -306,15 +306,7 @@ export default function register(api) {
   // additions via api.questNamed for [questspawn to consume.
   const namedQuestNPCs = {
     ...FIELD_NPCS,
-    // Opt-in via [questnpc. No fixed coordinates on custom shards.
-    'mint-master': {
-      kind: 'MintMaster', name: 'the Mint Master', body: 0x190,
-      city: 'Magincia', questGiver: 'magincia-mint-collector',
-    },
-    'solen-naturalist': {
-      kind: 'SolenNaturalist', name: 'the Solen Naturalist', body: 0x190,
-      questGiver: 'study-of-the-solen-hive',
-    },
+    ...questActors(),
     'aelorn': {
       name: 'Aelorn',
       body: 0x190, hue: 0x83EA,
@@ -435,67 +427,87 @@ export default function register(api) {
   // Expose the table so `[questnpc` can spawn quest NPCs without
   // duplicating the schema.
   api.questNamed = namedQuestNPCs;
-  const spawned = new Set();
   const questFields = cfg => ({
     _greetings: cfg.says, _questGiver: cfg.questGiver, _questStage: cfg.questStage, _side: cfg.side,
   });
   const placeGiver = (id, cfg, pos) => spawnNPC(api, pos, {
-    ...cfg, kind: cfg.kind ?? id, title: '', invulnerable: (cfg.notoriety ?? 7) === 7,
+    ...cfg, kind: cfg.kind ?? id, definitionId: cfg.kind ?? id,
+    title: '', invulnerable: (cfg.notoriety ?? 7) === 7,
     fields: { name: cfg.name, kind: cfg.kind ?? id, ...questFields(cfg) },
   });
-  const placeCanonicalNpcs = ({ facets } = {}) => {
-    let added = 0;
-    let skipped = 0;
-    const present = new Map();
-    const key = m => [m.map, m.x, m.y, m.name].join(':');
+  const canonical = () => Object.entries(namedQuestNPCs).filter(([id,cfg]) =>
+    cfg.mapHint && !(api.ctx?.isLaboratory && (FIELD_NPCS[id] || cfg.fromCatalogue)));
+  const free = mob => !mob.isPlayer && !mob.client && !mob.controlMaster && !mob.controlled
+    && (mob.nodeUOWorldLayer || 'base') === 'base';
+  const placeCanonicalNpcs = ({ facets, boot } = {}) => {
+    let added = 0, skipped = 0, failed = 0;
+    const present = new Map(), owners = new Map();
+    const key = m => [m.map, m.x, m.y, m.name, m.kind].join(':');
     for (const m of allMobiles(api)) {
-      if (!m.isPlayer && !m.client && !m.controlMaster && !m.controlled) present.set(key(m), m);
+      if (!free(m)) continue;
+      if (actorId(m)) owners.set(actorId(m), m);
+      else present.set(key(m), m);
     }
-    for (const [id, cfg] of Object.entries(namedQuestNPCs)) {
+    for (const [id, cfg] of canonical()) {
       const hint = cfg.mapHint;
-      if (!hint || (facets && !facets.includes(hint.map)) || (api.ctx?.isLaboratory && FIELD_NPCS[id])) continue;
-      let existing = present.get(key({ ...hint, name: cfg.name }));
-      // Migrate only the exact old generated NPC. Keep custom placements,
-      // inventory, ongoing quests and the original serial intact.
-      if (!existing && cfg.legacyHint) {
-        const previous = present.get(key({ ...cfg.legacyHint, name: cfg.name }));
-        if (previous?.kind === (cfg.kind ?? id) && previous.z === 0) {
+      if (facets && !facets.includes(hint.map)) continue;
+      const kind = cfg.kind ?? id;
+      const exact = point => present.get(key({ ...point, name: cfg.name, kind }));
+      let mob = owners.get(id);
+      if (mob && facets && !facets.includes(mob.map)) { skipped++; continue; }
+      // An existing custom placement is neither moved nor adopted for deletion.
+      // Keep old generated actors at their canonical point, with their original serial.
+      const legacy = !mob && exact(hint);
+      if (legacy && legacy.z === hint.z) {
+        if (cfg.fromCatalogue) { skipped++; continue; }
+        mob = legacy;
+      }
+      if (!mob && cfg.legacyHint && (!facets || facets.includes(cfg.legacyHint.map))) {
+        const previous = exact(cfg.legacyHint);
+        if (previous?.z === 0) {
           moveMobile(api, previous, hint);
-          existing = previous;
+          mob = previous;
         }
       }
-      if (existing) {
-        if (existing.kind === (cfg.kind ?? id)) {
-          spawned.add(existing.serial);
-          Object.assign(existing, questFields(cfg));
-          if (cfg.outfit && !hasNpcClothing(api, existing)) applyNpcOutfit(api, existing, cfg.outfit);
+      if (mob) {
+        // A GM can move an owned actor. Only the exact obsolete locations
+        // from the original catalogue should migrate during repair.
+        const old = cfg.legacyHint;
+        if (old && mob.map === old.map && mob.x === old.x && mob.y === old.y && mob.z === 0) moveMobile(api,mob,hint);
+        if (!cfg.fromCatalogue) {
+          Object.assign(mob,questFields(cfg));
+          if (cfg.outfit && !hasNpcClothing(api, mob)) applyNpcOutfit(api, mob, cfg.outfit);
         }
         skipped++;
-        continue;
+      } else {
+        // Running an older shard must not silently add an entire new cast on restart.
+        if (boot && cfg.fromCatalogue && (api.world._createWorldVersion ?? 7) < 7) continue;
+        mob = placeGiver(id, cfg, hint);
+        if (!mob) { failed++; continue; }
+        added++;
       }
-      const mob = placeGiver(id, cfg, hint);
-      if (!mob) continue;
-      spawned.add(mob.serial);
-      added++;
+      mob._worldContentSeed = actorKey(id);
     }
-    return { added, skipped };
+    return { added, skipped, failed };
   };
   const removeCanonicalNpcs = ({ facets } = {}) => {
-    let removed = 0;
-    for (const serial of spawned) {
+    let removed = 0, failed = 0;
+    for (const mob of [...allMobiles(api)]) {
+      if (!actorId(mob) || !free(mob) || (facets && !facets.includes(mob.map))) continue;
       try {
-        const mob = mobileBySerial(api, serial);
-        if (facets && mob && !facets.includes(mob.map)) continue;
-        if (mob && !mob.client && !mob.isPlayer && !mob.controlMaster && !mob.controlled) {
-          destroyMobileBySerial(api, mob);
-          removed++;
-        }
-        spawned.delete(serial);
-      } catch { /* already removed */ }
+        if (destroyMobileBySerial(api, mob) === false) failed++;
+        else removed++;
+      } catch (e) {
+        failed++;
+        api.log?.('[quest-content] remove ' + mob.serial + ': ' + e.message);
+      }
     }
-    return { removed };
+    return { removed, failed };
   };
-  api.questContent = { placeCanonicalNpcs, removeCanonicalNpcs };
+  api.questContent = {
+    placeCanonicalNpcs, removeCanonicalNpcs,
+    locations: () => canonical().map(([id,cfg]) => ({ id, name:cfg.name, ...cfg.mapHint })),
+  };
 
   // Register a `[questnpc` command that uses _spawn helper similar to
   // [spawnnamed but reads from questNamed.
@@ -532,7 +544,7 @@ export default function register(api) {
     // Existing populated worlds reconcile runtime-owned quest NPCs at boot.
     // Explicitly clean worlds wait for the CreateWorld stage below.
     if (api.world?._createWorldDone !== false) {
-      const result = placeCanonicalNpcs();
+      const result = placeCanonicalNpcs({ boot: true });
       api.log(`quest-content: ${result.added} quest NPCs auto-spawned`);
     }
 
@@ -541,7 +553,6 @@ export default function register(api) {
       api.commands.unregister('questnpc-list');
       // The world owns these NPCs. Rebind the same serials on reload or
       // restart. Only the explicit world removal stage despawns them.
-      spawned.clear();
       delete api.questNamed;
       delete api.questContent;
     });

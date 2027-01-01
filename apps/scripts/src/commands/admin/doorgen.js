@@ -42,7 +42,10 @@ function doorKey(api, entry) {
   return `${entry.map | 0}:${x | 0}:${y | 0}:${z | 0}`;
 }
 
-function repairGeneratedDoors(api, { entries, transportEntries }, facets) {
+const isSecret = entry => /^Secret.*Door/i.test(entry.type ?? '');
+
+function repairGeneratedDoors(api, { entries, transportEntries }, facets, restoreSecrets = false) {
+  let repaired = 0;
   const world = api.world;
   const catalog = new Map(), existingKeys = new Set(), seen = new Map();
   for (const entry of entries) {
@@ -75,6 +78,15 @@ function repairGeneratedDoors(api, { entries, transportEntries }, facets) {
         !row.facing || it.decoFacing !== row.facing || door.facing !== row.facing ||
         it.itemId !== row.itemId + Number(!!door.isOpen) || door.openId !== row.itemId + 1 ||
         hasChildren(api, it)) continue;
+    // Earlier runs kept the wall art but lost the discovery flag. Only
+    // repair unmodified generated leaves during an explicit placement.
+    if (isSecret(row)) {
+      if (restoreSecrets && door.secret == null && !door.linkSerial) {
+        door.secret = true;
+        repaired++;
+      }
+      continue;
+    }
     // Keep an active or linked door over a fresh duplicate. Otherwise
     // prefer the first catalogue entry, as in a fresh world.
     const rank = door.isOpen || door.linkSerial ? 2 : Number(row.itemId === variants.keys().next().value);
@@ -88,7 +100,7 @@ function repairGeneratedDoors(api, { entries, transportEntries }, facets) {
   if (victims.length) {
     api.log?.(`[doorgen] removed ${victims.length} duplicate or misclassified generated doors`);
   }
-  return { existingKeys, removed: victims.length };
+  return { existingKeys, removed: victims.length, repaired };
 }
 
 export function applyDoors(api, opts = {}) {
@@ -101,7 +113,7 @@ export function applyDoors(api, opts = {}) {
   const wantFacets = opts.facets ? new Set(opts.facets) : null;
   const world = api.world;
   if (!world._doorsApplied) world._doorsApplied = new Set();
-  const { existingKeys } = repairGeneratedDoors(api, catalog, wantFacets);
+  const { existingKeys, repaired } = repairGeneratedDoors(api, catalog, wantFacets, true);
   let added = 0;
   let skipped = 0;
   let failed = 0;
@@ -130,6 +142,7 @@ export function applyDoors(api, opts = {}) {
       closedId: e.itemId,
       openId: lift ? e.itemId : e.itemId + 1,
       ...(lift ? { portcullis: true } : {}),
+      ...(isSecret(e) ? { secret: true } : {}),
       isOpen: false,
       facing: e.facing ?? null,
     };
@@ -142,7 +155,7 @@ export function applyDoors(api, opts = {}) {
   if (skipped || failed) {
     api.log?.(`[doorgen] +${added} (skipped=${skipped}, failed=${failed}, total=${entries.length})`);
   }
-  return { added, skipped, failed };
+  return { added, skipped, failed, repaired };
 }
 
 export function deleteDoors(api, opts = {}) {

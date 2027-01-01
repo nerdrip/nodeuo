@@ -21,8 +21,17 @@ Regional NPC totals use the first explicit location or the character's regional 
 | Towns | Decorations, signs, doors, regional NPCs |
 | Travel | Teleporters, moongates, shrines |
 | Population | XML spawners, regional NPCs, quest NPCs |
+| Quests & secrets | Doors, QuestNPCs and RuntimeLandmarks, including published puzzle trails |
 
 **Save selection** keeps the chosen facets and stages in this browser. **Load selection** recalls a compatible selection without executing it. Review the plan again after a catalogue or shard state change.
+
+## Quests and secrets
+
+Expand **Quests & secrets** for a breakdown of the current registries and placement providers. Classic and ML quest IDs overlap. The stock catalogue has 154 adventures with destinations and payouts. A full rebuild checks required providers and reports unresolved built-in definitions. See the [quest coverage report](../game-systems/quest-registry-audit.md) for sources, dispatches and rewards.
+
+Use **World → Puzzle Studio** (`/puzzle-studio`) to duplicate a built-in story or create a trail. A draft belongs to the shard's local library. Publication adds the adventure to future world builds and synchronizes its sites on a fully populated shard. If the world save fails, use **Sync world** after fixing the reported problem. Use **Export JSON** to download the local `puzzle-trails.json` and keep it alongside the SQLite backup. Restore the file into the shard save directory while the server is stopped. Editing a published trail starts players on the new version and preserves titles already earned. The [player and editor guide](../game-systems/puzzle-trails.md) includes a starting point in Britain.
+
+For existing worlds, review the [Create World 8 audit](../game-systems/createworld-audit.md). The **Quests & secrets** preset updates only the selected stages. A shard-wide version upgrade requires every stage on every facet.
 
 ## Repair and recovery
 
@@ -40,4 +49,5 @@ Run the following from the repository root. The browser check starts an isolated
 pnpm --filter @uo/server exec vitest run admin-world-setup createworld-spawners quest-landmark-upgrade
 node tools/audit/createworld-integrity.mjs
 node tools/audit/world-setup-browser.mjs
+node tools/audit/createworld-cycle.mjs
 ```

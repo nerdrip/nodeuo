@@ -1,123 +1,97 @@
-// Stygian Abyss dungeon furniture — port of ServUO
-// `Services/Underworld/`, `Services/Tomb of Kings/`, and
-// `Services/ExploringTheDeep/`.
-
-import { moveMobile } from '../_movement.js';
+// Ter Mur shortcuts for the Tomb of Kings and Underworld. Arrival tiles
+// are separate from the next trigger. Only the royal entrance uses the
+// Sacred Quest gate. The bridge starts inside the tomb.
+import { moveItem, teleportMobile } from '../_movement.js';
 import { canCreateItem, createItem, destroyItemBySerial } from '../_items.js';
 import { allItems } from '../_spatial.js';
 import { registerWorldContentSeed } from '../_world-content.js';
 import { itemBySerial } from '../_entities.js';
-//
-// Each ServUO service is a tiny collection of items that exist only to
-// gate entry, transition between levels, or block players who haven't
-// taken the relevant quest. We mirror them as item-scripts so the
-// physical world has the same gates without needing C# classes.
-//
-// Coverage:
-//   Underworld          → 3 pit teleporters (lvl 1 → 2 → 3) + exit back
-//                         to Royal City + "Mariah's voice" hint NPC.
-//   Tomb of Kings       → Sacred-quest blocker (refuses entry without
-//                         the Sacred Quest active), bridge teleporter,
-//                         secret door (requires "tomb key" in pack).
-//   Exploring the Deep  → 3-stage quest chain (Mariah → Aelorn the
-//                         Adept → Halls of the Reaver) registered in
-//                         the mlquests engine.
 
-const TOMB_KEY_ITEMID = 0x1010;       // ServUO 'tomb key' graphic alias
-const TOMB_DEST_INSIDE = { map: 4, x: 1010, y: 3480, z: -50 };
-const TOMB_DEST_OUTSIDE = { map: 4, x: 1010, y: 3398, z: -42 };
-const UW_LEVEL1 = { map: 4, x: 1010, y: 3720, z: 0 };
-const UW_LEVEL2 = { map: 4, x: 1010, y: 3790, z: -22 };
-const UW_LEVEL3 = { map: 4, x: 1020, y: 3820, z: -44 };
-const ROYAL_CITY = { map: 4, x: 990,  y: 3400, z: -45 };
-
-const LANDMARK_DEFS = [
-  {
-    itemId: 0x1BCB, hue: 0, x: 1010, y: 3415, z: -42, map: 4,
-    name: 'Sacred Quest Blocker', movable: false, visible: false,
-    script: 'sa-quest-blocker', questId: 'sacred-quest', teleportTo: TOMB_DEST_INSIDE,
-  },
-  {
-    itemId: 0x1BCB, hue: 0, x: 1010, y: 3420, z: -42, map: 4,
-    name: 'Bridge to the Tomb', movable: false, visible: false,
-    script: 'teleporter', teleportTo: { map: 4, x: 1015, y: 3460, z: -50 }, cooldownMs: 2000,
-  },
-  {
-    itemId: 0x0E76, hue: 0x47E, x: 1015, y: 3470, z: -50, map: 4,
-    name: 'Secret Door', movable: false, script: 'teleporter',
-    requireItemId: TOMB_KEY_ITEMID,
-    teleportTo: { map: 4, x: 1015, y: 3475, z: -50 }, cooldownMs: 2000,
-  },
-  {
-    itemId: 0x1BCB, hue: 0, x: UW_LEVEL1.x, y: UW_LEVEL1.y - 6, z: UW_LEVEL1.z, map: 4,
-    name: 'Pit (level 1)', movable: false, visible: false,
-    script: 'teleporter', teleportTo: UW_LEVEL2, cooldownMs: 2500,
-  },
-  {
-    itemId: 0x1BCB, hue: 0, x: UW_LEVEL2.x, y: UW_LEVEL2.y - 6, z: UW_LEVEL2.z, map: 4,
-    name: 'Pit (level 2)', movable: false, visible: false,
-    script: 'teleporter', teleportTo: UW_LEVEL3, cooldownMs: 2500,
-  },
-  {
-    itemId: 0x1BCB, hue: 0, x: UW_LEVEL3.x, y: UW_LEVEL3.y + 4, z: UW_LEVEL3.z, map: 4,
-    name: 'Underworld Exit', movable: false, visible: false,
-    script: 'teleporter', teleportTo: ROYAL_CITY, cooldownMs: 2500,
-  },
-  {
-    itemId: 0x1BCB, hue: 0, x: 1010, y: 3550, z: -50, map: 4,
-    name: 'Leave the Tomb', movable: false, visible: false,
-    script: 'teleporter', teleportTo: TOMB_DEST_OUTSIDE, cooldownMs: 2500,
-  },
+const at = (x,y,z) => ({map:5,x,y,z});
+const pad = (name,point,teleportTo,old,options={}) => ({
+  legacy:{map:4,x:old[0],y:old[1],z:old[2],itemId:old[3] ?? 0x1bcb},
+  def:{name,...point,teleportTo,itemId:0x1822,hue:0x48f,movable:false,creatures:false,
+    script:'teleporter',cooldownMs:2500,_worldContentSeed:'sa-dungeons',...options},
+});
+const LANDMARKS = [
+  pad('Sacred Quest Blocker',at(795,3438,-10),at(41,150,-5),[1010,3415,-42],
+    {script:'sa-quest-blocker',questId:'sacred-quest'}),
+  pad('Bridge to the Tomb',at(45,150,-5),at(41,166,-5),[1010,3420,-42]),
+  pad('Secret Door',at(29,166,-5),at(41,108,-5),[1015,3470,-50,0x0e76],
+    {requireItemId:0x1010,hue:0x47e}),
+  pad('Pit (level 1)',at(1106,1159,-12),at(1145,998,-42),[1010,3714,0]),
+  pad('Pit (level 2)',at(1149,999,-43),at(1173,863,0),[1010,3784,-22]),
+  pad('Underworld Exit',at(1169,864,0),at(787,3438,-10),[1020,3824,-44]),
+  pad('Leave the Tomb',at(29,150,-5),at(791,3435,-10),[1010,3550,-50]),
 ];
+const matches = (item,def,pos) => !item.parent && item.movable===false &&
+  (item.nodeUOWorldLayer || 'base')==='base' &&
+  item.script===def.script && item.name===def.name && item.itemId===pos.itemId &&
+  item.map===pos.map && item.x===pos.x && item.y===pos.y && item.z===pos.z;
 
 export default function register(api) {
   if (!api.world) return () => {};
 
-  let landmarks = [];
-  const applyLandmarks = (opts = {}) => {
-    const facets = opts.facets ? new Set(opts.facets) : null;
-    if (!canCreateItem(api, api.world)) return { added: 0, failed: 1 };
-    if (!facets) landmarks = [];
-    let added = 0;
-    for (const def of LANDMARK_DEFS) {
-      if (facets && !facets.has(def.map)) continue;
-      let item = [...allItems(api)].find((candidate) =>
-        candidate.name === def.name && candidate.map === def.map &&
-        candidate.x === def.x && candidate.y === def.y && candidate.z === def.z);
+  const applyLandmarks = ({facets,restoreOnly=false}={}) => {
+    if (facets && !facets.includes(5)) return {added:0};
+    let added=0, repaired=0, failed=0;
+    const items=[...allItems(api)].filter(it=>it?._worldContentSeed==='sa-dungeons' ||
+      (it.map===4 && !it.parent && !it._worldContentSeed && it.movable===false));
+    for (const {def,legacy} of LANDMARKS) {
+      let item=items.find(it=>it._worldContentSeed==='sa-dungeons' && matches(it,def,def));
+      if (!item && restoreOnly) continue;
       if (!item) {
-        item = createItem(api, api.world, { ...def });
-        added++;
+        const old=items.find(it=>matches(it,def,legacy));
+        if (old) {
+          // A facet repair must never move a prop across maps, even if the
+          // old coordinates lie outside Tokuno. Migrate on a full repair.
+          if (facets) continue;
+          moveItem(api,old,at(def.x,def.y,def.z));
+          old.itemId=old.artId=def.itemId;
+          old.hue=def.hue;
+          old.teleportTo={...def.teleportTo};
+          old._worldContentSeed='sa-dungeons';
+          item=old;
+          repaired++;
+        } else {
+          if (!canCreateItem(api,api.world)) { failed++; continue; }
+          item=createItem(api,api.world,{...def,teleportTo:{...def.teleportTo}});
+          if (!item) { failed++; continue; }
+          item._worldContentSeed='sa-dungeons';
+          added++;
+        }
       }
-      item._worldContentSeed = 'sa-dungeons';
-      if (!landmarks.some((candidate) => candidate.serial === item.serial)) landmarks.push(item);
+      // Restore runtime-only requirements. An existing customized
+      // destination on the correct facet remains in place.
+      item.visible=true;
+      item.creatures=false;
+      item.teleportTo ??= {...def.teleportTo};
+      for (const key of ['questId','requireItemId','cooldownMs']) {
+        if (def[key] !== undefined) item[key] ??= def[key];
+      }
     }
-    return { added };
+    return {added,repaired,failed};
   };
-  const removeLandmarks = (opts = {}) => {
-    const facets = opts.facets ? new Set(opts.facets) : null;
-    const serials = new Set();
-    for (const item of allItems(api)) {
-      const canonical = LANDMARK_DEFS.some((def) => item.name === def.name &&
-        item.map === def.map && item.x === def.x && item.y === def.y && item.z === def.z);
-      if ((item._worldContentSeed === 'sa-dungeons' && (!facets || facets.has(item.map))) ||
-          (canonical && (!facets || facets.has(item.map)))) {
-        serials.add(item.serial >>> 0);
-      }
+  const removeLandmarks = ({facets}={}) => {
+    let removed=0,failed=0;
+    for (const item of [...allItems(api)]) {
+      if (item.parent || item.movable!==false || (facets && !facets.includes(item.map))) continue;
+      const owned=item._worldContentSeed==='sa-dungeons' ||
+        (!item._worldContentSeed && item.map===4 && LANDMARKS.some(({def,legacy})=>matches(item,def,legacy)));
+      if (!owned) continue;
+      destroyItemBySerial(api,item.serial);
+      if (itemBySerial(api,item.serial)) failed++;
+      else removed++;
     }
-    for (const item of landmarks) if (!facets || facets.has(item.map)) serials.add(item.serial >>> 0);
-    let removed = 0;
-    for (const serial of serials) {
-      try { if (itemBySerial(api, serial)) { destroyItemBySerial(api, serial); removed++; } }
-      catch (error) { api.log?.(`sa-dungeons: landmark removal failed: ${error.message}`); }
-    }
-    landmarks = facets ? landmarks.filter((item) => !facets.has(item.map)) : [];
-    return { removed };
+    return {removed,failed};
   };
   const unregisterSeed = registerWorldContentSeed(api, 'sa-dungeons', {
+    preview:()=>({counts:[0,0,0,0,0,LANDMARKS.length]}),
     apply: applyLandmarks,
     remove: removeLandmarks,
   });
-  if (api.world._createWorldDone !== false) applyLandmarks();
+  // Binding on reload never populates or migrates a saved world.
+  applyLandmarks({restoreOnly:true});
 
   // -------------------------------------------------------------------
   // Exploring the Deep — 4-stage quest. Register in the mlquests engine
@@ -150,38 +124,31 @@ export default function register(api) {
     }
   }
 
-  // Item-script registration: the SA quest-blocker behaviour. Re-uses
-  // the existing 'teleporter' script for cascading pits and the
-  // existing 'secret-door' script for the keyed door.
   api.itemScripts?.register?.({
     name: 'sa-quest-blocker',
     onWalkOn(world, item, mob) {
-      if (!mob) return;
+      if (!mob?.client || world!==api.world || item.map!==5 || mob.map!==item.map ||
+          mob.x!==item.x || mob.y!==item.y || Math.abs(mob.z-item.z)>8) return;
       const ml = api.systems?.mlQuests ?? api.mlQuests;
-      const active = ml?.listActive?.(mob.serial) ?? [];
-      const hasQuest = active.some((q) => q.id === item.questId);
+      const active = ml?.listActive?.(mob) ?? [];
+      const chain = api.systems?.questChains?.status?.(mob,item.questId);
+      const hasQuest = (chain && !chain.completed) || active.some(q=>q.id===item.questId && !q.completed && !q.turnedIn);
       const isStaff = mob.accessLevel === 'GM' || mob.accessLevel === 'Admin';
       if (!hasQuest && !isStaff) {
         mob.client?.sendSystemMessage?.(
           'A presence forbids you to enter. Speak to the keeper of the Sacred Quest first.',
         );
-        // Bounce back two tiles south.
-        moveMobile(api, mob, { x: item.x, y: item.y + 2, z: item.z, map: item.map });
         return;
       }
       const t = item.teleportTo;
       if (!t) return;
-      moveMobile(api, mob, { x: t.x, y: t.y, z: t.z, map: t.map ?? mob.map });
+      teleportMobile(api, mob, t);
     },
   });
-  // Secret-door already provided by `simple-items.js#buildSecretDoor`;
-  // the door we placed above carries `requireItemId` which the existing
-  // script consults on use.
-
   api.log?.('sa-dungeons: Tomb of Kings + Underworld + Exploring the Deep wired');
 
   return () => {
     unregisterSeed();
-    removeLandmarks();
+    api.itemScripts?.unregister?.('sa-quest-blocker');
   };
 }

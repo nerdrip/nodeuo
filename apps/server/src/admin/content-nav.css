@@ -37,7 +37,7 @@ body[data-content="assets"] > header { min-height: 54px; flex-wrap: wrap; paddin
 @media (min-width:931px) {
   body[data-content="dressingroom"] > main { height: calc(100dvh - 68px - var(--content-height)) }
 }
-@media (max-width:820px) {
+@media (max-width:940px) {
   #content-nav { padding-inline: 12px }
   #content-nav > div { display: none }
   #content-nav select { display: block }

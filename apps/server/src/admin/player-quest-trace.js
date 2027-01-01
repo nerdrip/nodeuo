@@ -52,13 +52,19 @@ function mondainQuest(entry) {
   if(entry.turnedIn)return {...row,reason:'Already claimed'};
   if(!def)return {...row,reason:'Definition missing from active registry'};
   const goals=def.objectives.map(o=>{
+    if(o.type==='story'){
+      const done=!!o.destination && o.destination===entry.progress?.story;
+      return {kind:o.type,target:o.destination,current:Number(done),required:1,done};
+    }
     const target=o.kind??o.itemType??o.keyword??'?';
     const key=o.type==='escort'?'escort':o.type+':'+target;
     const current=Number(entry.progress?.[key])||0,required=o.count??1;
     return {kind:o.type,target,current,required,done:current>=required};
   });
   const choices=(def.rewardChoices??[]).map(c=>c.key);
-  return {...row,goals,ready:!!entry.completed,reason:!entry.completed?'Completion flag is pending':
+  const pending=goals.some(g=>g.kind==='story'&&!g.done);
+  return {...row,goals,ready:!!entry.completed&&!pending,reason:pending?'Visit the Night Post · [stories '+entry.id:
+    !entry.completed?'Completion flag is pending':
     choices.length?'Select a reward · '+choices.join(', '):'Ready for [mlquest turn '+entry.id};
 }
 

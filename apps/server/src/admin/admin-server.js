@@ -87,7 +87,7 @@ function requiredRank(method, pathname) {
   if (pathname === '/api/preferences' || pathname === '/api/operations/client-metrics') return 1;
   // Match the Script Studio page, including source search, backups and drafts.
   // Activation can run the module with the same authority as the server.
-  if (pathname.startsWith('/api/item-studio/') || pathname.startsWith('/api/npc-studio/') || pathname.startsWith('/api/dressing-room/')) return 4;
+  if (pathname.startsWith('/api/puzzle-studio/') || pathname.startsWith('/api/item-studio/') || pathname.startsWith('/api/npc-studio/') || pathname.startsWith('/api/dressing-room/')) return 4;
   if (pathname.startsWith('/api/script-studio/') || pathname.split('/').filter(Boolean).join('/') === 'api/studio/client-models') return 4;
   if (pathname.startsWith('/api/performance-lab/') || pathname === '/api/world/setup') return 4;
   if (pathname.startsWith('/api/quests/player/') || pathname==='/api/quests/dialogs') return 4;
@@ -116,7 +116,7 @@ function requiresFreshAuth(method, pathname) {
     || pathname.startsWith('/api/platform/approvals') || pathname === '/api/platform/policy'
     || pathname === '/api/operations/scripts/control'
     || pathname.startsWith('/api/assets/editor')
-    || pathname.startsWith('/api/item-studio/') || pathname.startsWith('/api/npc-studio/') || pathname.startsWith('/api/dressing-room/')
+    || pathname.startsWith('/api/puzzle-studio/') || pathname.startsWith('/api/item-studio/') || pathname.startsWith('/api/npc-studio/') || pathname.startsWith('/api/dressing-room/')
     || (pathname === '/api/script-studio/file' && (method === 'PUT' || method === 'DELETE'))
     || pathname.startsWith('/api/nodeuo/rollouts')
     || pathname.startsWith('/api/nodeuo/releases'));
@@ -493,7 +493,7 @@ export function startAdminServer(opts) {
       }
 
       const studioPage = req.url?.split('?',1)[0];
-      if (req.method === 'GET' && ['/item-studio','/npc-studio','/dressing-room'].includes(studioPage)) {
+      if (req.method === 'GET' && ['/item-studio','/npc-studio','/dressing-room','/puzzle-studio'].includes(studioPage)) {
         const session = readSession(req);
         if (!session) { res.writeHead(302, { location: '/login' }); res.end(); return; }
         if (accessRank(session.accessLevel) < 4) { res.writeHead(403); res.end('Admin access is required for this studio.'); return; }
@@ -535,6 +535,7 @@ export function startAdminServer(opts) {
           'director.js', 'director.css', 'director-cast.js', 'director-events.js', 'director-course.js', 'director-calendar.js', 'director-checks.js', 'director-scenes.js', 'director-player.js',
           'gm-land.js', 'gm-land.css', 'encounter-studio.js', 'npc-lens.js', 'world-setup.js', 'world-setup.css',
           'dressing-room.js', 'dressing-room.css', 'map-workbench.js', 'map-workbench.css', 'map-terrain.js',
+          'puzzle-studio.js', 'puzzle-studio.css', 'puzzle-engine.js',
           'item-studio.js', 'item-studio.css', 'multi-preview.js', 'npc-studio.js', 'npc-motion.js', 'npc-studio.css', 'atelier.js', 'atelier.css', 'model-studio.js', 'model-studio.css', 'model-library.js', 'model-library.css',
           'movement-core.js', 'quest-playthrough.js', 'dialog-registry.js', 'walk-preview.js', 'walk-preview.css', 'landscape-brush.js',
           'performance-lab.js', 'performance-lab.css', 'incident-plot.js', 'world-inspector.js', 'world-inspector.css', 'time-machine.js',
@@ -554,6 +555,7 @@ export function startAdminServer(opts) {
           return;
         }
         const full = DIRECTOR_MEDIA.has(name) ? path.join(CLIENT_ASSETS_DIR,'../custom',DIRECTOR_MEDIA.get(name),name)
+          : name === 'puzzle-engine.js' ? path.join(HERE, '../../../scripts/src/_puzzle-engine.js')
           : name === 'movement-core.js' ? path.join(HERE, '../world/movement-core.js')
           : name === 'quest-playthrough.js' ? path.join(HERE, '../systems/quests/quests.js')
           : name === 'dialog-registry.js' ? path.join(HERE, '../systems/quests/dialog-registry.js')

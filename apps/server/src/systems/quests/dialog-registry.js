@@ -9,6 +9,12 @@ export function registerDefinition(def) {
   refreshDialog(def.id);
 }
 
+export function unregisterDefinition(id, expected) {
+  if (!expected || defaults.get(id) !== expected) return false;
+  defaults.delete(id);
+  return questDefinitions.delete(id);
+}
+
 export function refreshDialog(id) {
   const source=defaults.get(id);
   if(!source)return;

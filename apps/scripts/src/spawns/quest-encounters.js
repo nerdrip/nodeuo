@@ -83,12 +83,19 @@ export default function register(api) {
     return { removed };
   }
 
-  const unseed = registerWorldContentSeed(api, 'quest-encounters', { apply, remove });
+  const preview = () => {
+    const counts = Array(6).fill(0);
+    for (const row of QUEST_ENCOUNTERS) counts[row.map]++;
+    return { counts };
+  };
+  const unseed = registerWorldContentSeed(api, 'quest-encounters', { apply, remove, preview });
   const locations = new Map(QUEST_ENCOUNTERS.map(row => [row.kind, row]));
   api.systems.questEncounters = locations;
   // Rebuild runtime controllers only on an initialized shard. Spawner.add
   // adopts restored serials before allowing new creatures to be produced.
-  if (api.world?._createWorldDone || api.world?._xmlSpawnersApplied?.size) apply();
+  // A partial XML import says nothing about selected quest encounters.
+  // Their groups are dormant until a full population opens the spawn gate.
+  if (api.world?._createWorldDone) apply();
   return () => {
     unseed();
     if (api.systems.questEncounters === locations) delete api.systems.questEncounters;

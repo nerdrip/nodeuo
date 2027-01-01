@@ -80,7 +80,34 @@ function rewardLabel(reward) {
   return values.length ? 'Reward: ' + values.join(', ') : '';
 }
 
-function goalLabel(obj, api) {
+function locationLabel(point) {
+  if (!point) return '';
+  const facet = ['Felucca','Trammel','Ilshenar','Malas','Tokuno','Ter Mur'][point.map];
+  return facet + ', ' + point.x + ', ' + point.y + ' (Z ' + point.z + ')';
+}
+
+function goalLabel(obj, api, chainId) {
+  const places = api.systems?.questDiscoveries?.(chainId,obj);
+  if (places?.length) {
+    if (obj.target==='puzzle-lever') return 'Set the four tide levers · ' + places.map(p=>p.x+','+p.y).join(' / ') + ' · Ter Mur';
+    const point=places[0];
+    const action=obj.kind==='collect' ? 'Search ' : 'Solve ';
+    return action+point.name+' · '+locationLabel(point);
+  }
+  if (obj.kind === 'visit') {
+    const stone = api.systems?.questWaypoints?.get(obj.region);
+    if (stone) return 'Visit ' + stone.name + ' · Use the journey stone at ' + locationLabel(stone) + '.';
+  }
+  if (obj.npc || obj.kind === 'give' || obj.target === 'trinity-stone-puzzle') {
+    const id = obj.target === 'trinity-stone-puzzle' ? 'trinity-keeper' : obj.npc ?? obj.target;
+    const person = api.questNamed?.[id];
+    if (person?.mapHint) {
+      const action = obj.kind === 'give' ? 'Give ' + (obj.count ?? obj.amount ?? 1) + ' ' + obj.resource + ' to '
+        : obj.kind === 'deliver' ? 'Deliver ' + obj.target + ' to '
+          : obj.kind === 'use' ? 'Ask for the three stones at ' : 'Speak with ';
+      return action + person.name + ' · ' + locationLabel(person.mapHint);
+    }
+  }
   const subject = obj.target ?? obj.resource ?? obj.npc ?? obj.region ?? obj.spell ?? '';
   const count = obj.count ?? obj.amount ?? 1;
   const location = obj.kind === 'slay' && api.systems?.questEncounters?.get(obj.target);
@@ -145,10 +172,13 @@ export default function register(api) {
               if (p) choices.push({label:'Finish stage and claim reward', action:'advance'});
               choices.push({label:'Back to quest chains',action:'list'});
               ctx.state.sendSystemMessage(chain.intro);
+              const giver = api.questNamed?.[chain.giver];
+              if (giver?.mapHint) ctx.state.sendSystemMessage(giver.name + ' · ' + locationLabel(giver.mapHint));
+              else if (chain.giver === 'daimyo-tao') ctx.state.sendSystemMessage('Daimyo Tao · Tokuno, 737, 1255.');
               if (missing.length) ctx.state.sendSystemMessage('Ask staff where to find these unlisted creatures: ' + missing.join(', '));
               const preview = rewardLabel(stage.reward ?? {});
               if (preview) ctx.state.sendSystemMessage(preview);
-              for (const obj of stage.objectives) ctx.state.sendSystemMessage(goalLabel(obj, api));
+              for (const obj of stage.objectives) ctx.state.sendSystemMessage(goalLabel(obj, api, chain.id));
               openStandardList(api, ctx.state, {title:stage.title,gumpId:0x43484e44,rows:choices,
                 onSelect: ({action}) => {
                   if (ctx.state.mobile !== ctx.sender || sys.status(ctx.sender,chain.id)?.stage !== index) return;
@@ -184,7 +214,7 @@ export default function register(api) {
         const stage = r.def.stages[0];
         ctx.state.sendSystemMessage(`Stage 1/${r.def.stages.length}: ${stage.title}`);
         for (const obj of stage.objectives ?? []) {
-          ctx.state.sendSystemMessage(`  • ${goalLabel(obj, api)}`);
+          ctx.state.sendSystemMessage(`  • ${goalLabel(obj, api, id)}`);
         }
         return;
       }
@@ -205,10 +235,10 @@ export default function register(api) {
             for (const obj of stage.objectives ?? []) {
               const {current, required} = sys.objectiveProgress(prog, obj, items);
               if (obj.target === 'meditate-2h') {
-                ctx.state.sendSystemMessage('  ' + goalLabel(obj, api) + ' [' + Math.floor((prog.meditatedMs ?? 0) / 60000) + '/120 min]');
+                ctx.state.sendSystemMessage('  ' + goalLabel(obj, api, id) + ' [' + Math.floor((prog.meditatedMs ?? 0) / 60000) + '/120 min]');
                 continue;
               }
-              ctx.state.sendSystemMessage('  • ' + goalLabel(obj, api) + ' [' + current + '/' + required + ']');
+              ctx.state.sendSystemMessage('  • ' + goalLabel(obj, api, id) + ' [' + current + '/' + required + ']');
             }
           }
         } else {
@@ -239,7 +269,7 @@ export default function register(api) {
         if (!r.completedChain) {
           const next = sys.get(id).stages[sys.status(ctx.sender,id).stage];
           ctx.state.sendSystemMessage('Next: ' + next.title);
-          for (const obj of next.objectives) ctx.state.sendSystemMessage(goalLabel(obj, api));
+          for (const obj of next.objectives) ctx.state.sendSystemMessage(goalLabel(obj, api, id));
         }
         if (r.completedChain) {
           ctx.state.sendSystemMessage('★ CHAIN COMPLETE ★');

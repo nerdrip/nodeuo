@@ -139,8 +139,27 @@ function loadCatalog() {
   }
 }
 
+// Only the eight original puzzle sites belong to RuntimeLandmarks. A
+// custom copy of the same art or class elsewhere remains a decoration.
+function isSecretPlacement(row) {
+  switch (row.type) {
+    case 'VaultOfSecretsBarrier':
+      return row.map===3 && row.z===-90 && (row.x===1073 || row.x===1078)
+        && [450,451,452].includes(row.y);
+    case 'SecretShadowWallNS':
+      return row.map===5 && row.x===1136 && row.y===1166 && row.z===-12;
+    case 'SecretDungeonWallNS':
+      return row.map===5 && row.x===1140 && row.y===1165 && row.z===-32;
+    default: return false;
+  }
+}
+
+export function secretDecorationSources() {
+  return loadCatalog().filter(isSecretPlacement);
+}
+
 export function decorationSources() {
-  return loadCatalog().filter(e => classifyType(e.type, e.itemId) !== DELEGATED);
+  return loadCatalog().filter(e => !isSecretPlacement(e) && classifyType(e.type, e.itemId) !== DELEGATED);
 }
 
 /**
@@ -181,7 +200,7 @@ export function applyDecorations(api, opts = {}) {
     // proper interactive payload from doorgen / signgen / telgen, with
     // half the tiles ending up non-interactive depending on which sprite
     // the click hit first.
-    if (script === DELEGATED) { skipped++; continue; }
+    if (script === DELEGATED || isSecretPlacement(e)) { skipped++; continue; }
     // itemId=0 entries are ServUO BaseAddon controller records. They are not
     // drawable items; ServUO constructors expand them into component art.
     // Sending graphic 0 to the web renderer creates empty hit targets and

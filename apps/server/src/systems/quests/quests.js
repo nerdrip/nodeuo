@@ -26,6 +26,7 @@
  */
 
 import {questDefinitions as QUESTS,registerDefinition} from './dialog-registry.js';
+export { unregisterDefinition as unregisterQuest } from './dialog-registry.js';
 
 export function registerQuest(def) {
   if (!def?.id) throw new Error('quest needs id');
@@ -76,7 +77,7 @@ export function notifyEvent(player, event) {
       // any of the four objective field names so the chains JSON
       // can stay schema-pleasant.
       const wanted = obj.target ?? obj.resource ?? obj.region ?? obj.npc;
-      if (wanted !== event.target) continue;
+      if (wanted !== event.target && !obj.variants?.includes(event.target)) continue;
       const had = q.progress[i] ?? 0;
       const cap = obj.count ?? 1;
       if (had >= cap) continue;

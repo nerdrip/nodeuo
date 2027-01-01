@@ -30,6 +30,26 @@ describe('classic command views', () => {
     expect(messages).not.toContain(expect.stringMatching(/@@OPEN/));
   });
 
+  it('offers the puzzle journal only when registered and enabled by the shard', () => {
+    const commands=new Map([['puzzles',{access:'Player'}]]);
+    const dispatch=vi.fn(()=>true);
+    const features={};
+    const state={mobile:{},ctx:{nodeUOSettings:{value:{features}}}};
+    const send=vi.fn();
+    const api={world:{},commands:{commands,register:entry=>commands.set(entry.name,entry),dispatch},
+      quests:{allQuests:()=>[]},gumps:{send}};
+    registerQuestbook(api);
+    const open=()=>commands.get('questbook').run({state,sender:state.mobile});
+    open();
+    const [,spec,respond]=send.mock.calls[0];
+    expect(spec.texts.join(' ')).toContain('Puzzle trails');
+    respond({buttonId:100});
+    expect(dispatch).toHaveBeenCalledWith('puzzles',{state,sender:state.mobile,world:api.world});
+    features['adventure.puzzles']=false;
+    open();
+    expect(send.mock.calls[1][1].texts.join(' ')).not.toContain('Puzzle trails');
+  });
+
   it('[help gump routes classic clients through the standard Help flow', () => {
     let command;
     let opened = 0;

@@ -2,23 +2,11 @@
 // Hooks into killMobile via the corpse module so kills auto-advance any
 // matching kill objective.
 
-import fs from 'node:fs';
-import { readContentJSON } from './_content-layers.js';
-import path from 'node:path';
-import url from 'node:url';
+import { archiveNotice, classicDefinition, extractedSource, readExtractedQuests } from './quests/_extracted.js';
 import { questsSystem } from './_quests.js';
 import { destroyItemBySerial } from './_items.js';
 import { gatherProgress, handInGathered } from './quests/_gather.js';
-import { giveQuestReward, rewardAmount } from './quests/_reward.js';
-
-const HERE = path.dirname(url.fileURLToPath(import.meta.url));
-
-function readJsonFallback() {
-  const file = path.join(HERE, 'data', 'world', 'quests-extracted.json');
-  if (!fs.existsSync(file)) return null;
-  try { return readContentJSON(file); }
-  catch { return null; }
-}
+import { giveQuestReward } from './quests/_reward.js';
 
 function deliverQuestReward(api, mob, reward = {}, takes) {
   if (!api.game?.inventory?.findBackpack?.(mob) || !api.game?.mobile?.giveItem) return false;
@@ -366,58 +354,6 @@ const QUESTS = [
   },
 ];
 
-/**
- * Convert a `quests-extracted.json` entry to our `QuestDef` shape.
- * Keeps only the fields the runtime actually uses (id, name, description,
- * objectives, reward). Skip when the entry has no objectives — those
- * extracted classes are usually base-class shells with no concrete quest.
- *
- * Naming convention:
- *   id   = camel→kebab of class name (FooQuest → foo-quest)
- *   name = strip "Quest" suffix, insert spaces between camel boundaries
- *   description = "Cliloc #${descCliloc}" (the runtime can resolve later)
- *
- * Objectives:
- *   ObtainObjective(typeof(X), "label", N)  → { kind:'gather', target:type, count:N }
- *   SlayObjective  (typeof(X), …)           → { kind:'kill',   target:type, count:N }
- *   KillObjective                           → 'kill'
- *   anything else: 'gather' fallback (still data-faithful)
- */
-function classToQuestId(cls) {
-  return cls.replace(/Quest$/, '')
-            .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-            .toLowerCase();
-}
-function classToQuestName(cls) {
-  return cls.replace(/Quest$/, '')
-            .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-            .trim();
-}
-function objKindFromCsName(kind) {
-  if (/Slay|Kill/i.test(kind)) return 'kill';
-  return 'gather';
-}
-function fromExtractedEntry(e) {
-  if (!e?.class) return null;
-  if (!e.objectives?.length) return null;
-  const objectives = e.objectives.map((o) => ({
-    kind: objKindFromCsName(o.kind),
-    ...(o.kind === 'ObtainObjective' && o.type ? { definitionId: o.type } : {}),
-    target: (o.label ?? o.type ?? '').toString().toLowerCase().replace(/\s+/g, '-'),
-    count: o.qty ?? 1,
-    description: o.label ? o.label : `${objKindFromCsName(o.kind)} ${o.qty ?? 1} ${o.type}`,
-  }));
-  return {
-    id: classToQuestId(e.class),
-    name: classToQuestName(e.class),
-    giver: e.base?.replace(/Quest$/, '') || 'NPC',
-    description: e.description ? `Cliloc #${e.description}` : 'A task awaits.',
-    objectives,
-    reward: { items: e.rewards?.map(r => ({ template: r.type.toLowerCase(), amount: rewardAmount(r.qty) })) ?? [] },
-    extracted: true,        // marker so the runtime can prefer authored
-  };
-}
-
 export default function register(api) {
   if (!api.commands) return () => {};
   const quests = questsSystem(api);
@@ -427,26 +363,21 @@ export default function register(api) {
   }
   for (const q of QUESTS) quests.registerQuest(q);
 
-  // Wave 7 follow-up: register quests-extracted.json (~154 entries) as
-  // a fallback. We never overwrite an authored quest — only fill gaps.
-  // The data file is optional; absence is fine.
-  try {
-    const extracted = readJsonFallback();
-    if (Array.isArray(extracted)) {
-      const authoredIds = new Set(QUESTS.map((q) => q.id));
-      let added = 0;
-      for (const e of extracted) {
-        const qd = fromExtractedEntry(e);
-        if (!qd) continue;
-        if (authoredIds.has(qd.id)) continue;
-        try { quests.registerQuest(qd); added++; }
-        catch { /* duplicate or malformed — skip */ }
-      }
-      api.log?.(`quests: registered ${added} extracted quest(s) as fallback`);
+  const installed = [];
+  const archived = new Map();
+  for (const q of readExtractedQuests(api)) {
+    const current = quests.getQuest?.(q.id);
+    if (current && current.sourcePath !== extractedSource) continue;
+    if (q.unavailableReason) {
+      if (current) quests.unregisterQuest?.(current.id, current);
+      archived.set(q.id, q);
+      continue;
     }
-  } catch (e) {
-    api.log?.(`quests: extracted-fallback load failed: ${e.message}`);
+    const def = classicDefinition(q);
+    quests.registerQuest(def);
+    installed.push(def);
   }
+  api.log?.('quests: registered ' + installed.length + ' extracted quest(s), ' + archived.size + ' catalog only');
 
   api.commands.register({
     name: 'quests',
@@ -467,11 +398,19 @@ export default function register(api) {
     access: 'Player',
     run(ctx) {
       const id = String(ctx.args[0] ?? '');
+      if (archived.has(id) && api.systems?.restoredStories?.has(id))
+        return api.systems.restoredStories.open(ctx.state,id);
+      if (id==='pride-of-the-ambush' && api.systems?.chronicles) return api.systems.chronicles.open(ctx.state,id);
+      if (quests.getQuest(id)?.extracted && ctx.sender.mlQuests?.some(q=>q.id===id && !q.turnedIn))
+        return ctx.state.sendSystemMessage('Already in the Mondain journal. Use [chronicles '+id+'.');
       if (!quests.acceptQuest(ctx.sender, id)) {
+        if (archived.has(id)) return ctx.state.sendSystemMessage(archiveNotice(api, archived.get(id)));
         ctx.state.sendSystemMessage('Cannot accept that quest (unknown id or already active).');
         return;
       }
       ctx.state.sendSystemMessage(`Quest accepted: ${id}`);
+      if (quests.getQuest(id)?.extracted && api.systems?.importSources)
+        ctx.state.sendSystemMessage('Track objectives with [chronicles '+id+'.');
     },
   });
 
@@ -499,7 +438,7 @@ export default function register(api) {
       }
       const lines = list.flatMap((q) => {
         const def = quests.allQuests().find((d) => d.id === q.id);
-        if (!def) return [`  ${q.id} (unknown)`];
+        if (!def) return [`  ${archived.get(q.id)?.title ?? q.id} (unavailable, progress retained)`];
         gatherProgress(api, ctx.sender, q, def);
         return [
           `  ${def.name}:`,
@@ -521,6 +460,7 @@ export default function register(api) {
       const list = ctx.sender.activeQuests ?? [];
       const q = list.find((a) => a.id === id);
       const def = q && quests.allQuests().find((d) => d.id === id);
+      if (q && !def) return ctx.state.sendSystemMessage('Quest unavailable. Your progress is retained.');
       if (!q || !def) { ctx.state.sendSystemMessage('Quest not active.'); return; }
       const takes = gatherProgress(api, ctx.sender, q, def);
       const done = def.objectives.every((obj, i) => (q.progress[i] ?? 0) >= (obj.count ?? 1));
@@ -531,7 +471,8 @@ export default function register(api) {
       }
       const reward = quests.completeQuest(ctx.sender, id, r => deliverQuestReward(api, ctx.sender, r, takes));
       if (!reward) return ctx.state.sendSystemMessage('Reward delivery failed. Your quest is still active.');
-      ctx.state.sendSystemMessage(`Quest complete: ${def.name}. Reward delivered.`);
+      const paid = reward.gold || reward.items?.length;
+      ctx.state.sendSystemMessage(`Quest complete: ${def.name}.${paid ? ' Reward delivered.' : ''}`);
     },
   });
 
@@ -632,6 +573,7 @@ export default function register(api) {
   });
 
   return () => {
+    for (const def of installed) quests.unregisterQuest?.(def.id, def);
     api.commands.unregister('quests');
     api.commands.unregister('questaccept');
     api.commands.unregister('questabandon');

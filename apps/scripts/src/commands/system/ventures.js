@@ -306,7 +306,9 @@ function atlas(api, state, view = 'home', options = {}) {
   p.action(6, 'Open groups', () => p.open('browse', { scope: 3 }));
   p.action(7, 'Recently opened', () => p.open('browse', { scope: 5 }));
   p.button(28, 448, 'Sky Harbour / New journeys', () => p.open('harbour'));
-  p.text(306, 448, 'Search with [ventures + skill', 53, 265);
+  if (enabled(state, 'puzzles') && api.commands.commands.has('puzzles'))
+    p.button(306, 448, 'Puzzle trails', () => dispatchFromPage(api, state, 'puzzles'));
+  else p.text(306, 448, 'Search with [ventures + skill', 53, 265);
   p.send();
 }
 

@@ -204,11 +204,25 @@ function identity(value) {
 }
 
 const GEMS = new Set(['amber','amethyst','citrine','diamond','emerald','ruby','sapphire','star-sapphire','tourmaline']);
-function isResource(key, wanted) {
-  const id = identity(key);
+const RESOURCE_IDS = new Map([
+  ['scroll-blank',['blank-scroll']], ['grave-dust',['reagent-grave-dust']],
+  ['moondust',['moondust-shard']], ['solen-hive-egg',['solen-egg','red-solen-egg','black-solen-egg']],
+  ['chain-tunic',['chain-chest']], ['wooden-bow',['bow']],
+  ['studded-leather-tunic',['studded-tunic','studded-chest']],
+  ['explosion-potion',['potion-explosion']], ['lesser-heal-potion',['potion-lesser-heal']],
+  ['greater-cure-potion',['potion-greater-cure']], ['bounty-ticket',['q-bounty-ticket']],
+  ['rare-fish',['q-rare-fish-trophy']],
+]);
+
+function isResource(key, wanted, item) {
+  const id = identity(String(key).replace(/([a-z0-9])([A-Z])/g,'$1-$2'));
   if (id === wanted) return true;
   if (wanted === 'any-gem') return GEMS.has(id.replace(/^gem-/, ''));
-  if (wanted === 'solen-hive-egg') return id === 'red-solen-egg' || id === 'black-solen-egg';
+  if (RESOURCE_IDS.get(wanted)?.includes(id)) return true;
+  // A dyed generic item does not meet a material-specific objective.
+  const material = identity(item?.resource ?? item?.material);
+  if (wanted==='barbed-leather-tunic') return ['leather-tunic','leather-chest'].includes(id) && material==='barbed';
+  if (wanted==='yew-composite-bow') return id==='composite-bow' && material==='yew';
   return false;
 }
 
@@ -221,7 +235,7 @@ export function collectionCount(items, resource) {
     // still match its original definition, template or tag.
     const keys = [item?.definitionId, item?.template, item?.tagId].filter(Boolean);
     if (!keys.length && !item?.container && !item?.script) keys.push(item?.name);
-    if (keys.some((value) => isResource(value, wanted))) {
+    if (keys.some((value) => isResource(value, wanted, item))) {
       total += Math.max(1, item.amount | 0);
     }
   }
@@ -230,13 +244,13 @@ export function collectionCount(items, resource) {
 
 /** Authenticated game-action bridge for content systems with no dedicated
  * chain method. Call only after the authoritative action succeeded. */
-export function recordAction(mob, kind, target, amount = 1, uniqueSerial = 0) {
+export function recordAction(mob, kind, target, amount = 1, uniqueSerial = 0, onlyChain = null) {
   if (!mob?._chainQuests || !OBJECTIVE_KINDS.has(kind)) return [];
   const gained = Math.max(0, Math.min(1_000_000, Number(amount) || 0));
   if (!gained) return [];
   const advanced = [];
   for (const [id, prog] of Object.entries(mob._chainQuests)) {
-    if (prog.completed) continue;
+    if (prog.completed || (onlyChain && onlyChain!==id)) continue;
     const stage = _state.get(id)?.stages?.[prog.stage];
     if (!stage) continue;
     for (const obj of stage.objectives ?? []) {

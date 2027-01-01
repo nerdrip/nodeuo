@@ -14,6 +14,8 @@
 
 ## Adventures
 
+- **Chronicles** · [Fieldwork and hunts](game-systems/import-sources.md) · [Night Post](game-systems/restored-stories.md) · [Eight secret passages](game-systems/eight-secrets.md)
+- **Puzzle trails** · [The ship inside a lamp and Puzzle Studio](game-systems/puzzle-trails.md) · [World generation audit](game-systems/createworld-audit.md) · [Quest coverage](game-systems/quest-registry-audit.md)
 - **Sky Harbour** · [Nine adventures and the passport](game-systems/sky-harbour.md) · [Wayfinder](game-systems/wayfinder.md) · [Artwork](game-systems/sky-harbour-art.md)
 - **Venture Atlas** · [Plan a session and follow 34 stories](game-systems/ventures.md) · [The Bell Below](game-systems/below.md) · [Field notes](game-systems/field-notes.md)
 - **Minoc** · [The Fall of Minoc and the Herald](game-systems/fall-of-minoc.md) · [Wildlife, tactics and commerce](living-frontier.md)

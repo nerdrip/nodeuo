@@ -2,7 +2,7 @@ const names = ['Felucca', 'Trammel', 'Ilshenar', 'Malas', 'Tokuno', 'Ter Mur'];
 const detail = {
   Decorations: ['Decorations', 'Furniture, lights and containers'],
   Signs: ['Signs', 'Shop and town signs'],
-  Doors: ['Doors', 'Working doors, gates and portcullises'],
+  Doors: ['Doors', 'Doors, secret passages, gates and portcullises'],
   Teleporters: ['Teleporters', 'Entrances, exits and travel pads'],
   Moongates: ['Moongates', 'Public travel networks'],
   Shrines: ['Shrines', 'Resurrection sites on Trammel'],
@@ -23,6 +23,7 @@ const presets = {
   towns: ['Decorations', 'Signs', 'Doors', 'RegionalNPCs'],
   travel: ['Teleporters', 'Moongates', 'Shrines'],
   population: ['XmlSpawners', 'RegionalNPCs', 'QuestNPCs'],
+  stories: ['Doors','QuestNPCs','RuntimeLandmarks'],
 };
 const number = value => Number(value).toLocaleString('en-US');
 
@@ -70,12 +71,23 @@ export async function mountWorldSetup({ root, signal, api, esc, confirmAccess, c
             <div class="ws-facets">${names.map((name,i)=>`<label><input type="checkbox" name="facet" value="${i}" checked>${name}</label>`).join('')}</div>
           </div>
           <div class="card">
-            <div class="ws-bar"><h3>Content stages</h3><div class="ws-tools">${preset('all','All stages')}${preset('towns','Towns')}${preset('travel','Travel')}${preset('population','Population')}${preset('none','Clear')}</div></div>
+            <div class="ws-bar"><h3>Content stages</h3><div class="ws-tools">${preset('all','All stages')}${preset('towns','Towns')}${preset('travel','Travel')}${preset('population','Population')}${preset('stories','Quests & secrets')}${preset('none','Clear')}</div></div>
             <div class="ws-stages">
               ${stages.map(({id})=>`<label><input type="checkbox" name="stage" value="${esc(id)}" checked>
                 <span>${esc(detail[id]?.[0] ?? id)}<small>${esc(detail[id]?.[1])}</small></span><span class="ws-count"></span></label>`).join('')}
             </div>
             <p>Counts show catalogue rows on the selected facets. Runtime stages use scripts to determine placement.</p>
+            <details class="ws-content"><summary>Quests & secrets · ${number(catalogue.quests?.chains??0)} chains · ${number(catalogue.seeds?.length??0)} landmark sets</summary>
+              <p>Across the shard · ${number(catalogue.quests?.stages??0)} quest stages · ${number(catalogue.quests?.journal??0)} ML definitions · ${number(catalogue.quests?.classic??0)} classic definitions</p>
+              <p>Chronicles · ${number(catalogue.quests?.imports??0)} adventures · ${number(catalogue.quests?.routed??0)} with destinations · ${number(catalogue.quests?.rewarded??0)} with rewards</p>
+              <p>These registries overlap. ${number(catalogue.quests?.journalExtracted??0)} ML and ${number(catalogue.quests?.classicExtracted??0)} classic definitions use imported fallback data. ${number(catalogue.quests?.archived??0)} ML entries are archived and cannot be accepted.</p>
+              <p>The Quests &amp; secrets preset repairs doors, quest NPCs, journey stones and puzzle sites. A full repair records the new world version.</p>
+              <a href="/puzzle-studio" target="_blank" rel="noopener">Open Puzzle Studio ↗</a>
+              <p><a href="/studio?domain=quests&amp;file=world%2Fquest-actors.json" target="_blank" rel="noopener">Edit quest actors ↗</a>
+                · <a href="/studio?domain=quests&amp;file=world%2Fquest-visits.json" target="_blank" rel="noopener">Edit journey stones ↗</a>
+                · <a href="/studio?domain=quests&amp;file=world%2Fquest-discoveries.json" target="_blank" rel="noopener">Edit discoveries ↗</a></p>
+              <ul data-landmark-sets></ul>
+            </details>
           </div>
         </div>
         <div>
@@ -135,7 +147,14 @@ export async function mountWorldSetup({ root, signal, api, esc, confirmAccess, c
         if (counts) rows+=count;
         else runtime++;
       }
-      const invalid = empty ? 'A selected stage has no source data. Check the catalogue.' :
+      $('[data-landmark-sets]').innerHTML=(catalogue.seeds??[]).map(s=>{
+        const count=s.counts && choice.facets.reduce((n,f)=>n+s.counts[f],0);
+        const label=s.error?esc(s.error):count==null?'Runtime':number(count)+' sites';
+        return '<li>'+esc(s.id)+' · '+label+'</li>';
+      }).join('');
+      const unavailable=whole && catalogue.missing?.length;
+      const invalid = unavailable ? 'Missing world content. Reload scripts and check ' + catalogue.missing.join(', ') + '.' :
+        empty ? 'A selected stage has no source data. Check the catalogue.' :
         !choice.facets.length || !choice.stages.length ? 'Select at least one facet and one stage.' :
         !rows && !runtime ? 'There are no catalogue rows in this selection.' : '';
       const mode = data.populated ? 'Repair world' : whole ? 'Create world' : 'Populate selection';
@@ -147,7 +166,7 @@ export async function mountWorldSetup({ root, signal, api, esc, confirmAccess, c
         <p>${choice.facets.map(f=>names[f]).join(' · ') || 'No facets'}</p>
         <dl><dt>Selected stages</dt><dd>${choice.stages.length} / ${stages.length}</dd><dt>Source rows</dt><dd>${number(rows)}</dd><dt>Runtime stages</dt><dd>${runtime}</dd></dl>
         <p>Existing placements are checked for duplicates. Generated records may be repaired. Changes are saved automatically.</p>
-        <p class="ws-hint">${invalid || effect}</p>`;
+        <p class="ws-hint">${esc(invalid || effect)}</p>`;
       $('[data-review]').disabled = Boolean(invalid);
       $('[data-review]').textContent = 'Review '+(data.populated?'repair':'plan');
       $('button[value="run"]').textContent = mode;
@@ -279,7 +298,10 @@ export async function mountWorldSetup({ root, signal, api, esc, confirmAccess, c
       ${s.repaired?' · '+number(s.repaired)+' repaired':''}
       ${s.items?' · '+number(s.items)+' items':''}
       ${s.chests?' · '+number(s.chests)+' chests':''}
-      ${s.failed?`<span class="ws-error"> · ${number(s.failed)} failed ${esc(s.error)}</span>`:''}</li>`).join('');
+      ${s.failed?`<span class="ws-error"> · ${number(s.failed)} failed ${esc(s.error??'')}</span>`:''}
+      ${s.seeds?.length?`<details><summary>Landmark results</summary><ul>${s.seeds.map(item=>
+        `<li>${esc(item.id)} · +${number(item.added??0)} · removed ${number(item.removed??0)}
+          ${item.failed?`<span class="ws-error">${number(item.failed)} failed ${esc(item.error??'')}</span>`:''}</li>`).join('')}</ul></details>`:''}</li>`).join('');
     $('[data-result]').innerHTML=`<div class="card">
       <h3>Last command</h3>
       <p class="${error?'ws-error':'ws-ok'}">${esc(error || 'Complete')}</p>

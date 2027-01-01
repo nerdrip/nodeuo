@@ -309,6 +309,35 @@ describe('classic gameplay quest lifecycle', () => {
     expect(messages.some(m => m.startsWith('MLQ '))).toBe(false);
   });
 
+  it.each([false,true])('keeps obsolete quests visible only for abandonment (rich=%s)', rich => {
+    const { dispatch, windows, messages, sender, gold } = setup(rich);
+    mlQuests.registerQuest({ id:'archived', title:'Old tale', extracted:true,
+      unavailableReason:'missing delivery destination', objectives:[], rewards:[{type:'gold',amount:100}] });
+    sender.activeQuests = [{id:'retired',progress:[]}];
+    sender.mlQuests = [{id:'archived',progress:{},completed:true}];
+    dispatch('quest list-gump');
+    if (rich) {
+      expect(messages).toContain('MLQ active retired 0 retired (unavailable)');
+      expect(messages).toContain('MLQ active archived 0 Old tale (unavailable)');
+      expect(messages).not.toContain('MLQ claim archived');
+    } else {
+      const { spec, reply } = windows[0];
+      expect(spec.texts).toContain('Unavailable: retired');
+      expect(spec.texts).toContain('Unavailable: Old tale');
+      reply({buttonId:101});
+      expect(messages.at(-1)).toContain('[mlquest abandon archived');
+    }
+    dispatch('mlquest status');
+    expect(messages.at(-1)).toContain('[unavailable]');
+    dispatch('mlquest turn archived');
+    expect(messages.at(-1)).toContain('currently unavailable');
+    expect(gold()).toBe(0);
+    dispatch('quest abandon archived');
+    dispatch('quest abandon retired');
+    expect(sender.mlQuests).toHaveLength(0);
+    expect(sender.activeQuests).toHaveLength(0);
+  });
+
   it('feeds the negotiated quest board without replacing the coordinate arrow', () => {
     const { api, sender, state, messages, dispatch } = setup(true);
     dispatch('quest 123 456');

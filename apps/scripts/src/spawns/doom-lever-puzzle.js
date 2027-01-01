@@ -162,10 +162,13 @@ export default function register(api) {
     apply: applyPuzzle,
     remove: removePuzzle,
   });
-  if (api.world._createWorldDone !== false) applyPuzzle();
+  // A partial import may have placed the room without opening the rest
+  // of the world. Rebind a complete saved set without filling gaps.
+  if (api.world._createWorldDone !== false || (existingAt('Doom Gauntlet Seal',PORTCULLIS_TILE)
+      && LEVER_TILES.every((tile,i)=>existingAt('Doom Lever #'+(i+1),tile)))) applyPuzzle();
 
   return () => {
     unregisterSeed();
-    removePuzzle();
+    unregisterController();
   };
 }

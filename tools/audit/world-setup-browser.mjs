@@ -63,6 +63,14 @@ try {
   await $('[data-refresh]').click();
   await $('[data-result] .ws-hint').waitFor();
   assert(await $('[data-review]').isDisabled());
+  // This fixture deliberately omits the dynamic registration scripts.
+  await $('[data-plan]').getByText(/Missing world content/).waitFor();
+  assert(await $('[data-review]').isDisabled());
+  await $('.ws-content summary').click();
+  assert.equal(await $('.ws-content a').first().getAttribute('href'), '/puzzle-studio');
+  await press('Quests & secrets');
+  assert.deepEqual(await $('input[name="stage"]:checked').evaluateAll(nodes=>nodes.map(n=>n.value)),
+    ['Doors','QuestNPCs','RuntimeLandmarks']);
   await $('[data-review]:enabled').waitFor();
   assert.equal(commandsSent.length,0);
   await $('[data-facets="none"]').click();

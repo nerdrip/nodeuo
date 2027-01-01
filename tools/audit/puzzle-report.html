@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kroniki Britain · NodeUO</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--gold:#ffcf80;--sea:#96dfd6;--line:#35535b;--ink:#f6f1e7;--fog:#b8cbd0}
+body{margin:0;color:var(--ink);background:#08191f;font:16px/1.53 "Segoe UI",sans-serif}
+main,nav,header>div{max-width:1120px;padding-inline:5%;margin:auto}
+nav,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+nav{min-height:64px;font-size:14px}nav a:first-child{margin-right:auto;letter-spacing:3px;color:var(--gold);font-weight:bold}
+header{background:linear-gradient(90deg,#03131eef 0%,#03131ec7 33%,#03131e10 67%),url('data:image/webp;base64,ARTWORK') center 43%/cover;border-block:1px solid var(--line)}
+header>div{padding-block:66px}
+h1,h2,h3{font:normal 68px/1.08 Georgia,serif;text-wrap:balance;margin:12px 0 20px}
+h2{font-size:clamp(32px,4vw,47px)}h3{font-size:30px}
+header p{max-width:25em}p{max-width:72ch;margin:12px 0 20px}strong,code{color:var(--gold)}a{color:var(--sea);text-decoration:none}
+button,.link{border:1px solid var(--line);border-radius:7px;padding:10px 15px;background:#102a32;color:inherit;cursor:pointer;font:600 15px "Segoe UI",sans-serif}
+button:hover,a:hover,button:focus-visible{border-color:var(--gold);color:var(--gold)}
+.link,[aria-pressed=true]{background:var(--gold);color:#15252c;padding:11px 15px;display:inline-block}
+.link:hover,[aria-pressed=true]:hover{color:#111;background:#ffe1a8}
+small{font:600 12px/1.5 "Segoe UI",sans-serif;letter-spacing:2px;color:var(--sea);text-transform:uppercase}
+section{padding-block:38px;border-bottom:1px solid var(--line)}
+.wrap{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:center;margin-top:24px}
+#panel{align-self:start;padding:16px 0}
+#board{width:min(100%,360px);margin:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;background:#0b1417;padding:12px;border:3px double #b3824e;border-radius:20px;box-shadow:0 12px 34px #0005}
+#board button{aspect-ratio:1/1;min-width:0;padding:0;display:grid;place-content:center;background:linear-gradient(145deg,#244b59,#102a37);font:32px Georgia;border:1px solid #597c8a;color:#c5f7f3}
+#board span{font:600 13px "Segoe UI",sans-serif}
+#board button.on{background:radial-gradient(#d6872d,#8c420b);box-shadow:inset 0 0 10px #efb653;border-color:var(--gold);color:#ffebbe}
+#board button.hole{background:#0b171b;border-color:#1d333a}
+#board button:hover,#board button.tip{border-color:white;box-shadow:inset 0 0 0 3px var(--sea)}
+#feedback{min-height:50px;color:var(--sea)}#counter{margin:18px 0;color:var(--fog);font-size:14px}
+#gallery{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+#gallery button{padding:10px;text-align:left}img{width:100%;display:block;border-radius:3px;margin-bottom:8px}
+dialog{background:#061216;color:inherit;border:1px solid var(--line);max-width:96vw;padding:12px}
+dialog::backdrop{background:#000c}dialog img{max-height:80vh;object-fit:contain}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-block:22px}
+.stats div{border-top:1px solid var(--line);padding-top:12px}
+.stats b{display:block;color:var(--gold);font:40px Georgia}
+summary{cursor:pointer;color:var(--sea)}
+select,input{font:inherit;border:1px solid var(--line);border-radius:6px;padding:10px;color:inherit;background:#102a32;max-width:100%;min-width:0}
+#records{max-height:480px;overflow:auto;overscroll-behavior:contain}
+#records details{border-top:1px solid var(--line);padding:10px 0;margin:0;overflow-wrap:anywhere}
+#records summary span{color:var(--fog);font-size:14px}
+#records p{margin:8px 0;font-size:15px}
+#records code{display:block;color:var(--fog);font-size:13px}
+details{margin:18px 0}table{width:100%;border-collapse:collapse}th{text-align:right;font-size:14px}th:first-child{text-align:left}td{padding:8px 0;border-bottom:1px solid var(--line)}td+td{text-align:right;font-variant-numeric:tabular-nums}
+footer{padding-block:28px;color:var(--fog);font-size:14px}
+@media(max-width:720px){header{background-position:66% top;background-size:auto 440px;background-repeat:no-repeat}header>div{padding-top:184px;padding-bottom:24px;background:linear-gradient(0deg,#08191f 30%,#08191fbb 56%,transparent 85%)}h1{font-size:42px}
+nav{gap:10px;font-size:13px}th,td{font-size:12px}.wrap,#gallery{grid-template-columns:1fr;gap:14px}.stats{gap:12px}.stats b{font-size:26px}.stats div{font-size:13px}.row{gap:8px}button{padding:10px}section{padding-block:26px}#panel{padding-block:4px}#feedback{margin-bottom:0}#board button{font-size:26px}#board span{font-size:11px}}
+</style>
+<nav id="top"><a href="#top">NODEUO</a><a href="#imports">Zadania</a><a href="#gra">Zagraj</a><a href="#studio">Edytor</a><a href="#audit">Audyt</a></nav>
+<header><div>
+<small>NodeUO &nbsp; / &nbsp; Create World 8</small>
+<h1>Kroniki Britain</h1>
+<p>Na tablicy znajdziesz 154 zlecenia. Trzy kroki dalej w latarni tonie statek wielkości kciuka. Załoga wciąż nadaje sygnał ratunkowy.</p>
+<div class="row"><a class="link" href="#imports">Znajdź zlecenie ↓</a> <a href="#gra">Rozwiąż zagadkę</a></div>
+</div></header>
+<main>
+<section id="imports">
+<small>01 &nbsp; / &nbsp; Tablica zleceń</small>
+<h2>Dokąd ruszyć po nagrodę?</h2>
+<p id="coverage"></p>
+<p>Na Trammel otwórz tablicę w Britain <strong>1495, 1628, Z 10</strong> lub wpisz <code>[chronicles</code>. Wybierz cel, by włączyć strzałkę na swojej mapie. Zbiórki łączą zapasy z plecaka z osobistym postępem przy stanowiskach. Zebranych tam materiałów nie można sprzedać. Zlecenia Nocnej Poczty przyjmiesz na miejscu przez <code>[stories</code>.</p>
+<p>Wyszukaj nazwę zadania, łupu, przeciwnika lub okolicy. Rozwiń wpis, żeby sprawdzić nagrodę i drogę. Przy opowieściach podajemy tylko punkt startowy.</p>
+<div class="row"><input id="query" type="search" aria-label="Szukaj zadania lub celu" placeholder="Nazwa, ID, cel, nagroda…">
+<select id="filter" aria-label="Rodzaj zadania"><option value="">Wszystkie wpisy</option><option value="story">Opowieści i eskorty</option><option value="parcel">Przesyłki</option><option value="gather">Zbiórki</option><option value="hunt">Polowania</option></select></div>
+<p id="hits" aria-live="polite"></p><div id="records"></div>
+<h3>Z Britain na trzy wyprawy</h3>
+<p>Kompas wypraw stoi przy tablicy na Trammel <strong>1493, 1628, Z 10</strong>. Wybierz Lunę, żeby znaleźć płyty na Malas, albo Dolinę Eodon, żeby uratować tygrysy Kuraka. Na Wyspie Ognia idź dwa pola na północ do Underworld. To droga do Dugana i dwóch ścian na Ter Mur. Kompas w miejscu lądowania zabierze cię z powrotem.</p>
+<h3>Dom o ośmiu drzwiach</h3>
+<p>Wpisz <code>[secrets</code>. Sześć płyt znajdziesz na Malas, dwie ściany na Ter Mur. Podejdź na dwa pola, kliknij mechanizm dwukrotnie lub wybierz go z listy. Po rozwiązaniu odbierz pieczęć przez <strong>Claim seal</strong> i wybierz <strong>Pass through</strong>. Osiem rozwiązań daje tytuł <strong>Keeper of the Eighth Door</strong>.</p></section>
+<section id="gra">
+<small>02 &nbsp; / &nbsp; Statek w latarni</small>
+<h2>Odczytaj sygnał</h2>
+<p>W grze lampa stoi w Britain na Trammel, na polu <strong>1498, 1629, Z 10</strong>. Podejdź do niej i kliknij dwukrotnie lub wpisz <code>[puzzles</code>. Tu możesz wypróbować trzy plansze bez logowania. Ta próba nie zapisuje postępu postaci.</p>
+<div class="row" id="tabs"><button>1. Światła</button><button>2. Płytki</button><button>3. Znaki</button></div>
+<div class="wrap"><div id="board"></div><article id="panel">
+<small id="place"></small><h3 id="title"></h3><p id="clue"></p>
+<div class="row"><button id="hint">Podpowiedź</button><button id="undo">Cofnij</button><button id="reset">Od początku</button></div>
+<div id="counter"></div><p id="feedback" aria-live="polite"></p>
+</article></div></section>
+<section id="studio">
+<small>03 &nbsp; / &nbsp; Dla administratora</small>
+<h2>Od pomysłu do punktu na mapie</h2>
+<p>Otwórz <strong>World → Puzzle Studio</strong>. Utwórz nową historię albo wybierz <strong>Duplicate</strong>. Ustaw tytuł, wskazówki i od jednego do ośmiu miejsc. W trybie <strong>Playtest</strong> przejdź każdą próbę. Szkic widzi tylko administracja.</p>
+<p>Przycisk <strong>Publish</strong> dodaje opowieść do biblioteki serwera. Na gotowym świecie od razu aktualizuje obiekty. Na pustym umieści je następny pełny <strong>Create World</strong>. Mapa pomaga wybrać wysokość. Sprawdź dojście na swoim serwerze, zwłaszcza w domach i na mostach.</p>
+<p>Po zapisaniu zmian przycisk <strong>Export JSON</strong> pobiera lokalne szkice i publikacje do pliku <code>puzzle-trails.json</code>. Trzymaj go obok kopii SQLite. Przy odtwarzaniu włóż go do katalogu zapisu na wyłączonym serwerze i sprawdź punkty po uruchomieniu.</p>
+<div id="gallery"></div></section>
+<section id="audit">
+<small>04 &nbsp; / &nbsp; Create World</small>
+<h2 id="version"></h2>
+<p>Próba objęła czysty zapis i wszystkie sześć map. Po pierwszym przebiegu wykonano naprawę, zatrzymano serwer, wczytano bazę SQLite i powtórzono naprawę. Obie naprawy dodały <strong>0 obiektów</strong>.</p>
+<p>Stan świata po pierwszym uruchomieniu</p>
+<div class="stats" id="stats"></div>
+<p id="stories"></p><p id="unavailable"></p>
+<details><summary>Porównaj stan bazy w czterech punktach pomiaru</summary>
+<p>Wartości obejmują cały działający serwer, w tym obiekty tymczasowe. Licznik dodanych obiektów dotyczy tylko pracy kreatora. W osobnej próbie z opóźnieniem wygasły dwa tymczasowe pola kryształowe z map Felucca i Trammel. Sprawdziliśmy ich numery seryjne w SQLite.</p>
+<table><thead><tr><th>Pomiar</th><th>Przedmioty</th><th>Postacie</th><th>Grupy</th></tr></thead><tbody id="probes"></tbody></table>
+</details>
+<details><summary>Rozwiń wyniki wszystkich etapów</summary><p>Etapy liczą różne rzeczy, między innymi grupy odrodzeń, miejsca i postacie. Wynik etapu nie jest stanem całej bazy.</p><table><tbody id="counts"></tbody></table></details>
+<p>Na istniejącym serwerze wybierz <strong>World setup</strong> i przejrzyj plan naprawy. Dla samych zagadek użyj <strong>Sync world</strong>. Zostaw kopię zapasową przed zmianami. Pełne odtworzenie i czyszczenie świata nie są potrzebne.</p>
+<p>W kliencie NodeUO sprawdziliśmy tablicę zleceń, przejście przez Wyspę Ognia w obie strony, zbiórkę, odbiór nagrody oraz naliczenie zabójstwa po walce. W próbie na osobnym serwerze testowym podnieśliśmy umiejętności walki postaci do 120 i korzystaliśmy z przenoszenia między lokacjami. Przejście głównej historii sprawdzono w NodeUO i przez klasyczny protokół TCP. W próbach mechanizmów postać przenoszono między punktami, a dojście sprawdzono oddzielnie na geometrii mapy. Próba nie potwierdza wszystkich zewnętrznych klientów, dodatków administratorów ani wszystkich ścieżek zadań.</p></section>
+<footer>NodeUO · Raport lokalny &nbsp; <a href="#top">Na górę ↑</a></footer>
+</main>
+<dialog id="zoom"><img alt=""><form method="dialog"><button>Zamknij</button></form></dialog>
+<script>
+/*RULES*/
+const data=/*DATA*/null;
+const el=id=>document.getElementById(id);
+const tabs=[...el('tabs').children];
+const symbols=['☀','☾','✧','≈','❧','⚿','◉','♢','♕'];
+const signs=['Słońce','Księżyc','Gwiazda','Fala','Liść','Klucz','Oko','Dzwon','Korona'];
+const names=['Dzienna latarnia','Mosiężna księga','Ostatnia wachta'];
+const clues=['Zapal wszystkie szyby. Dotknięcie jednej zmienia też jej sąsiadki po bokach, na górze i na dole.',
+'Przesuwaj płytki na sąsiednie wolne pole. Ułóż liczby od 1 do 8 wierszami od lewej. Pusty narożnik ma być na dole po prawej.',
+'W dzienniku pilot zapisał „Nad falą wzeszedł księżyc. Jedna gwiazda wyznaczyła nam kurs. Dwa uderzenia w dzwon sprowadzą nas do domu”. Zacznij od tego, co wzeszło.'];
+const states=data.stages.map(s=>({b:initialBoard(s),past:[],moves:0}));
+let idx=0;
+function draw(note='',tip=-1){
+  const s=data.stages[idx], state=states[idx], {b}=state;
+  tabs.forEach((t,i)=>t.setAttribute('aria-pressed',String(i===idx)));
+  el('title').textContent=names[idx];el('place').textContent='Trammel · '+s.x+' / '+s.y+' · Z '+s.z;
+  el('clue').textContent=clues[idx];
+  el('board').replaceChildren();
+  const won=isSolved(s,b);
+  for(let i=0;i<9;i++){
+    const button=document.createElement('button');
+    const label=idx===0?(b[i]?'Jasno':'Ciemno'):idx===2?signs[i]:'';
+    button.textContent=idx===0?(b[i]?'☀':'☾'):idx===2?symbols[i]:(b[i]||'');
+    if(label){const span=document.createElement('span');span.textContent=label;button.append(span)}
+    if (!idx && b[i]) button.className='on';
+    if (idx===1&&!b[i]) button.className='hole';
+    if(i===tip)button.classList.add('tip');
+    button.setAttribute('aria-label',(label||b[i]||'Puste')+' · '+('ABC'[i%3])+(Math.floor(i/3)+1));
+    button.onclick=()=>{
+      if(won)return;
+      const next=playMove(s,b,i);
+      if(next===b)return draw('Przesuń płytkę obok pustego miejsca.');
+      state.past.push(b);state.b=next;state.moves++;
+      draw(next.length?'':'Zła kolejność. Spróbuj jeszcze raz.');
+      el('board').children[i].focus({preventScroll:true});
+    };
+    el('board').append(button);
+  }
+  el('counter').textContent='Ruchy · '+state.moves+(idx===2?'   /   '+b.map(i=>signs[i]).join(' → '):'');
+  el('feedback').textContent=won?(states.every((p,i)=>isSolved(data.stages[i],p.b))?'Załoga uratowana. W grze list pilota prowadzi do ukrytej historii.':'Gotowe! Możesz wybrać kolejną planszę.'):note;
+}
+tabs.forEach((t,i)=>t.onclick=()=>{idx=i;draw()});
+el('undo').onclick=()=>{const p=states[idx];if(p.past.length){p.b=p.past.pop();p.moves--;draw()}};
+el('reset').onclick=()=>{states[idx]={b:initialBoard(data.stages[idx]),past:[],moves:0};draw()};
+el('hint').onclick=()=>{const i=nextMove(data.stages[idx],states[idx].b);if(i!=null)draw('Spróbuj pola '+('ABC'[i%3])+(Math.floor(i/3)+1)+'.',i)};
+draw();
+for(const [label,src] of data.captures){
+  const b=document.createElement('button'),img=document.createElement('img');
+  img.src=src;img.alt=label;b.append(img,label);
+  b.onclick=()=>{const big=el('zoom').querySelector('img');big.alt=label;big.src=src;el('zoom').showModal()};
+  el('gallery').append(b);
+}
+el('version').textContent='Świat w wersji '+data.version;
+for (const [k,name] of [['items','przedmiotów'],['mobiles','postaci i stworzeń'],['groups','grup odrodzeń']]){
+  const n=document.createElement('div'),b=document.createElement('b');
+  b.textContent=data.counts[k].toLocaleString('pl-PL');n.append(b,name);el('stats').append(n);
+}
+const q=data.quests;
+el('stories').textContent='Katalog obejmuje '+q.chains+' ciągów zadań i '+q.stages+' etapów. Kreator umieścił '+q.actors+' postaci związanych z zadaniami, '+q.visits+' kamieni podróży, '+q.encounters+' spotkań, '+q.sites+' miejsc poszukiwań i mechanizmów oraz '+q.puzzles+' przystanków na nowych szlakach zagadek.';
+el('unavailable').textContent='Po restarcie odczytano te same numery seryjne tablicy, czterech kompasów, 26 placówek Nocnej Poczty, '+q.finds+' stanowisk zbierackich, '+q.puzzles+' przystanków zagadek i '+q.secrets+' sekretnych przejść.';
+data.checks.forEach((s,i)=>{
+  const tr=el('probes').insertRow();
+  tr.insertCell().textContent=['Utworzenie','Naprawa','Odczyt po restarcie','Druga naprawa'][i];
+  for (const n of [s.items,s.mobiles,s.groups]) tr.insertCell().textContent=n.toLocaleString('pl-PL');
+});
+for (const [name,n] of data.audit){
+  const tr=el('counts').insertRow();tr.insertCell().textContent=name;tr.insertCell().textContent='+'+n.toLocaleString('pl-PL');
+}
+el('coverage').textContent='Każde z '+q.imports+' zadań ma miejsce startu lub cel i nagrodę. Przywróciliśmy 52 przygody z archiwum. Uzupełniliśmy 60 brakujących wypłat. W 38 zbiórkach i polowaniach przyznajemy złoto, a w 22 zleceniach Nocnej Poczty również sławę. Na szlakach przy bramach Trammel czeka '+q.finds+' stanowisk i '+q.grounds+' łowisk.';
+const types={gather:'Zbiórka',hunt:'Polowanie',parcel:'Przesyłka',story:'Opowieść'};
+const facets=['Felucca','Trammel','Ilshenar','Malas','Tokuno','Ter Mur'];
+function listImports(){
+  const query=el('query').value.toLowerCase().trim(), filter=el('filter').value;
+  const rows=data.imports.filter(q=>(!filter||q.category===filter) &&
+    [q.title,q.id,q.payout,...q.sites.flatMap(t=>[t.name,t.target||'',facets[t.map]])].some(t=>t.toLowerCase().includes(query)));
+  el('hits').textContent='Wyniki · '+rows.length+' / '+data.imports.length;
+  const items=rows.map(q=>{
+    const box=document.createElement('details'), title=document.createElement('summary'), status=document.createElement('span');
+    status.textContent=' · '+types[q.category];title.append(q.title,status);box.append(title);
+    const line=(s,type='p')=>{const n=document.createElement(type);n.textContent=s;box.append(n)};
+    line('[chronicles '+q.id,'code');
+    line('Nagroda · '+q.payout);
+    for(const t of q.sites){
+      line((t.target?t.count+' × '+t.target+' · ':'')+t.name);
+      line(facets[t.map]+' · '+t.x+', '+t.y+(Number.isInteger(t.z)?', Z '+t.z:''),'code');
+    }
+    return box;
+  });
+  el('records').replaceChildren(...items);el('records').scrollTop=0;
+}
+el('query').oninput=listImports;el('filter').onchange=listImports;listImports();
+</script>
+</html>

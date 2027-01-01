@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Puzzle Studio · NodeUO Admin</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/admin-assets/content-nav.css">
+  <link rel="stylesheet" href="/admin-assets/puzzle-studio.css">
+  <script src="/admin-assets/content-nav.js"></script>
+  <script type="module" src="/admin-assets/puzzle-studio.js"></script>
+</head>
+<body>
+<header>
+  <a class="back" href="/">← Admin</a>
+  <svg aria-hidden="true" width="36" height="36" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5">
+    <circle cx="20" cy="20" r="15"/><circle cx="20" cy="20" r="3"/>
+    <path d="M20 1 24 16 39 20 24 24 20 39 16 24 1 20 16 16Z M6 6 13 13 M34 6 27 13 M6 34 13 27 M34 34 27 27"/>
+  </svg>
+  <h1>Puzzle Studio</h1>
+  <span id="status" role="status">Loading trails…</span>
+  <div class="actions">
+    <button id="reset" disabled>Revert</button>
+    <button id="duplicate" disabled>Duplicate</button>
+    <button id="save" disabled>Save draft</button>
+    <button id="publish" class="primary" disabled>Publish</button>
+  </div>
+</header>
+<main inert>
+  <aside class="card library">
+    <div class="row"><h2>Trails</h2><button class="accent" id="create">＋ New trail</button></div>
+    <input id="filter" type="search" placeholder="Find a trail…" aria-label="Find a trail">
+    <div id="trails" aria-label="Trail library" role="group"></div>
+    <div class="row"><h3 id="stageCount"></h3><button id="add" class="quiet">＋ Add stage</button></div>
+    <div id="stages" aria-label="Trail stages" role="group"></div>
+    <footer>
+      <div class="row"><strong id="population"></strong><button class="quiet" id="refresh">Refresh</button></div>
+      <p class="note" id="world"></p>
+      <div class="library-tools">
+        <button id="export" title="Download the saved drafts and published trails for this shard">Export JSON</button>
+        <button id="sync">Sync world</button>
+      </div>
+    </footer>
+  </aside>
+  <section class="card workbench" aria-label="Puzzle board">
+    <div class="heading">
+      <div class="row">
+        <h3 id="stageLabel"></h3>
+        <div class="switch" role="group" aria-label="Board mode">
+          <button id="layout">Layout</button>
+          <button id="test">Playtest</button>
+        </div>
+      </div>
+      <h2 id="boardTitle"></h2>
+      <p id="objective"></p>
+    </div>
+    <div class="chart">
+      <div id="instrument" aria-hidden="true"></div>
+      <div id="board" role="group" aria-label="Puzzle tiles"></div>
+    </div>
+    <div id="target"></div>
+    <div class="controls">
+      <div id="feedback" aria-live="polite"></div>
+      <div id="tools" class="actions"></div>
+    </div>
+  </section>
+  <section class="card inspector" aria-label="Settings">
+    <div class="switch" id="tabs" role="group" aria-label="Settings tabs">
+      <button id="station">Stage</button>
+      <button id="story">Story &amp; reward</button>
+    </div>
+    <div id="source"></div>
+    <div id="settings"></div>
+    <div id="checks" role="status"></div>
+  </section>
+</main>
+<dialog id="picker" aria-labelledby="pickerTitle">
+  <div class="row"><h2 id="pickerTitle">Choose a site</h2><button id="cancelSite">Cancel</button></div>
+  <label>Go to a landmark<select id="landmark"></select></label>
+  <canvas id="terrain" width="600" height="600" tabindex="0" aria-label="Select a site by clicking a tile or using the arrow keys"></canvas>
+  <div class="row"><strong id="point" aria-live="polite"></strong><button id="recenter">Recenter</button></div>
+  <small id="terrainNote"></small>
+  <small>Gold markers show other stages. Check access and floor height in game.</small>
+  <div class="row">
+    <label class="inline"><input id="useLand" type="checkbox"> Use land height</label>
+    <button id="pick" class="primary">Use site</button>
+  </div>
+</dialog>
+<dialog id="decision" aria-labelledby="question">
+  <h2 id="question"></h2>
+  <p id="detail"></p>
+  <form method="dialog" class="actions">
+    <button value="cancel" autofocus>Cancel</button><button class="primary" id="confirm" value="yes">Confirm</button>
+  </form>
+</dialog>
+<dialog id="auth" aria-labelledby="authTitle">
+  <h2 id="authTitle">Confirm admin access</h2>
+  <form>
+    <label>Password<input type="password" required autocomplete="current-password"></label>
+    <p role="alert"></p>
+    <div class="actions">
+      <button type="button" id="cancelAuth">Cancel</button>
+      <button class="primary">Confirm</button>
+    </div>
+  </form>
+</dialog>
+<div id="alert" role="alert" hidden>
+  <span></span><button id="retry">Refresh</button><button id="close" aria-label="Dismiss">×</button>
+</div>
+</body>
+</html>

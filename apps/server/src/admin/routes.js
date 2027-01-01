@@ -54,6 +54,7 @@ import { registerGameSystemRoutes } from './game-system-routes.js';
 import { validateCatalogue } from './catalogue-editor.js';
 import { readContentJSON } from '../../../scripts/src/_content-layers.js';
 import { addDefinitionSources, createDefinitionStore } from './definition-store.js';
+import { registerPuzzleStudio } from './puzzle-routes.js';
 import { registerNpcStudio, mobileBooks } from './npc-studio-routes.js';
 import { registerItemStudio, itemBook } from './item-studio-routes.js';
 import { hasOriginals } from './originals-availability.js';
@@ -135,7 +136,7 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
     { id:'spells', label:'Spells', icon:'✨', files:['config/spells.json','config/reagents.json'], preview:'spell', tags:['circle','mana','reagents','target','effect','lifecycle'] },
     { id:'magic', label:'Magic properties & poison', icon:'🛡️', files:['config/magic-properties.json','config/poison-levels.json'], preview:'combat', tags:['attribute','intensity','poison','damage','chance'] },
     { id:'loot', label:'Loot tables', icon:'💎', files:['config/loot-tables.json','config/loot-packs.json','world/artifacts.json','world/eodon-artifacts.json'], preview:'loot', tags:['nested','weight','simulation','drop'] },
-    { id:'quests', label:'Quests & dialogue', icon:'📜', files:['world/quest-chains.json','world/quests-extracted.json','world/quest-reward-items.json'], preview:'quest', tags:['graph','step','condition','dialog','reward'] },
+    { id:'quests', label:'Quests & dialogue', icon:'📜', files:['world/quest-chains.json','world/quests-extracted.json','world/quest-reward-items.json','world/quest-actors.json','world/quest-visits.json','world/quest-discoveries.json'], preview:'quest', tags:['graph','step','condition','dialog','reward'] },
     { id:'books', label:'Books, BOD & collections', icon:'📚', files:['world/books-extended.json','world/books.servuo.generated.json','world/anniversary-tiers.json'], preview:'book', tags:['book','bod','collection','achievement'] },
     { id:'environment', label:'Weather, seasons & events', icon:'🌦️', files:['world/seasonal-events.json','world/camps.json','world/revamped-dungeons.json'], preview:'environment', tags:['weather','season','day','night','calendar','scheduler'] },
     { id:'world', label:'Regions, spawners & world', icon:'🗺️', files:['world/xmlspawners.json','world/decorations.json','world/regional-npcs.json','world/decoratives.json','world/addons.json','world/spawns/champions.json','world/peerless-arenas.json'], preview:'world', tags:['region','geometry','guards','music','spawner','spawn area','mobile'] },
@@ -191,6 +192,7 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
     { id:'compatibility', title:'Client compatibility', icon:'compatibility', kicker:'Classic UO and NodeUO behavior', source:'docs/game-systems/compatibility.md' },
     { id:'runtime', title:'Systems API', icon:'runtime', kicker:'scripts, events, persistence, and admin', source:'docs/game-systems/runtime-api.md' },
     { id:'iso-world-editor', title:'ISO world editor', icon:'world', kicker:'terrain, statics, paths, prefabs, houses, and multis', source:'docs/admin/iso-world-editor.md' },
+    { id:'puzzle-trails', title:'Puzzle Studio', icon:'world', kicker:'design and publish puzzle trails for Create World', source:'docs/game-systems/puzzle-trails.md' },
     { id:'director', title:'Director', icon:'world', kicker:'cinematics, NPCs, dialogue, quest diagnostics and exported tests', source:'docs/admin/director.md' },
     { id:'atelier', title:'Atelier', icon:'world', kicker:'paint scenes, play cues, inspect visibility and deploy revisions', source:'docs/atelier.md' },
   ];
@@ -705,7 +707,9 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
 
   const safeSaveFile = (name) => {
     const base = path.basename(String(name ?? ''));
-    if (!base || base !== name || !/^[a-zA-Z0-9._-]+$/.test(base)) return null;
+    // Puzzle Studio exports this as a separate library. It is never a
+    // legacy world snapshot, even if an operator keeps a .bak beside it.
+    if (!base || base !== name || /^puzzle-trails\.json(?:\.|$)/i.test(base) || !/^[a-zA-Z0-9._-]+$/.test(base)) return null;
     const file = path.resolve(saveDir, base);
     return file.startsWith(path.resolve(saveDir) + path.sep) ? file : null;
   };
@@ -717,7 +721,7 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
     return { file, bytes, snapshot: JSON.parse(text) };
   };
   const saveFiles = () => {
-    try { return fs.readdirSync(saveDir, { withFileTypes: true }).filter((entry) => entry.isFile() && (/(?:^world\.sqlite(?:\.backup\.\d+)?$)|(?:\.json(?:\.gz)?(?:\.(?:bak|legacy|pre-(?:restore|migration)\.\d+))?$)/.test(entry.name))).map((entry) => {
+    try { return fs.readdirSync(saveDir, { withFileTypes: true }).filter((entry) => entry.isFile() && safeSaveFile(entry.name) && (/(?:^world\.sqlite(?:\.backup\.\d+)?$)|(?:\.json(?:\.gz)?(?:\.(?:bak|legacy|pre-(?:restore|migration)\.\d+))?$)/.test(entry.name))).map((entry) => {
       const stat = fs.statSync(path.join(saveDir, entry.name));
       return { name: entry.name, bytes: stat.size, modifiedAt: stat.mtimeMs, backup: /\.(?:bak|legacy|pre-restore\.)/.test(entry.name) };
     }).sort((a, b) => b.modifiedAt - a.modifiedAt); } catch { return []; }
@@ -1162,7 +1166,8 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
   const setup = () => sharedCtx?.commands?.commands?.get('createworld')?.worldSetup?.();
   // A file can change without altering the shipped WORLD_CONTENT_VERSION
   // or the row counts. An open review belongs to one generation only.
-  const planRevision = () => [process.pid,store.generation,scriptRuntime?.profile?.lastLoadAt ?? 0].join('-');
+  const planRevision = () => [process.pid,store.generation,scriptRuntime?.profile?.lastLoadAt ?? 0,
+    sharedCtx?.systems?.puzzleTrails?.library?.edition?.() ?? 'none'].join('-');
   const worldStatus = () => ({
     populated: world?._createWorldDone === true,
     appliedVersion: world?._createWorldVersion ?? 0,
@@ -1171,6 +1176,8 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
     groups: sharedCtx?.spawner?.groups?.size ?? 0,
   });
   let running = null;
+  const puzzles = registerPuzzleStudio(routes, {sharedCtx,scriptsDir,saveDir,persistence,
+    worldBusy:()=>!!running || store.publishing});
   routes.push({
     method: 'GET', path: '/api/world/setup',
     run: () => {
@@ -1206,7 +1213,7 @@ export function buildHandlers({ sharedCtx, scriptRuntime, scriptsDir, clientAppD
       }
       const commands = sharedCtx?.commands;
       if (!commands?.dispatch) return { error: 'commands registry missing' };
-      if (running) return { error: 'Another world command is still saving.', conflict: true };
+      if (running || puzzles.busy()) return { error: 'Another world command is still saving.', conflict: true };
       if (Object.keys(body).some(k => !['command', 'confirm', 'selection'].includes(k))) {
         return { error: 'Unexpected command fields. Use selection to specify facets and stages.' };
       }

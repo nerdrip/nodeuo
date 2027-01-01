@@ -2,6 +2,7 @@
 // Shard data may enable a row, never supply a command line or an image URL.
 const rows = [
   ['ventures','Explore','Venture atlas','Choose a journey','Find activities by skill, time or party size. Collect endings and titles.', 'ventures/atlas'],
+  ['puzzles','Explore','Puzzle trails','The clockmaker’s secret','Search Britain for a ship inside a lamp. Restore the lights, slide brass plates and read the pilot’s log.', 'ventures/puzzles'],
   ['below','Explore','The Bell Below','Story dive','Breathe carefully. Two seals open the drowned tower, three can save its keeper.', 'ventures/bell'],
   ['wildsong','Explore','Wildsong','Wildlife survey','Triangulate a cry, identify its owner and publish a field book.', 'ventures/wildsong'],
   ['crew','Explore','Lantern Crew','Solo and party','Call a vote, mark a rescue or race along a course of your own.', 'ventures/crew'],

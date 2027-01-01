@@ -4,6 +4,7 @@
     { key: 'studio', path: '/studio', label: 'Catalogues', rank: 3, keywords: 'content studio world rules quests profiles restore defaults' },
     { key: 'itemstudio', path: '/item-studio', label: 'Items', rank: 4, keywords: 'item studio equipment weapons clothing effects' },
     { key: 'npcstudio', path: '/npc-studio', label: 'NPCs & mobs', rank: 4, keywords: 'npc studio mobiles ai monsters creatures loot' },
+    { key: 'puzzlestudio', path: '/puzzle-studio', label: 'Puzzles', rank: 4, keywords: 'puzzle studio trails secrets quests clues create world' },
     { key: 'dressingroom', path: '/dressing-room', label: 'Fitting room', rank: 4, keywords: 'wardrobe clothing paperdoll outfits dyes' },
     { key: 'assets', path: '/assets-workbench', label: 'Assets', rank: 3, keywords: 'asset studio art graphics multis buildings boats ships atlas files' },
     { key: 'modelstudio', path: '/model-studio', label: '3D models', rank: 4, keywords: '3d studio model packs bestiary glb' },
@@ -28,7 +29,7 @@
   function mount(me) {
     const current = sections.find(entry => entry.path === location.pathname.replace(/\.html$/, ''));
     if (!current || window.top !== window || document.getElementById('content-nav')) return;
-    // The four specialist routes require an Admin session at the HTTP layer.
+    // The specialist routes require an Admin session at the HTTP layer.
     // Catalogues and asset files also allow less privileged readers.
     const rank = current.rank === 4 || me?.scopes?.administer ? 4 : me?.scopes?.edit ? 3 : 1;
     const entries = sections.filter(entry => entry.rank <= rank || entry === current);

@@ -14,6 +14,7 @@ import {
   buildLoginSeed, buildAccountLogin, buildPlayServer, buildLoginSeedOld, buildGameLogin,
   buildPlayCharacter, buildUnicodeSpeech, buildGumpResponse,
 } from '../../client/src/net/outgoing.js';
+import registerPuzzles from '../../scripts/src/commands/system/puzzles.js';
 import registerAtlas from '../../scripts/src/commands/system/ventures.js';
 import registerOrrery from '../../scripts/src/commands/system/orrery.js';
 import registerWildsong from '../../scripts/src/commands/system/wildsong.js';
@@ -60,7 +61,7 @@ async function connect(port, sockets, compressed = false) {
   return { socket, receive, page, click };
 }
 
-it('opens Venture Atlas and starts a real Wildsong trail over raw classic UO TCP', async () => {
+it('opens the Atlas, starts Wildsong, flies the ship and solves a trail over classic UO TCP', async () => {
   const world = new World();
   const actor = world.createMobile({ name: 'Wren', x: 1495, y: 1629, z: 0, map: 1, body: 400 });
   Object.assign(actor, { isPlayer: true, accountName: 'wren' });
@@ -71,7 +72,8 @@ it('opens Venture Atlas and starts a real Wildsong trail over raw classic UO TCP
     accounts: { accounts: new Map([['wren', account]]), authenticate: () => ({ ok: true, account }), saveSync() {} },
     systems: { wildsong: createWildsong({ world }) }, gumps,
   };
-  const cleanup = [registerAtlas(ctx), registerWildsong(ctx), registerOrrery(ctx)];
+  const cleanup = [registerAtlas(ctx), registerWildsong(ctx), registerOrrery(ctx), registerPuzzles(ctx)];
+  expect(ctx.systems.worldContentSeeds.get('puzzle-trails').apply({}).added).toBeGreaterThanOrEqual(5);
   const sockets = [];
   const server = startTcpListener({ host, port: 0, sharedCtx: ctx, log() {} });
   try {
@@ -117,6 +119,40 @@ it('opens Venture Atlas and starts a real Wildsong trail over raw classic UO TCP
     expect(result.textLines).toContain('Two stars alight');
     expect(actor._annals.orrery.wins).toBe(1);
     expect(actor._annals.honours).toContain('Pilot of Two Suns');
+    // The fixture moves the character between locations. All journal, card,
+    // board and completion interactions are decoded from real wire packets.
+    const book = 0x50555a4c;
+    function walkTo(x,y,z) {
+      Object.assign(actor,{x,y,z});
+      world.sectors.moveMobile(actor);
+    }
+    walkTo(1497,1629,10);
+    game.socket.write(buildUnicodeSpeech('[ventures'));
+    game.click(await game.page(0x56454e54),'Puzzle trails');
+    const journal = await game.page(book);
+    expect(journal.textLines).not.toContain('The Spare Heart');
+    game.click(journal,'The Ship the Tide Forgot');
+    async function solve(indices) {
+      game.click(await game.page(book),'Play');
+      for (const i of indices) {
+        const board = await game.page(book);
+        const cells = [...board.layout.matchAll(/\{ button (\d+) (\d+) 4005 4007 1 0 (\d+) \}/g)];
+        const cell = cells.find(([,x,y])=>+x===28+i%3*104 && +y===253+49*Math.floor(i/3));
+        expect(cell, 'expected puzzle button '+i).toBeDefined();
+        game.socket.write(buildGumpResponse({...board,buttonId:+cell[3]}));
+      }
+    }
+    await solve([0,4,8]);
+    for (const [x,y,z,indices] of [[1442,1694,0,[7,4,1,0,3,4,7,8]],[1462,1733,0,[1,3,2,7,7]]]) {
+      const chart = await game.page(book);
+      expect(chart.textLines).not.toContain('Play');
+      walkTo(x,y,z);
+      game.click(chart,'Refresh');
+      await solve(indices);
+    }
+    const ending = await game.page(book);
+    expect(ending.textLines[0]).toContain('ENDING');
+    expect(actor._annals.honours).toContain('Lamplighter of Lost Ships');
     expect(actor.client.nodeUOFeatures.size).toBe(0);
   } finally {
     for (const socket of sockets) socket.destroy();

@@ -1,7 +1,7 @@
 import { NodeUOFeature } from '@uo/nodeuo-protocol';
 import { sendNodeUOEvent } from './nodeuo-modern.js';
 
-const adventureCommands = new Set(['ventures', 'below', 'wildsong', 'crew', 'hearth', 'oaths', 'heirlooms',
+const adventureCommands = new Set(['ventures', 'puzzles', 'below', 'wildsong', 'crew', 'hearth', 'oaths', 'heirlooms',
   'prospect', 'orchard', 'convoy', 'masque', 'lifeline', 'fair', 'orrery', 'deepways', 'vigil']);
 
 /** Push the filtered shard command catalogue to one negotiated client. */

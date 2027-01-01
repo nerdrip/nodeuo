@@ -6,12 +6,14 @@ import { creditGold, resolveBackpack } from '../economy/market-delivery.js';
 // `Scripts/Services/MondainsLegacyQuests/` core scaffolding —
 // BaseQuest.cs, Objectives, Rewards, BaseEscort.cs, NPC quest giver.
 //
-// We expose 5 objective types matching the most common ML quests:
+// Objective types include the following:
 //   slay      — kill N of <kind>
 //   collect   — bring N of <itemType> to NPC
 //   escort    — walk a quest NPC from <fromRegion> to <toRegion>
 //   deliver   — give <itemType> to <recipient> NPC
 //   talk      — speak <keyword> near <npcSerial>
+//   rescue    — bring a surviving creature to safety
+//   story     — obtain a signed receipt from a physical scenario
 //
 // A quest is a JS object:
 //   {
@@ -25,9 +27,10 @@ import { creditGold, resolveBackpack } from '../economy/market-delivery.js';
 // Player progress: `mob.mlQuests = [{ id, progress: {...}, acceptedAt }]`.
 
 const _registry = new Map();
+const normalized = new WeakSet();
 
 function normalizeQuest(def) {
-  return Object.freeze({
+  const row = Object.freeze({
     id: def.id,
     title: def.title ?? def.id,
     description: def.description ?? '',
@@ -45,8 +48,11 @@ function normalizeQuest(def) {
     chain: def.chain ?? null,
     requires: def.requires ?? null,
     extracted: !!def.extracted,
+    unavailableReason: def.unavailableReason ?? (def.extracted && !def.objectives?.length ? 'no objectives' : null),
     unique: !!def.unique,
   });
+  normalized.add(row);
+  return row;
 }
 
 /** Register a quest definition. Throws on duplicate ID. */
@@ -61,7 +67,9 @@ export function registerQuest(def) {
  * Kept separate from registerQuest so accidental duplicate IDs still fail. */
 export function replaceQuest(def) {
   if (!def?.id) throw new Error('Quest needs an id');
-  _registry.set(def.id, normalizeQuest(def));
+  // Restoring a previous script on unload must restore its identity too.
+  // Its disposer removes only the exact definition that it registered.
+  _registry.set(def.id, normalized.has(def) ? def : normalizeQuest(def));
   return _registry.get(def.id);
 }
 
@@ -81,9 +89,13 @@ export function listActive(mob) {
 }
 
 /** Begin `questId` for `mob`. Returns { ok, reason }. */
-export function offer(mob, questId) {
+export function offer(mob, questId, issuer = null) {
   const def = getQuest(questId);
   if (!def) return { ok: false, reason: 'no-such-quest' };
+  if (def.unavailableReason) return { ok: false, reason: 'content-unavailable' };
+  // Physical scenarios issue through the currently registered script only.
+  // The generic speech and escort commands cannot start one remotely.
+  if (def.objectives.some(o => o.type === 'story') && issuer !== def) return { ok: false, reason: 'visit-dispatch' };
   if (!mob.mlQuests) mob.mlQuests = [];
   if (def.requires) {
     const prerequisite = mob.mlQuests.find((q) => q.id === def.requires);
@@ -116,6 +128,7 @@ function _initProgress(def) {
   const progress = {};
   for (const o of def.objectives) {
     if (o.type === 'slay' || o.type === 'collect') progress[o.type + ':' + (o.kind ?? o.itemType)] = 0;
+    else if (o.type === 'story') progress.story = null;
     else if (o.type === 'escort') progress.escort = false;
     else if (o.type === 'rescue') progress['rescue:' + o.kind] = 0;
     else if (o.type === 'deliver') progress['deliver:' + (o.itemType ?? '?')] = false;
@@ -211,10 +224,31 @@ export function trackRescue(mob, questId, kind) {
   return true;
 }
 
+// Only a server-side scenario can seal the receipt. An old placeholder's
+// completed bit, a talk keyword and an unscoped escort arrival cannot do so.
+export function trackStoryArrival(mob, questId, destination) {
+  const def = getQuest(questId);
+  const q = mob?.mlQuests?.find(entry => entry.id === questId);
+  const goal = def?.objectives.find(o => o.type === 'story');
+  if (!goal || !q || q.turnedIn || q.completed || def.unavailableReason ||
+      !destination || goal.destination !== destination || q.story?.owner !== mob.serial ||
+      q.story?.id !== questId || q.story.acceptedAt !== q.acceptedAt) return false;
+  q.progress.story = destination;
+  _maybeComplete(q, def);
+  if (!q.completed) q.progress.story = null;
+  return q.completed;
+}
+
+function validReceipt(mob, q, def) {
+  const goal = def.objectives.find(o => o.type === 'story');
+  return !goal || (goal.destination && goal.destination === q.progress?.story &&
+    q.story?.owner === mob.serial && q.story?.id === q.id && q.story.acceptedAt === q.acceptedAt);
+}
+
 // The journal works on copies, while hand-in must revalidate the live row.
 // Never let a cached collection count override the current backpack contents.
 export function refreshCollection(q, def, counts) {
-  if (q.turnedIn) return;
+  if (q.turnedIn || def.unavailableReason) return;
   for (const [itemType, amount] of counts) q.progress['collect:' + itemType] = amount;
   q.completed = false;
   _maybeComplete(q, def);
@@ -222,6 +256,7 @@ export function refreshCollection(q, def, counts) {
 }
 
 function _maybeComplete(q, def) {
+  if (def.unavailableReason || !def.objectives.length) return;
   for (const obj of def.objectives) {
     if (obj.type === 'slay' || obj.type === 'rescue') {
       const key = obj.type + ':' + obj.kind;
@@ -231,11 +266,13 @@ function _maybeComplete(q, def) {
       if ((q.progress[key] ?? 0) < (obj.count ?? 1)) return;
     } else if (obj.type === 'escort') {
       if (!q.progress.escort) return;
+    } else if (obj.type === 'story') {
+      if (!obj.destination || q.progress.story !== obj.destination) return;
     } else if (obj.type === 'deliver') {
       if (!q.progress['deliver:' + obj.itemType]) return;
     } else if (obj.type === 'talk') {
       if (!q.progress['talk:' + (obj.keyword ?? '?')]) return;
-    }
+    } else return;
   }
   q.completed = true;
   q.completedAt ??= Date.now();
@@ -248,7 +285,7 @@ export function turnIn(mob, questId) {
   const q = mob.mlQuests.find((x) => x.id === questId);
   if (!q || !q.completed || q.turnedIn) return [];
   const def = getQuest(questId);
-  if (!def) return [];
+  if (!def || def.unavailableReason || !validReceipt(mob, q, def)) return [];
   // NPC vendors spend actual coins from the backpack. Pay before applying
   // permanent rewards so a failed allocation leaves the quest claimable.
   const gold = def.rewards.reduce((sum, r) => r.type === 'gold' ? sum + (r.amount ?? 0) : sum, 0);
@@ -366,7 +403,7 @@ export function openTurnInGump(gumps, state, mob, questId) {
   const q = mob.mlQuests?.find((x) => x.id === questId);
   if (!q || !q.completed || q.turnedIn) return false;
   const def = getQuest(questId);
-  if (!def) return false;
+  if (!def || def.unavailableReason || !validReceipt(mob, q, def)) return false;
   const gump = buildTurnInGump(def, q);
   gump.definitionId = 'server-engine:systems-quests-mlquests:open-turn-in-gump';
   gumps.send(state, gump, (resp) => {

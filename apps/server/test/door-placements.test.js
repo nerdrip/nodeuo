@@ -54,6 +54,29 @@ describe('world door and sign placement', () => {
     expect(applyDoors({ world }, { facets: [0, 1] }).added).toBe(0);
   });
 
+  it('preserves secret doors, repairs legacy flags and keeps discovery state and custom edits', () => {
+    const world = new World();
+    applyDoors({world});
+    const secret = [...world.items.values()].filter(it=>it.door?.secret);
+    // Two repeated rows at Britain Castle share their original threshold.
+    expect(secret).toHaveLength(88);
+    const [legacy,edited,seen] = secret;
+    delete legacy.door.secret;
+    delete edited.door.secret;
+    edited.name='The library';
+    seen.door.revealed=true;
+    const elsewhere = { facets:[(legacy.map+1)%6] };
+    expect(applyDoors({world},elsewhere).repaired).toBe(0);
+    expect(legacy.door.secret).toBeUndefined();
+    expect(applyDoors({world})).toMatchObject({ added:0, failed:0, repaired:1 });
+    expect(legacy.door.secret).toBe(true);
+    expect(edited.door.secret).toBeUndefined();
+    const reboot = new World();
+    restoreWorld(reboot, { version:1, mobiles:[], items:[serializeItem(seen)] });
+    expect(reboot.items.get(seen.serial).door).toMatchObject({ secret:true,revealed:true });
+    expect(applyDoors({world}).repaired).toBe(0);
+  });
+
   it('keeps a renamed bank sign and distinct graphics on a shared signpost', () => {
     const world = new World();
     applySigns({ world }, { facets: [1] });

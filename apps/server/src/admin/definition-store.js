@@ -11,7 +11,7 @@ import { createCatalogueEditor } from './catalogue-editor.js';
 import { safeJoin } from './route-helpers.js';
 
 const entries = definitionKinds.map(definitionPaths);
-const shipped = new Set([...entries.map(p => p.defaults), 'config/mobile-types.json', 'config/item-types.json']);
+const shipped = new Set([...entries.map(p => p.defaults), 'config/mobile-types.json', 'config/item-types.json', 'world/puzzle-trails.json']);
 const local = new Set(entries.flatMap(p => [p.overrides,p.custom]));
 const normalize = rel => path.posix.normalize(rel.replaceAll('\\', '/')).toLowerCase();
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');

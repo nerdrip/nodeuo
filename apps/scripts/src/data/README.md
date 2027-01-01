@@ -4,6 +4,8 @@ The installed pack has two source directories, `config/` and `world/`.
 Admin changes live separately in `local/overrides/` and `local/custom/`.
 See [Content → Catalogues](../../../../docs/admin/content-layers.md) for comparison, recovery and backups.
 
+The installed puzzle trails in `world/puzzle-trails.json` are read-only. [Puzzle Studio](../../../../docs/game-systems/puzzle-trails.md) stores drafts and published additions in the shard save directory. A full Create World pass includes the installed trails and the published layer.
+
 Use `readContentJSON(file)` from `../_content-layers.js` to read a general catalogue at runtime.
 Use `readDefinitionLayers` or `readDefinitionRows` from `../_definition-layers.js` for items, NPCs and monsters.
 Reading a source JSON file directly returns only the shipped values.
@@ -27,7 +29,8 @@ data/
     ├── decorations.json, signs.json, teleporters.json,
     ├── regional-npcs.json, xmlspawners.json, camps.json, addons.json,
     ├── decoratives.json, quest-chains.json, quest-reward-items.json,
-    ├── quests-extracted.json, revamped-dungeons.json,
+    ├── quest-actors.json, quest-visits.json, quest-discoveries.json,
+    ├── puzzle-trails.json, quests-extracted.json, revamped-dungeons.json,
     ├── seasonal-events.json, anniversary-tiers.json,
     ├── peerless-arenas.json, termur-content.json, books-extended.json,
     ├── artifacts.json, eodon-artifacts.json,
@@ -106,6 +109,10 @@ quest line. Editing them changes spawned state, not type behavior.
 | `decoratives.json` | Decorative items subset (christmas tree, banners). | `[decorate` + holiday systems |
 | `artifacts.json` | Named-artifact registry (used both as loot definitions AND as drop targets for create-world bosses). | loot pipeline + `[artifact spawn` admin |
 | `eodon-artifacts.json` | Eodon facet artifact subset (Sky Garden, tribes). | Eodon systems |
+| `puzzle-trails.json` | Read-only bundled adventures, separate local library in the shard save. | Puzzle Studio, RuntimeLandmarks |
+| `quest-actors.json` | Named quest contacts and their home locations. | Create World |
+| `quest-visits.json` | Journey stones for visit objectives. | RuntimeLandmarks |
+| `quest-discoveries.json` | Quest search points and mechanisms. | RuntimeLandmarks |
 | `quest-chains.json` | Quest-chain definitions (id, prerequisites, ordered steps). | quest engine |
 | `quest-reward-items.json` | Per-quest reward item table. | quest completion handler |
 | `quests-extracted.json` | Full ServUO-port quest catalog (MLQuests, chain quests). | `mlQuests` system |

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { parse } from 'acorn';
 import registerWeald from '../../scripts/src/systems/twisted-weald.js';
+import { registerChronicles } from '../../scripts/src/quests/_chronicles.js';
+import registerSources from '../../scripts/src/quests/import-sources.js';
+import registerSecrets from '../../scripts/src/systems/eight-secrets.js';
+import registerVisits from '../../scripts/src/quests/visit-stones.js';
+import registerDiscoveries from '../../scripts/src/quests/field-discoveries.js';
+import registerPuzzles from '../../scripts/src/commands/system/puzzles.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -137,9 +143,15 @@ describe('global item content contract', () => {
       log() {},
     });
     const available = new Set([...names, ...EXTERNAL_ITEM_SCRIPTS]);
-    // The altar and exit are registered with the owning arena, not the XML key.
-    const dispose = registerWeald({ systems:{}, itemScripts:{ register:script => available.add(script.name) } });
-    dispose();
+    // These scripts are registered by the arena and adventure controllers.
+    for (const register of [registerWeald,registerVisits,registerDiscoveries,registerPuzzles,registerSecrets,registerSources,api=>registerChronicles(api,[],{})]) {
+      const dispose = register({
+        systems:{}, commands:{ register() {}, unregister() {} },
+        itemScripts:{ register:script => available.add(script.name), unregister() {} },
+      });
+      dispose();
+    }
+    for (const name of ['quest-waystone','quest-discovery','puzzle-trail','eight-secrets','quest-ledger']) expect(available.has(name)).toBe(true);
     const references = new Map();
     const literalScript = /\bscript\s*:\s*['"]([^'"]+)['"]/g;
     for (const file of jsFiles(scriptsRoot)) {

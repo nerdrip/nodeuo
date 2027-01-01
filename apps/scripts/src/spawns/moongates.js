@@ -184,5 +184,6 @@ export default function register(api) {
   if (r.added > 0) {
     api.log?.(`moongates: ${r.added} placed across ${FACET_GATES.length} facets`);
   }
-  return () => deleteMoongates(api);
+  // Only an explicit population removal owns the saved gate serials.
+  return () => {};
 }

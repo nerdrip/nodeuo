@@ -1,0 +1,67 @@
+[
+  {
+    "id": "tide-forgot",
+    "name": "The Ship the Tide Forgot",
+    "intro": "At the south steps in Britain, a lamp ticks in broad daylight. Under its glass, a ship the size of your thumb is sending a distress signal.",
+    "ending": "The tiny ship sails out of the glass. Its crew left you a brass note. Three steps east and seventeen south of the last lamp, something is still beating.",
+    "title": "Lamplighter of Lost Ships",
+    "secret": false,
+    "stages": [
+      {
+        "name": "The Daylight Lamp",
+        "map": 1, "x": 1498, "y": 1629, "z": 10,
+        "clue": "Nine panes of glass, three dark. Touch a pane to flip it and its neighbours to the north, south, east and west. The ship needs every light.",
+        "hint": "Trace the dark diagonal. Touch each of its three panes once, even if it lights up along the way.",
+        "kind": "lights",
+        "start": [0,1,1,1,0,1,1,1,0],
+        "target": [1,1,1,1,1,1,1,1,1]
+      },
+      {
+        "name": "The Pilot's Ledger",
+        "map": 1, "x": 1443, "y": 1694, "z": 0,
+        "clue": "The bank kept eight brass pages. A thief pried out the ninth. Use that space to put the others back in order and uncover the pilot's last entry.",
+        "hint": "Slide the 7 first, then the 5, then the 4. Read the rows from left to right.",
+        "kind": "slide",
+        "start": [2,4,3,1,5,6,0,7,8],
+        "target": [1,2,3,4,5,6,7,8,0]
+      },
+      {
+        "name": "The Last Watch",
+        "map": 1, "x": 1463, "y": 1733, "z": 0,
+        "clue": "The pilot wrote, 'The Moon rose over a Wave. One Star guided us through. Ring the Bell twice to call us home.' Play the log on the glass.",
+        "hint": "Read the four capitalised signs in order. The last must sound twice.",
+        "kind": "order",
+        "start": [],
+        "target": [1,3,2,7,7]
+      }
+    ]
+  },
+  {
+    "id": "spare-heart",
+    "name": "The Spare Heart",
+    "intro": "A mark on the back of the clock reads 'For my brother, who went to sea in a bottle.' The clockmaker left two tasks unfinished.",
+    "ending": "For a moment two hearts beat in time. Somewhere in Britain, a clockmaker wakes from a dream of the sea and sets a second place for breakfast.",
+    "title": "The Clockmaker's Confidant",
+    "secret": true,
+    "stages": [
+      {
+        "name": "The Unwound Heart",
+        "map": 1, "x": 1466, "y": 1750, "z": 0,
+        "clue": "A card from the clockmaker. 'Wind the Key. Open your Eye. Watch a Leaf fall. Close your Eye. Take the Key away.' The clock waits for your touch.",
+        "hint": "Begin and end with the same sign. The five signs mirror one another around the leaf.",
+        "kind": "order",
+        "start": [],
+        "target": [5,6,4,6,5]
+      },
+      {
+        "name": "The Signal Below the Skin",
+        "map": 1, "x": 1456, "y": 1740, "z": 0,
+        "clue": "The glass must beat in the shape of the small heart engraved to the right. Every press flips the chosen pane and its four direct neighbours.",
+        "hint": "Leave the middle column alone except for its top pane. The lower corners are both part of the solution.",
+        "kind": "lights",
+        "start": [1,0,0,1,0,0,0,1,0],
+        "target": [1,0,1,1,1,1,0,1,0]
+      }
+    ]
+  }
+]

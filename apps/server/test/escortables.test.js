@@ -23,7 +23,7 @@ describe('escortable quest catalog', () => {
     });
     expect(q.rewards).toEqual([
       { type: 'fame', amount: 500 },
-      { type: 'item', itemType: 'talisman-of-goblin-slaying', amount: 1 },
+      { type: 'item', definitionId: 'TalismanofGoblinSlaying', itemType: 'talisman-of-goblin-slaying', amount: 1 },
     ]);
   });
 });

@@ -17,6 +17,7 @@ import { CroppedText } from '../controls/cropped-text.js';
 import { Button, ButtonAction } from '../controls/button.js';
 import { ScrollArea } from '../controls/scroll-area.js';
 import { Control } from '../control.js';
+import { world } from '../../world/world.js';
 import { net } from '../../net/net-client.js';
 import { bus } from '../../core/event-bus.js';
 
@@ -72,11 +73,29 @@ export class MLQuestsGump extends WindowGump {
     guide.setPosition(118, 380); this.add(guide);
     guide.onClick = () => this._issue('[mlquest guide');
 
+    const offers = name => net.nodeUONegotiated && world.commandCatalogue?.commands?.some(c=>c.name === name);
+    if (offers('chronicles')) {
+      const board = new Button({
+        normalGumpId: 0x0FA8, pressedGumpId: 0x0FAA,
+        width: 104, height: 22, label: 'Chronicles', action: ButtonAction.Activate,
+      });
+      board.setPosition(230,380); this.add(board);
+      board.onClick = () => { this._issue('[chronicles'); this.close(); };
+    }
+    if (offers('puzzles')) {
+      const puzzles = new Button({
+        normalGumpId: 0x0FA8, pressedGumpId: 0x0FAA,
+        width: 84, height: 22, label: 'Puzzles', action: ButtonAction.Activate,
+      });
+      puzzles.setPosition(338, 380); this.add(puzzles);
+      puzzles.onClick = () => { this._issue('[puzzles'); this.close(); };
+    }
+
     const close = new Button({
       normalGumpId: 0x0FA8, pressedGumpId: 0x0FAA,
-      width: 90, height: 22, label: 'Close', action: ButtonAction.Activate,
+      width: 74, height: 22, label: 'Close', action: ButtonAction.Activate,
     });
-    close.setPosition(410, 380); this.add(close);
+    close.setPosition(430, 380); this.add(close);
     close.onClick = () => this.close();
 
     this._journalUnsub = bus.on('message:journal:system', (m) => this._consume(m.text));

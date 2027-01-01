@@ -4,7 +4,7 @@ import { NodeUOFeature } from '@uo/nodeuo-protocol';
 import { pushCommandCatalogue } from '../src/net/handlers/command-catalogue.js';
 
 const games = [
-  'ventures', 'below', 'hearth', 'crew', 'heirlooms', 'oaths', 'wildsong',
+  'ventures', 'puzzles', 'below', 'hearth', 'crew', 'heirlooms', 'oaths', 'wildsong',
   'prospect', 'orchard', 'convoy', 'masque', 'lifeline', 'fair', 'orrery', 'deepways', 'vigil',
 ];
 

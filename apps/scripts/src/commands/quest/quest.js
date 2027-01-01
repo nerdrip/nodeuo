@@ -15,8 +15,11 @@ function sendJournal(api, ctx) {
   const send = line => state.sendSystemMessage?.('MLQ ' + line);
   for (const q of sender.activeQuests ?? []) {
     const def = quests.getQuest(q.id);
-    if (!def) continue;
     active.add(q.id);
+    if (!def || def.unavailableReason) {
+      send(`active ${q.id} 0 ${q.id} (unavailable)`);
+      continue;
+    }
     gatherProgress(api, sender, q, def);
     send(`active ${q.id} 0 ${def.name ?? q.id}`);
     def.objectives.forEach((obj, index) => {
@@ -26,8 +29,13 @@ function sendJournal(api, ctx) {
   const ml = api.mlQuests ?? api.systems?.mlQuests;
   for (const q of ml?.listActive?.(sender) ?? []) {
     if (q.turnedIn || active.has(q.id)) continue;
-    gatherMLProgress(api, sender, q);
     active.add(q.id);
+    const def = ml.getQuest?.(q.id);
+    if (ml.getQuest && (!def || def.unavailableReason)) {
+      send(`active ${q.id} 0 ${q.title ?? q.id} (unavailable)`);
+      continue;
+    }
+    gatherMLProgress(api, sender, q);
     send(`active ${q.id} 0 ${q.title ?? q.id}${q.completed ? ' (complete)' : ''}`);
     if (q.completed && !q.rewardChoices?.length) send('claim ' + q.id);
     (q.objectives ?? []).forEach((obj, index) => {

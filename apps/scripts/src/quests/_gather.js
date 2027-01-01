@@ -13,7 +13,10 @@ export function gatherProgress(api, player, entry, def) {
     if (obj.kind !== 'gather' || (def.extracted && !obj.definitionId)) continue;
     const template = obj.inventory ? null : api.templates?.get?.(obj.target) ?? api.itemTypes?.resolve?.(obj.target);
     const needed = obj.count ?? 1;
-    let left = needed;
+    // Personal fieldwork is scoped to this accepted quest. It has no item
+    // serial, cannot be traded and is never counted against another run.
+    const found = def.extracted && obj.definitionId ? entry.importFinds?.[obj.definitionId] : 0;
+    let left = needed - (Number.isSafeInteger(found) && found > 0 ? Math.min(found,needed) : 0);
     for (const item of items) {
       if (item.accountBound || item.boundAccount || item.gumpId || item._trophyWeight) continue;
       const key = item.definitionId ?? item.tagId;
@@ -46,7 +49,7 @@ export function gatherMLProgress(api, player, entry, def = entry) {
   const imported = def.extracted && objs.every(o => o.type === 'collect' && o.definitionId);
   const goals = imported ? objs : objs.filter(o => o.type === 'collect' && o.inventory && o.definitionId);
   if (!goals.length) return new Map();
-  const temp = { progress: [] };
+  const temp = { progress: [], importFinds: imported ? entry.importFinds : undefined };
   const takes = gatherProgress(api, player, temp, {
     extracted: true,
     objectives: goals.map(o => ({
